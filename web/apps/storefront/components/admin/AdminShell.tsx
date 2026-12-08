@@ -59,21 +59,23 @@ export function AdminShell({ user, children }: { user: StaffUser; children: Reac
   const sections = sectionsFor(user.role);
 
   return (
-    <div className="min-h-screen lg:flex">
+    <div className="min-h-screen lg:flex lg:h-dvh lg:overflow-hidden">
       <a
         href={`#${MAIN_ID}`}
         className="sr-only z-50 rounded-full bg-brand px-4 text-sm font-semibold text-white focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:inline-flex focus:min-h-11 focus:items-center"
       >
         {SHELL_COPY.skipToContent}
       </a>
-      <aside className="hidden w-60 shrink-0 flex-col bg-brand-dark lg:sticky lg:top-0 lg:flex lg:h-screen">
-        <div className="flex h-16 items-center border-b border-white/10 px-4">
+      {/* On wide screens the shell is exactly the window's height: the sidebar stands still,
+          full height, with who is signed in at its foot, and only the page beside it scrolls. */}
+      <aside className="hidden w-60 shrink-0 flex-col bg-brand-dark lg:flex">
+        <div className="flex h-16 shrink-0 items-center border-b border-white/10 px-4">
           <Brand />
         </div>
-        <div className="flex-1 overflow-y-auto px-3 py-4">
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4">
           <AdminNav sections={sections} label={SHELL_COPY.nav} />
         </div>
-        <div className="space-y-1 border-t border-white/10 p-3">
+        <div className="shrink-0 space-y-1 border-t border-white/10 p-3">
           <Who user={user} />
           <SignOut />
         </div>
@@ -94,7 +96,11 @@ export function AdminShell({ user, children }: { user: StaffUser; children: Reac
           </div>
         </div>
       </details>
-      <main id={MAIN_ID} tabIndex={-1} className="min-w-0 flex-1 focus:outline-none">
+      <main
+        id={MAIN_ID}
+        tabIndex={-1}
+        className="min-w-0 flex-1 focus:outline-none lg:overflow-y-auto lg:overscroll-contain"
+      >
         {children}
       </main>
     </div>

@@ -64,6 +64,10 @@ interface DeliveryDestinationAddress {
  * PLACED to DELIVERED skipped the dispatch that decrements stock, and nothing downstream
  * would notice until a count came up short.
  */
+
+/** Text a phone number can be written in: digits, spaces, plus, dashes and brackets. */
+const PHONE_SHAPED = /^[\d\s+()-]+$/;
+
 @Injectable()
 export class OrderService {
   constructor(
@@ -339,6 +343,7 @@ export class OrderService {
       const where: Prisma.OrderWhereInput = {
         ...(query.status ? { status: query.status } : {}),
         ...(query.warehouseId ? { warehouseId: query.warehouseId } : {}),
+        ...(query.search ? { OR: OrderService.searchFilter(query.search) } : {}),
       };
 
       return await this.page(where, query);
@@ -346,6 +351,37 @@ export class OrderService {
       this.logger.error({ err: error }, 'Exception occurred in OrderService.listAllOrders');
       return serviceFail(HttpStatus.INTERNAL_SERVER_ERROR, ErrorMessages.UnexpectedError);
     }
+  }
+
+  /** One order for staff: any customer's, with its whole history including staff notes. */
+  async getOrderForStaff(id: string): Promise<ServiceResponse<OrderDto>> {
+    try {
+      return OrderService.single(await this.repository.findById(id), true);
+    } catch (error) {
+      this.logger.error(
+        { err: error, orderId: id },
+        'Exception occurred in OrderService.getOrderForStaff',
+      );
+      return serviceFail(HttpStatus.INTERNAL_SERVER_ERROR, ErrorMessages.UnexpectedError);
+    }
+  }
+
+  /**
+   * What a staff search matches: the order number and the recipient's name, case ignored, and
+   * the phone when the text is shaped like one (digits, spaces, +, - and brackets only, so
+   * "BB-2026" does not match every phone holding 2026) with enough digits. Phones are stored
+   * as +8801…, so leading zeros are dropped: "01712 345678" finds "+8801712345678".
+   */
+  private static searchFilter(search: string): Prisma.OrderWhereInput[] {
+    const filters: Prisma.OrderWhereInput[] = [
+      { orderNumber: { contains: search, mode: 'insensitive' } },
+      { recipientName: { contains: search, mode: 'insensitive' } },
+    ];
+    const digits = search.replace(/\D/g, '').replace(/^0+/, '');
+    if (PHONE_SHAPED.test(search) && digits.length >= OrderConstants.MinPhoneSearchDigits) {
+      filters.push({ phone: { contains: digits } });
+    }
+    return filters;
   }
 
   /** Staff moving an order along, with the transition checked against the state machine. */

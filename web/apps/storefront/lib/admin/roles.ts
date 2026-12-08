@@ -18,7 +18,10 @@ export const ROLE_LABELS: Readonly<Record<StaffRole, string>> = {
   SUPPORT: 'Support',
 };
 
-export type AdminSectionKey = 'overview';
+/** Who runs orders and their money: the API's `@Roles(SUPER_ADMIN, OPS)` on both. */
+export const ORDER_ROLES: readonly StaffRole[] = ['SUPER_ADMIN', 'OPS'];
+
+export type AdminSectionKey = 'overview' | 'orders' | 'payments';
 
 export interface AdminSection {
   key: AdminSectionKey;
@@ -34,6 +37,8 @@ export interface AdminSection {
  */
 export const ADMIN_SECTIONS: readonly AdminSection[] = [
   { key: 'overview', label: 'Overview', path: '/admin' },
+  { key: 'orders', label: 'Orders', path: '/admin/orders', roles: ORDER_ROLES },
+  { key: 'payments', label: 'Payments', path: '/admin/payments', roles: ORDER_ROLES },
 ];
 
 export const canOpen = (section: AdminSection, role: StaffRole): boolean =>

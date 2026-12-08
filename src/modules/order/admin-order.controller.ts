@@ -52,6 +52,22 @@ export class AdminOrderController {
     }
   }
 
+  @Get(':id')
+  @ApiOperation({ summary: 'One order with its whole history, staff notes included' })
+  @ApiResponse({ status: HttpStatus.OK, type: OrderDto })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'No such order' })
+  async getOne(@Param('id', ParseUUIDPipe) id: string): Promise<OrderDto> {
+    try {
+      return unwrapOrThrow(await this.orderService.getOrderForStaff(id));
+    } catch (error) {
+      this.logger.error(
+        { err: error, orderId: id },
+        'Exception occurred in AdminOrderController.getOne',
+      );
+      throw error;
+    }
+  }
+
   /**
    * Moves an order along.
    *

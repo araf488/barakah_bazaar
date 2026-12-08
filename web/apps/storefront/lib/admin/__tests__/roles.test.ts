@@ -15,6 +15,22 @@ describe('isStaffRole', () => {
 describe('sections', () => {
   it('gives every staff role the overview', () => {
     for (const role of STAFF_ROLES) {
+      expect(sectionsFor(role).map((section) => section.key)).toContain('overview');
+    }
+  });
+
+  it('shows orders and payments only to the roles the API lets run them', () => {
+    expect(sectionsFor('OPS').map((section) => section.key)).toEqual([
+      'overview',
+      'orders',
+      'payments',
+    ]);
+    expect(sectionsFor('SUPER_ADMIN').map((section) => section.key)).toEqual([
+      'overview',
+      'orders',
+      'payments',
+    ]);
+    for (const role of ['WAREHOUSE', 'MARKETING', 'SUPPORT'] as const) {
       expect(sectionsFor(role).map((section) => section.key)).toEqual(['overview']);
     }
   });

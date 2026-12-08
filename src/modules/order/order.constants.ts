@@ -10,6 +10,13 @@ export const OrderConstants = {
   OrderNumberPrefix: 'BB',
   MaxCustomerNoteLength: 500,
   MaxStaffNoteLength: 500,
+  /** Longest text the staff order search accepts (an order number is 18 characters). */
+  MaxSearchLength: 64,
+  /**
+   * Fewest digits a search needs before it also matches phone numbers. Fewer would match
+   * nearly every order (every number starts +880), which helps nobody find one.
+   */
+  MinPhoneSearchDigits: 4,
   /**
    * How long stock is held for an order awaiting PREPAYMENT before the sweep gives it back.
    * Short, because the customer is sitting at a payment screen.

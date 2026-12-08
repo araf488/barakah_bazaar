@@ -1,0 +1,41 @@
+import type { Order } from '../../../../lib/checkout/api';
+
+export const staffOrder = (overrides: Partial<Order> = {}): Order => ({
+  id: 'order-1',
+  orderNumber: 'BB-20261208-000042',
+  status: 'PLACED',
+  paymentMethod: 'CASH_ON_DELIVERY',
+  paymentStatus: 'PENDING',
+  recipientName: 'Rahim Uddin',
+  phone: '+8801712345678',
+  division: 'Dhaka',
+  district: 'Dhaka',
+  unit: 'Gulshan',
+  area: 'Banani',
+  addressLine: 'House 12, Road 4',
+  postCode: '1213',
+  subtotalPoysha: 250000,
+  deliveryFeePoysha: 6000,
+  discountPoysha: 0,
+  totalPoysha: 256000,
+  customerNote: null,
+  placedAt: '2026-12-08T04:00:00.000Z',
+  deliveredAt: null,
+  items: [
+    {
+      id: 'item-1',
+      sku: 'AJWA-500',
+      productNameEn: 'Ajwa Dates',
+      productNameBn: 'আজওয়া খেজুর',
+      variantNameEn: '500g',
+      quantity: 2,
+      unitPricePoysha: 125000,
+      lineTotalPoysha: 250000,
+    },
+  ],
+  events: [
+    { fromStatus: null, toStatus: 'PLACED', note: null, createdAt: '2026-12-08T04:00:00.000Z' },
+  ],
+  canCancel: true,
+  ...overrides,
+});

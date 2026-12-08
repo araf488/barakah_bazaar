@@ -130,6 +130,17 @@ export class AdminOrderQueryDto extends OrderQueryDto {
   @IsOptional()
   @IsString()
   warehouseId?: string;
+
+  @ApiPropertyOptional({
+    maxLength: OrderConstants.MaxSearchLength,
+    description:
+      'Part of an order number or recipient name (case ignored), or of the phone number when it has at least four digits.',
+  })
+  @IsOptional()
+  @TrimString()
+  @IsString()
+  @MaxLength(OrderConstants.MaxSearchLength)
+  search?: string;
 }
 
 /** Moving an order along. The transition itself is validated against ORDER_TRANSITIONS. */

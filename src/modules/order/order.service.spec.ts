@@ -13,7 +13,7 @@ import { AuthService } from '../auth/auth.service';
 import { CartRepository } from '../cart/cart.repository';
 import { InventoryRepository } from '../inventory/inventory.repository';
 import { AddressRepository } from '../user/address.repository';
-import { OrderQueryDto, PlaceOrderDto } from './dto/order.dto';
+import { AdminOrderQueryDto, OrderQueryDto, PlaceOrderDto } from './dto/order.dto';
 import { DeliveryService } from '../delivery/delivery.service';
 import { PromotionService } from '../promotion/promotion.service';
 import { NotificationService } from '../notification/notification.service';
@@ -1230,6 +1230,94 @@ describe('OrderService', () => {
       const result = await service.listMyOrders(customer, new OrderQueryDto());
 
       expect(result.ok && result.data.items[0].canCancel).toBe(true);
+    });
+  });
+
+  describe('staff order search and detail', () => {
+    const where = () => repository.findPage.mock.calls[0][0] as { OR?: unknown[] };
+
+    it('lists every order without a filter when nothing is searched', async () => {
+      await service.listAllOrders(new AdminOrderQueryDto());
+
+      expect(where()).toEqual({});
+    });
+
+    it('matches the order number and the recipient, case ignored', async () => {
+      await service.listAllOrders(Object.assign(new AdminOrderQueryDto(), { search: 'bb-2026' }));
+
+      expect(where().OR).toEqual([
+        { orderNumber: { contains: 'bb-2026', mode: 'insensitive' } },
+        { recipientName: { contains: 'bb-2026', mode: 'insensitive' } },
+      ]);
+    });
+
+    it('also matches the phone once there are enough digits, without the leading zero', async () => {
+      await service.listAllOrders(
+        Object.assign(new AdminOrderQueryDto(), { search: '01712 345678' }),
+      );
+
+      expect(where().OR).toContainEqual({ phone: { contains: '1712345678' } });
+    });
+
+    it('does not treat an order number as a phone, though it holds digits', async () => {
+      await service.listAllOrders(
+        Object.assign(new AdminOrderQueryDto(), { search: 'BB-20261120' }),
+      );
+
+      expect(where().OR).toHaveLength(2);
+    });
+
+    it('matches a phone written with a country code and dashes', async () => {
+      await service.listAllOrders(
+        Object.assign(new AdminOrderQueryDto(), { search: '+880-1712-345678' }),
+      );
+
+      expect(where().OR).toContainEqual({ phone: { contains: '8801712345678' } });
+    });
+
+    it('does not match phones on three digits, which every number would share', async () => {
+      await service.listAllOrders(Object.assign(new AdminOrderQueryDto(), { search: '880' }));
+
+      expect(where().OR).toHaveLength(2);
+    });
+
+    it('keeps the status filter beside the search', async () => {
+      await service.listAllOrders(
+        Object.assign(new AdminOrderQueryDto(), { status: OrderStatus.PLACED, search: 'Rahim' }),
+      );
+
+      expect(where()).toMatchObject({ status: OrderStatus.PLACED });
+    });
+
+    it('shows staff one order with its history', async () => {
+      const result = await service.getOrderForStaff('order-1');
+
+      expect(repository.findById).toHaveBeenCalledWith('order-1');
+      expect(result.ok && result.data.events).toBeDefined();
+    });
+
+    it('answers 404 for an order that does not exist, and 503 when it cannot be read', async () => {
+      repository.findById.mockResolvedValueOnce(undefined);
+      await expect(service.getOrderForStaff('missing')).resolves.toMatchObject({
+        ok: false,
+        status: HttpStatus.NOT_FOUND,
+      });
+
+      repository.findById.mockResolvedValueOnce(null);
+      await expect(service.getOrderForStaff('order-1')).resolves.toMatchObject({
+        ok: false,
+        status: HttpStatus.SERVICE_UNAVAILABLE,
+      });
+    });
+
+    it('answers 500 and logs with the order id when reading throws', async () => {
+      repository.findById.mockRejectedValueOnce(new Error('boom'));
+
+      await expect(service.getOrderForStaff('order-1')).resolves.toMatchObject({
+        ok: false,
+        status: HttpStatus.INTERNAL_SERVER_ERROR,
+      });
+      expect(logger.error.mock.calls.at(-1)?.[0]).toMatchObject({ orderId: 'order-1' });
     });
   });
 });
