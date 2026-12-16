@@ -100,8 +100,14 @@ export class ReviewListDto {
   @ApiProperty() pageSize!: number;
 }
 
+/** A row of the moderation queue: the staff view, and which product it is about. */
+export class AdminReviewListItemDto extends AdminReviewDto {
+  @ApiProperty() productNameEn!: string;
+  @ApiProperty() productSlug!: string;
+}
+
 export class AdminReviewListDto {
-  @ApiProperty({ type: [AdminReviewDto] }) items!: AdminReviewDto[];
+  @ApiProperty({ type: [AdminReviewListItemDto] }) items!: AdminReviewListItemDto[];
   @ApiProperty() total!: number;
   @ApiProperty() page!: number;
   @ApiProperty() pageSize!: number;

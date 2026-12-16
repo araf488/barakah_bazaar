@@ -6,7 +6,9 @@ import {
   PrismaClient,
   ProductVariant,
   ReviewStatus,
+  UserRole,
 } from '../src/infra/prisma/prisma-client';
+import { AuthConstants } from '../src/modules/auth/auth.constants';
 import {
   DATABASE_UNREACHABLE_MESSAGE,
   DatabaseSuiteLock,
@@ -147,6 +149,50 @@ describe('Review routes (end to end)', () => {
         isVerifiedPurchase: true,
       });
       expect(published.body.items[0]).not.toHaveProperty('userId');
+    });
+  });
+
+  describe('GET /admin/reviews', () => {
+    it('lets marketing read the queue with each review’s product, and keeps customers out', async () => {
+      const { tokens, orderItemId } = await deliveredCustomer();
+      await request(app.getHttpServer())
+        .post('/api/v1/reviews')
+        .set(authHeaders(tokens.accessToken, DEVICE))
+        .send({ orderItemId, rating: 3, body: 'Fine.' })
+        .expect(201);
+      expect(
+        (
+          await request(app.getHttpServer())
+            .get('/api/v1/admin/reviews?status=PENDING')
+            .set(authHeaders(tokens.accessToken, DEVICE))
+        ).status,
+      ).toBe(403);
+
+      const data = { staffMfaRequired: false };
+      await prisma.authSettings.upsert({
+        where: { id: AuthConstants.AuthSettingsRowId },
+        create: { id: AuthConstants.AuthSettingsRowId, ...data },
+        update: data,
+      });
+      await seedVerifiedUser(prisma, {
+        email: 'marketing@barakahbazaar.com.bd',
+        password: PASSWORD,
+        role: UserRole.MARKETING,
+      });
+      const staff = await loginAs(app, 'marketing@barakahbazaar.com.bd', PASSWORD, DEVICE);
+
+      const queue = await request(app.getHttpServer())
+        .get('/api/v1/admin/reviews?status=PENDING')
+        .set(authHeaders(staff.accessToken, DEVICE));
+
+      expect(queue.status).toBe(200);
+      expect(queue.body.items).toEqual([
+        expect.objectContaining({
+          rating: 3,
+          productNameEn: 'bKash Product',
+          productSlug: 'e2e-bkash-product',
+        }),
+      ]);
     });
   });
 

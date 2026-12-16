@@ -1,0 +1,197 @@
+import { type ReactNode, useId } from 'react';
+
+// Labelled form controls for the admin's larger forms. Uncontrolled: a form submitted through
+// `submitKeepingChoices` keeps what was typed, and a successful save redraws them from the
+// saved values.
+
+const CONTROL =
+  'w-full rounded-xl border border-border bg-white px-4 text-base text-ink focus:border-brand focus:outline-2 focus:outline-offset-0 focus:outline-brand/30 aria-invalid:border-red-600';
+
+interface Common {
+  label: string;
+  name: string;
+  hint?: string | undefined;
+  required?: boolean | undefined;
+  className?: string | undefined;
+}
+
+function Labelled({
+  id,
+  label,
+  hint,
+  children,
+  className,
+}: Common & { id: string; children: ReactNode }) {
+  return (
+    <div className={className}>
+      <label htmlFor={id} className="mb-1.5 block text-sm font-semibold text-ink">
+        {label}
+      </label>
+      {children}
+      {hint ? (
+        <p id={`${id}-hint`} className="mt-1 text-xs text-subtle">
+          {hint}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+export function AdminInput({
+  defaultValue,
+  maxLength,
+  inputMode,
+  dir,
+  type = 'text',
+  onChange,
+  ...common
+}: Common & {
+  /** `datetime-local` for a date and time; anything else is plain text. */
+  type?: 'text' | 'datetime-local' | undefined;
+  defaultValue?: string | undefined;
+  maxLength?: number | undefined;
+  inputMode?: 'decimal' | 'numeric' | 'url' | undefined;
+  dir?: 'ltr' | undefined;
+  onChange?: ((value: string) => void) | undefined;
+}) {
+  const id = useId();
+  return (
+    <Labelled id={id} {...common}>
+      <input
+        id={id}
+        type={type}
+        name={common.name}
+        defaultValue={defaultValue}
+        maxLength={maxLength}
+        inputMode={inputMode}
+        dir={dir}
+        required={common.required}
+        autoComplete="off"
+        aria-describedby={common.hint ? `${id}-hint` : undefined}
+        onChange={onChange ? (event) => onChange(event.target.value) : undefined}
+        className={`${CONTROL} min-h-11`}
+      />
+    </Labelled>
+  );
+}
+
+export function AdminTextArea({
+  defaultValue,
+  maxLength,
+  rows = 4,
+  ...common
+}: Common & {
+  defaultValue?: string | undefined;
+  maxLength?: number | undefined;
+  rows?: number | undefined;
+}) {
+  const id = useId();
+  return (
+    <Labelled id={id} {...common}>
+      <textarea
+        id={id}
+        name={common.name}
+        defaultValue={defaultValue}
+        maxLength={maxLength}
+        rows={rows}
+        aria-describedby={common.hint ? `${id}-hint` : undefined}
+        className={`${CONTROL} resize-y py-2.5`}
+      />
+    </Labelled>
+  );
+}
+
+export function AdminSelect({
+  defaultValue,
+  options,
+  placeholder,
+  onChange,
+  ...common
+}: Common & {
+  defaultValue?: string | undefined;
+  options: readonly { value: string; label: string }[];
+  placeholder?: string | undefined;
+  onChange?: ((value: string) => void) | undefined;
+}) {
+  const id = useId();
+  return (
+    <Labelled id={id} {...common}>
+      <select
+        id={id}
+        name={common.name}
+        defaultValue={defaultValue ?? ''}
+        required={common.required}
+        aria-describedby={common.hint ? `${id}-hint` : undefined}
+        onChange={onChange ? (event) => onChange(event.target.value) : undefined}
+        className={`${CONTROL} min-h-11 px-3`}
+      >
+        {placeholder ? <option value="">{placeholder}</option> : null}
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </Labelled>
+  );
+}
+
+export function AdminCheckbox({
+  label,
+  name,
+  defaultChecked,
+  onChange,
+}: {
+  label: string;
+  name: string;
+  defaultChecked?: boolean | undefined;
+  onChange?: ((checked: boolean) => void) | undefined;
+}) {
+  const id = useId();
+  return (
+    <label htmlFor={id} className="flex min-h-11 items-center gap-3 text-sm text-ink">
+      <input
+        id={id}
+        type="checkbox"
+        name={name}
+        defaultChecked={defaultChecked}
+        onChange={onChange ? (event) => onChange(event.target.checked) : undefined}
+        className="size-5 shrink-0 accent-brand"
+      />
+      {label}
+    </label>
+  );
+}
+
+/** The primary submit for an admin form, showing its progress label while the action runs. */
+export function AdminSubmit({
+  label,
+  pending,
+  busy,
+  name,
+  value,
+}: {
+  label: string;
+  pending: string;
+  busy: boolean;
+  name?: string | undefined;
+  value?: string | undefined;
+}) {
+  return (
+    <button
+      type="submit"
+      name={name}
+      value={value}
+      disabled={busy}
+      className="inline-flex min-h-11 items-center rounded-xl bg-brand px-5 text-sm font-semibold text-white transition hover:bg-brand-light disabled:opacity-50"
+    >
+      {busy ? pending : label}
+    </button>
+  );
+}
+
+export const QUIET_BUTTON =
+  'inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-white px-4 text-sm font-semibold text-ink transition hover:border-brand hover:text-brand';
+
+export const DANGER_BUTTON =
+  'inline-flex min-h-11 items-center rounded-xl border border-red-300 bg-white px-4 text-sm font-semibold text-red-800 transition hover:bg-red-50 disabled:opacity-50';

@@ -1,4 +1,4 @@
-import { ROUTES } from '../routes';
+import { productPath, ROUTES } from '../routes';
 
 /** Every admin path. The portal has no locale prefix: its chrome is English only. */
 export const ADMIN_ROUTES = {
@@ -18,6 +18,9 @@ export const SHOP_ROUTES = {
   home: `/en${ROUTES.home}`,
   forgotPassword: `/en${ROUTES.forgotPassword}`,
 } as const;
+
+/** A product's page in the shop, in English. */
+export const shopProductPath = (slug: string): string => `/en${productPath(slug)}`;
 
 /** The query parameter carrying where to go after signing in. */
 export const NEXT_PARAM = 'next';

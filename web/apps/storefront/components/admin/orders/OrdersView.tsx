@@ -6,6 +6,7 @@ import type { Loaded, OrderListQuery, OrderPage } from '../../../lib/admin/order
 import { ORDERS_COPY, PAYMENT_METHOD_LABELS, STATUS_LABELS } from '../../../lib/admin/orders/copy';
 import { ADMIN_ORDERS_PATH, orderDetailPath, ordersHref } from '../../../lib/admin/orders/query';
 import { ORDER_SEARCH_MAX_LENGTH, ORDER_STATUSES } from '../../../lib/admin/orders/rules';
+import { countLabel } from '../../../lib/admin/plural';
 import type { Order } from '../../../lib/checkout/api';
 import { formatOrderDate } from '../../../lib/orders/format';
 import { OrderStatusPill } from './OrderStatusPill';
@@ -207,7 +208,7 @@ export function OrdersView({
         <h1 className="font-display text-3xl font-semibold text-ink">{ORDERS_COPY.title}</h1>
         {result.ok ? (
           <p className="text-sm text-subtle">
-            {fill(ORDERS_COPY.count, { count: result.data.meta.totalItems })}
+            {countLabel(ORDERS_COPY.count, result.data.meta.totalItems)}
           </p>
         ) : null}
       </div>

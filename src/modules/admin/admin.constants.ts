@@ -56,6 +56,8 @@ export const AdminConstants = {
   AllowedImageTypes: ['image/jpeg', 'image/png', 'image/webp'] as readonly string[],
   CategoryResourceName: 'Category',
   ProductResourceName: 'Product',
+  /** Longest text the staff product search accepts. */
+  MaxCatalogSearchLength: 80,
   VariantResourceName: 'Product variant',
   MaxNameLength: 200,
   MaxSlugLength: 140,

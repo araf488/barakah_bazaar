@@ -1,6 +1,12 @@
 import { Review } from '../../infra/prisma/prisma-client';
-import { AdminReviewDto, AwaitingReviewDto, MyReviewDto, ReviewDto } from './dto/review.dto';
-import { AwaitingLine, OwnReview } from './review.repository';
+import {
+  AdminReviewDto,
+  AdminReviewListItemDto,
+  AwaitingReviewDto,
+  MyReviewDto,
+  ReviewDto,
+} from './dto/review.dto';
+import { AwaitingLine, ModerationRow, OwnReview } from './review.repository';
 
 export const ReviewMapper = {
   /**
@@ -62,6 +68,15 @@ export const ReviewMapper = {
         return true;
       })
       .map((line) => ReviewMapper.toAwaitingDto(line));
+  },
+
+  /** A queue row: the staff view plus the product's name and slug. */
+  toModerationDto(row: ModerationRow): AdminReviewListItemDto {
+    return {
+      ...ReviewMapper.toAdminDto(row),
+      productNameEn: row.product.nameEn,
+      productSlug: row.product.slug,
+    };
   },
 
   toAdminDto(row: Review): AdminReviewDto {

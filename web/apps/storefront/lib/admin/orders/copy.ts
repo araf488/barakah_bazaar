@@ -61,7 +61,7 @@ export const ORDERS_COPY = {
   emptyAll: 'No orders yet.',
   loadError: 'Orders could not be loaded just now.',
   retry: 'Try again',
-  count: '{count} orders',
+  count: { one: '{count} order', other: '{count} orders' },
   placed: 'Placed {date}',
   previous: 'Previous page',
   next: 'Next page',

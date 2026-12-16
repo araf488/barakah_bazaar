@@ -2,6 +2,9 @@ import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PinoLogger } from 'nestjs-pino';
 import { AuthModule } from '../auth/auth.module';
+import { AdminCatalogQueryController } from './admin-catalog-query.controller';
+import { AdminCatalogQueryRepository } from './admin-catalog-query.repository';
+import { AdminCatalogQueryService } from './admin-catalog-query.service';
 import { AdminCatalogController } from './admin-catalog.controller';
 import { AdminCatalogRepository } from './admin-catalog.repository';
 import { AdminCatalogService } from './admin-catalog.service';
@@ -42,6 +45,7 @@ import { StaffInvitationService } from './staff-invitation.service';
   controllers: [
     AdminController,
     AdminCatalogController,
+    AdminCatalogQueryController,
     AdminUserController,
     StaffInvitationController,
     StaffInvitationAcceptController,
@@ -52,6 +56,8 @@ import { StaffInvitationService } from './staff-invitation.service';
     AuditLogRepository,
     AdminCatalogService,
     AdminCatalogRepository,
+    AdminCatalogQueryService,
+    AdminCatalogQueryRepository,
     AdminImportService,
     AdminImageService,
     AdminUserService,

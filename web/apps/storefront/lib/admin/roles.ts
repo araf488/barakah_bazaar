@@ -21,7 +21,11 @@ export const ROLE_LABELS: Readonly<Record<StaffRole, string>> = {
 /** Who runs orders and their money: the API's `@Roles(SUPER_ADMIN, OPS)` on both. */
 export const ORDER_ROLES: readonly StaffRole[] = ['SUPER_ADMIN', 'OPS'];
 
-export type AdminSectionKey = 'overview' | 'orders' | 'payments';
+/** Who edits the catalog, promotions and reviews: the API's `@Roles(SUPER_ADMIN, MARKETING)`. */
+export const CATALOG_ROLES: readonly StaffRole[] = ['SUPER_ADMIN', 'MARKETING'];
+
+export type AdminSectionKey =
+  'overview' | 'orders' | 'payments' | 'catalog' | 'promotions' | 'reviews';
 
 export interface AdminSection {
   key: AdminSectionKey;
@@ -33,12 +37,15 @@ export interface AdminSection {
 
 /**
  * The portal's sections, in sidebar order. A section is listed only once its pages exist, so the
- * sidebar never links to a page that is not there; later phases add orders, catalog and the rest.
+ * sidebar never links to a page that is not there; later phases add the rest.
  */
 export const ADMIN_SECTIONS: readonly AdminSection[] = [
   { key: 'overview', label: 'Overview', path: '/admin' },
   { key: 'orders', label: 'Orders', path: '/admin/orders', roles: ORDER_ROLES },
   { key: 'payments', label: 'Payments', path: '/admin/payments', roles: ORDER_ROLES },
+  { key: 'catalog', label: 'Catalog', path: '/admin/catalog', roles: CATALOG_ROLES },
+  { key: 'promotions', label: 'Promotions', path: '/admin/promotions', roles: CATALOG_ROLES },
+  { key: 'reviews', label: 'Reviews', path: '/admin/reviews', roles: CATALOG_ROLES },
 ];
 
 export const canOpen = (section: AdminSection, role: StaffRole): boolean =>

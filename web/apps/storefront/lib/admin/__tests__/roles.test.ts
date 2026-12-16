@@ -19,20 +19,21 @@ describe('sections', () => {
     }
   });
 
-  it('shows orders and payments only to the roles the API lets run them', () => {
-    expect(sectionsFor('OPS').map((section) => section.key)).toEqual([
+  it('shows each section only to the roles the API lets use it', () => {
+    const keys = (role: (typeof STAFF_ROLES)[number]) =>
+      sectionsFor(role).map((section) => section.key);
+    expect(keys('SUPER_ADMIN')).toEqual([
       'overview',
       'orders',
       'payments',
+      'catalog',
+      'promotions',
+      'reviews',
     ]);
-    expect(sectionsFor('SUPER_ADMIN').map((section) => section.key)).toEqual([
-      'overview',
-      'orders',
-      'payments',
-    ]);
-    for (const role of ['WAREHOUSE', 'MARKETING', 'SUPPORT'] as const) {
-      expect(sectionsFor(role).map((section) => section.key)).toEqual(['overview']);
-    }
+    expect(keys('OPS')).toEqual(['overview', 'orders', 'payments']);
+    expect(keys('MARKETING')).toEqual(['overview', 'catalog', 'promotions', 'reviews']);
+    expect(keys('WAREHOUSE')).toEqual(['overview']);
+    expect(keys('SUPPORT')).toEqual(['overview']);
   });
 
   it('keeps a role-limited section from roles not on its list', () => {

@@ -114,6 +114,21 @@ export class AdminPromotionController {
     }
   }
 
+  @Get(':id')
+  @ApiOperation({ summary: 'One promo code, for editing' })
+  @ApiResponse({ status: HttpStatus.OK, type: PromotionDto })
+  async get(@Param('id', ParseUUIDPipe) id: string): Promise<PromotionDto> {
+    try {
+      return unwrapOrThrow(await this.promotions.get(id));
+    } catch (error) {
+      this.logger.error(
+        { err: error, promotionId: id },
+        'Exception occurred in AdminPromotionController.get',
+      );
+      throw error;
+    }
+  }
+
   @Post()
   @ApiOperation({ summary: 'Create a promo code' })
   @ApiResponse({ status: HttpStatus.CREATED, type: PromotionDto })

@@ -117,12 +117,12 @@ describe('PromotionController', () => {
 });
 
 describe('AdminPromotionController', () => {
-  let promotions: { list: jest.Mock; create: jest.Mock; update: jest.Mock };
+  let promotions: { list: jest.Mock; get: jest.Mock; create: jest.Mock; update: jest.Mock };
   let logger: jest.Mocked<PinoLogger>;
   let controller: AdminPromotionController;
 
   beforeEach(() => {
-    promotions = { list: jest.fn(), create: jest.fn(), update: jest.fn() };
+    promotions = { list: jest.fn(), get: jest.fn(), create: jest.fn(), update: jest.fn() };
     logger = createMockLogger();
     controller = new AdminPromotionController(
       promotions as unknown as AdminPromotionService,
@@ -155,6 +155,23 @@ describe('AdminPromotionController', () => {
     await controller.list('abc', 'xyz');
 
     expect(promotions.list).toHaveBeenCalledWith(1, 50);
+  });
+
+  it('returns one promotion for editing', async () => {
+    promotions.get.mockResolvedValue({ ok: true, data: { id: 'promo-1', code: 'EID25' } });
+
+    await expect(controller.get('promo-1')).resolves.toEqual({ id: 'promo-1', code: 'EID25' });
+    expect(promotions.get).toHaveBeenCalledWith('promo-1');
+  });
+
+  it('turns a missing promotion into a 404', async () => {
+    promotions.get.mockResolvedValue({
+      ok: false,
+      status: HttpStatus.NOT_FOUND,
+      message: 'Promotion was not found.',
+    });
+
+    await expect(controller.get('missing')).rejects.toMatchObject({ status: HttpStatus.NOT_FOUND });
   });
 
   it('passes the actor through when creating', async () => {

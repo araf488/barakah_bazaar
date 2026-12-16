@@ -160,7 +160,7 @@ export class ReviewService {
       }
 
       return serviceOk({
-        items: result.items.map((row) => ReviewMapper.toAdminDto(row)),
+        items: result.items.map((row) => ReviewMapper.toModerationDto(row)),
         total: result.total,
         page,
         pageSize: take,

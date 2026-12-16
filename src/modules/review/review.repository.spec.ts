@@ -176,6 +176,24 @@ describe('ReviewRepository', () => {
       });
     });
 
+    it('brings each queued review’s product name and slug, newest first', async () => {
+      prisma.review.findMany.mockResolvedValue([]);
+      prisma.review.count.mockResolvedValue(0);
+
+      await repository.findForModeration(ReviewStatus.PENDING, 0, 20);
+
+      const args = prisma.review.findMany.mock.calls[0][0];
+      expect(args.where).toEqual({ status: ReviewStatus.PENDING });
+      expect(args.include).toEqual({ product: { select: { nameEn: true, slug: true } } });
+      expect(args.orderBy).toEqual({ createdAt: 'desc' });
+    });
+
+    it('returns null when the queue cannot be read', async () => {
+      prisma.$transaction.mockRejectedValue(new Error('connection reset'));
+
+      await expect(repository.findForModeration(undefined, 0, 20)).resolves.toBeNull();
+    });
+
     it('returns every status when the queue asks for none', async () => {
       prisma.review.findMany.mockResolvedValue([]);
       prisma.review.count.mockResolvedValue(0);

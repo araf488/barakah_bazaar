@@ -227,6 +227,49 @@ describe('AdminPromotionService', () => {
     });
   });
 
+  describe('get', () => {
+    it('maps the stored promotion out with money as numbers', async () => {
+      repository.findById.mockResolvedValue(row({ maxDiscountPoysha: 50000n }));
+
+      const result = await service.get('promo-1');
+
+      expect(repository.findById).toHaveBeenCalledWith('promo-1');
+      expect(result.ok && result.data).toMatchObject({
+        id: 'promo-1',
+        code: 'EID25',
+        value: 25,
+        maxDiscountPoysha: 50000,
+        startsAt: '2026-09-01T00:00:00.000Z',
+      });
+    });
+
+    it('reports 404 for a promotion that does not exist', async () => {
+      repository.findById.mockResolvedValue(undefined);
+
+      const result = await service.get('missing');
+
+      expect(!result.ok && result.status).toBe(HttpStatus.NOT_FOUND);
+      expect(!result.ok && result.message).toBe('Promotion was not found.');
+    });
+
+    it('reports 503 when the promotion cannot be read', async () => {
+      repository.findById.mockResolvedValue(null);
+
+      const result = await service.get('promo-1');
+
+      expect(!result.ok && result.status).toBe(HttpStatus.SERVICE_UNAVAILABLE);
+    });
+
+    it('reports 500 and logs when reading throws', async () => {
+      repository.findById.mockRejectedValue(new Error('boom'));
+
+      const result = await service.get('promo-1');
+
+      expect(!result.ok && result.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+      expect(logger.error).toHaveBeenCalled();
+    });
+  });
+
   describe('list', () => {
     it('maps money out as numbers', async () => {
       repository.findPage.mockResolvedValue({

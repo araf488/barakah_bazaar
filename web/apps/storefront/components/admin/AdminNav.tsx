@@ -1,6 +1,14 @@
 'use client';
 
-import { LayoutDashboard, type LucideIcon, Package, Wallet } from 'lucide-react';
+import {
+  LayoutDashboard,
+  type LucideIcon,
+  MessageSquareText,
+  Package,
+  Store,
+  TicketPercent,
+  Wallet,
+} from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
@@ -11,6 +19,9 @@ const ICONS: Readonly<Record<AdminSectionKey, LucideIcon>> = {
   overview: LayoutDashboard,
   orders: Package,
   payments: Wallet,
+  catalog: Store,
+  promotions: TicketPercent,
+  reviews: MessageSquareText,
 };
 
 /** The overview matches only itself; every other section also owns the pages beneath it. */

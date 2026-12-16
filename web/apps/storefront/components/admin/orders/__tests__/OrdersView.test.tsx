@@ -33,7 +33,7 @@ describe('OrdersView', () => {
     expect(within(row).getByText('৳2,560.00')).toBeInTheDocument();
     expect(within(row).getByText('Cash on delivery')).toBeInTheDocument();
     expect(within(row).getByText('Placed')).toBeInTheDocument();
-    expect(screen.getByText('1 orders')).toBeInTheDocument();
+    expect(screen.getByText('1 order')).toBeInTheDocument();
   });
 
   it('searches by a plain GET form that keeps the status filter', () => {

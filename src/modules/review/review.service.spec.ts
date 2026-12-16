@@ -300,6 +300,29 @@ describe('ReviewService', () => {
       expect(repository.findForModeration).toHaveBeenCalledWith(undefined, 0, 20);
     });
 
+    it('names the product of each queued review for the moderator', async () => {
+      repository.findForModeration.mockResolvedValue({
+        items: [
+          {
+            ...review({ moderationNote: 'staff only' }),
+            product: { nameEn: 'Ajwa Dates', slug: 'ajwa-dates' },
+          },
+        ],
+        total: 1,
+      });
+
+      const result = await service.listForModeration({});
+
+      expect(result.ok && result.data.items[0]).toMatchObject({
+        id: 'rev-1',
+        productNameEn: 'Ajwa Dates',
+        productSlug: 'ajwa-dates',
+        status: ReviewStatus.PENDING,
+        moderationNote: 'staff only',
+      });
+      expect(result.ok && result.data.items[0]).not.toHaveProperty('product');
+    });
+
     it('reports 503 when the queue cannot be read', async () => {
       repository.findForModeration.mockResolvedValue(null);
 

@@ -59,6 +59,16 @@ export interface ReviewPage {
   total: number;
 }
 
+/** A review in the moderation queue, with the product it is about. */
+export type ModerationRow = Prisma.ReviewGetPayload<{
+  include: { product: { select: { nameEn: true; slug: true } } };
+}>;
+
+export interface ModerationPage {
+  items: ModerationRow[];
+  total: number;
+}
+
 @Injectable()
 export class ReviewRepository {
   constructor(
@@ -235,13 +245,33 @@ export class ReviewRepository {
     }
   }
 
-  /** The moderation queue, or any status a staff member asks for. */
+  /**
+   * The moderation queue, or any status a staff member asks for, newest first, each with its
+   * product's name so a moderator can tell what the review is about.
+   */
   async findForModeration(
     status: ReviewStatus | undefined,
     skip: number,
     take: number,
-  ): Promise<ReviewPage | null> {
-    return this.page(status ? { status } : {}, skip, take);
+  ): Promise<ModerationPage | null> {
+    const where: Prisma.ReviewWhereInput = status ? { status } : {};
+    try {
+      const [items, total] = await this.prisma.$transaction([
+        this.prisma.review.findMany({
+          where,
+          include: { product: { select: { nameEn: true, slug: true } } },
+          orderBy: { createdAt: 'desc' },
+          skip,
+          take,
+        }),
+        this.prisma.review.count({ where }),
+      ]);
+
+      return { items, total };
+    } catch (error) {
+      this.logger.error({ err: error }, 'Exception occurred in ReviewRepository.findForModeration');
+      return null;
+    }
   }
 
   private async page(

@@ -136,6 +136,31 @@ export class AdminPromotionService {
     }
   }
 
+  async get(id: string): Promise<ServiceResponse<PromotionDto>> {
+    try {
+      const row = await this.repository.findById(id);
+
+      if (row === null) {
+        return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, PromotionMessages.Unavailable);
+      }
+
+      if (row === undefined) {
+        return serviceFail(
+          HttpStatus.NOT_FOUND,
+          formatMessage(ErrorMessageTemplates.NotFound, PromotionConstants.ResourceName),
+        );
+      }
+
+      return serviceOk(PromotionMapper.toDto(row));
+    } catch (error) {
+      this.logger.error(
+        { err: error, promotionId: id },
+        'Exception occurred in AdminPromotionService.get',
+      );
+      return serviceFail(HttpStatus.INTERNAL_SERVER_ERROR, ErrorMessages.UnexpectedError);
+    }
+  }
+
   async list(page: number, pageSize: number): Promise<ServiceResponse<PromotionListDto>> {
     try {
       const result = await this.repository.findPage({}, (page - 1) * pageSize, pageSize);
