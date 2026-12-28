@@ -38,6 +38,22 @@ export const getStaffUser = cache(async (): Promise<StaffUser | null> => {
   return result.data as StaffUser;
 });
 
+/** The API's answers that settle who is asking; any other refusal means it could not say. */
+const SETTLED_REFUSALS = new Set([401, 403]);
+
+/**
+ * Whether the API can say who is asking. An ended session counts as ready: drawing the page then
+ * goes to sign-in, as it should. An API that is down does not, or it would look like signed out.
+ */
+export const isPortalReady = async (): Promise<boolean> => {
+  const caller = await staffCaller();
+  if (!caller) {
+    return true;
+  }
+  const result = await authApi.me(caller);
+  return result.ok || SETTLED_REFUSALS.has(result.status);
+};
+
 /**
  * Every admin page's gate: a visitor without a staff session goes to sign-in and comes back to
  * `path`; a staff member whose role may not open the page gets a 404, as if it were not there.

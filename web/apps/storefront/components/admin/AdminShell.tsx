@@ -96,10 +96,12 @@ export function AdminShell({ user, children }: { user: StaffUser; children: Reac
           </div>
         </div>
       </details>
+      {/* `relative` keeps absolutely placed content, screen-reader text above all, inside this
+          scroller; without it such text low on a long page makes the whole page scroll too. */}
       <main
         id={MAIN_ID}
         tabIndex={-1}
-        className="min-w-0 flex-1 focus:outline-none lg:overflow-y-auto lg:overscroll-contain"
+        className="relative min-w-0 flex-1 focus:outline-none lg:overflow-y-auto lg:overscroll-contain"
       >
         {children}
       </main>

@@ -10,6 +10,7 @@ import {
   UserRole,
 } from '../../infra/prisma/prisma-client';
 import { createMockLogger } from '../../../test/support/mocks';
+import { AuditLogWriteData } from '../admin/audit-log.repository';
 import { AuthService } from '../auth/auth.service';
 import { OrderRepository } from '../order/order.repository';
 import { PaymentGateway } from './ports/payment-gateway.port';
@@ -63,6 +64,7 @@ describe('PaymentService', () => {
     findOwedForOrder: jest.Mock;
     completeRefund: jest.Mock;
     releaseRefundClaim: jest.Mock;
+    countStaleRefundClaims: jest.Mock;
   };
   let orders: { findById: jest.Mock };
   let authService: { resolveActiveUserId: jest.Mock };
@@ -82,6 +84,7 @@ describe('PaymentService', () => {
       findOwedForOrder: jest.fn(),
       completeRefund: jest.fn().mockResolvedValue(true),
       releaseRefundClaim: jest.fn().mockResolvedValue(true),
+      countStaleRefundClaims: jest.fn().mockResolvedValue(0),
     };
     orders = { findById: jest.fn().mockResolvedValue(order()) };
     authService = {
@@ -104,6 +107,48 @@ describe('PaymentService', () => {
     );
   });
 
+  /** The audit row the service asked for, built against the ledger row it is given. */
+  const settledAudit = (payment: unknown): AuditLogWriteData => {
+    const [call] = repository.settle.mock.calls as [
+      unknown,
+      unknown,
+      (row: unknown) => AuditLogWriteData,
+    ][];
+    return call[2](payment);
+  };
+
+  describe('countStuckRefunds', () => {
+    it('counts claims older than the two minutes the sweeper gives them', async () => {
+      jest.useFakeTimers({ now: new Date('2026-12-28T02:30:00.000Z') });
+      repository.countStaleRefundClaims.mockResolvedValue(2);
+
+      const result = await service.countStuckRefunds();
+      jest.useRealTimers();
+
+      expect(result).toEqual({ ok: true, data: 2 });
+      expect(repository.countStaleRefundClaims).toHaveBeenCalledWith(
+        new Date('2026-12-28T02:28:00.000Z'),
+      );
+    });
+
+    it('answers 503 when they cannot be read', async () => {
+      repository.countStaleRefundClaims.mockResolvedValue(null);
+
+      const result = await service.countStuckRefunds();
+
+      expect(result.ok === false && result.status).toBe(HttpStatus.SERVICE_UNAVAILABLE);
+    });
+
+    it('answers 500 and logs when the repository throws', async () => {
+      repository.countStaleRefundClaims.mockRejectedValue(new Error('boom'));
+
+      const result = await service.countStuckRefunds();
+
+      expect(result.ok === false && result.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+      expect(logger.error).toHaveBeenCalled();
+    });
+  });
+
   describe('collectCash', () => {
     it('records the full balance and marks the order paid', async () => {
       const result = await service.collectCash(staff, 'ord-1', {});
@@ -121,6 +166,7 @@ describe('PaymentService', () => {
           failureReason: null,
         },
         PaymentStatus.PAID,
+        expect.any(Function),
       );
     });
 
@@ -132,12 +178,48 @@ describe('PaymentService', () => {
       expect(repository.settle.mock.calls[0][0].collectedBy).toBe('rider-9');
     });
 
+    it('audits who recorded the cash, against the row it created', async () => {
+      await service.collectCash(staff, 'ord-1', {});
+
+      expect(settledAudit(paymentRow())).toEqual({
+        actorId: 'user-1',
+        actorEmail: 'test@example.com',
+        actorRole: UserRole.OPS,
+        action: 'payment.cash_collected',
+        entityType: 'PaymentTransaction',
+        entityId: 'pay-1',
+        before: { orderPaymentStatus: 'PENDING' },
+        after: {
+          orderId: 'ord-1',
+          orderNumber: 'BB-20260830-000042',
+          method: 'CASH_ON_DELIVERY',
+          amountPoysha: 250000,
+          orderPaymentStatus: 'PAID',
+        },
+        requestId: null,
+      });
+    });
+
+    it('audits a part payment as leaving the order PENDING', async () => {
+      await service.collectCash(staff, 'ord-1', { amountPoysha: 100000 });
+
+      const row = settledAudit(paymentRow({ amountPoysha: 100000n }));
+      expect(row.after).toMatchObject({ amountPoysha: 100000, orderPaymentStatus: 'PENDING' });
+    });
+
+    it('records no email rather than an empty one for a phone-only account', async () => {
+      await service.collectCash({ ...staff, email: '' }, 'ord-1', {});
+
+      expect(settledAudit(paymentRow()).actorEmail).toBeNull();
+    });
+
     it('leaves the order PENDING on a part payment, so the balance stays visible', async () => {
       await service.collectCash(staff, 'ord-1', { amountPoysha: 100000 });
 
       expect(repository.settle).toHaveBeenCalledWith(
         expect.objectContaining({ amountPoysha: 100000n }),
         null,
+        expect.any(Function),
       );
     });
 
@@ -152,6 +234,7 @@ describe('PaymentService', () => {
       expect(repository.settle).toHaveBeenCalledWith(
         expect.objectContaining({ amountPoysha: 100000n }),
         PaymentStatus.PAID,
+        expect.any(Function),
       );
     });
 
@@ -266,7 +349,36 @@ describe('PaymentService', () => {
           amountPoysha: 250000n,
         }),
         PaymentStatus.REFUNDED,
+        expect.any(Function),
       );
+    });
+
+    it('audits who issued the refund, which a bKash ledger row does not name', async () => {
+      orders.findById.mockResolvedValue(
+        order({ paymentMethod: PaymentMethod.BKASH, paymentStatus: PaymentStatus.PAID }),
+      );
+      repository.findForOrder.mockResolvedValue([
+        paymentRow({ method: PaymentMethod.BKASH, gatewayReference: 'PAY123' }),
+      ]);
+      gateway.refund.mockResolvedValue({
+        ok: true,
+        reference: 'REF456',
+        pending: false,
+        failureReason: null,
+        ambiguous: false,
+      });
+
+      await service.refund(staff, 'ord-1', {});
+
+      expect(repository.settle.mock.calls[0][0].collectedBy).toBeNull();
+      const row = settledAudit(paymentRow({ id: 'pay-2', method: PaymentMethod.BKASH }));
+      expect(row).toMatchObject({
+        actorId: 'user-1',
+        action: 'payment.refunded',
+        entityId: 'pay-2',
+        before: { orderPaymentStatus: 'PAID' },
+        after: { orderId: 'ord-1', method: 'BKASH', orderPaymentStatus: 'REFUNDED' },
+      });
     });
 
     it('leaves the order PAID on a partial refund, because most of the money is still ours', async () => {
@@ -275,6 +387,7 @@ describe('PaymentService', () => {
       expect(repository.settle).toHaveBeenCalledWith(
         expect.objectContaining({ amountPoysha: 50000n }),
         null,
+        expect.any(Function),
       );
     });
 
@@ -357,6 +470,7 @@ describe('PaymentService', () => {
         expect(repository.settle).toHaveBeenCalledWith(
           expect.objectContaining({ amountPoysha: 250000n }),
           PaymentStatus.REFUNDED,
+          expect.any(Function),
         );
       });
 
@@ -505,6 +619,7 @@ describe('PaymentService', () => {
           amountPoysha: 250000n,
         }),
         PaymentStatus.PAID,
+        expect.any(Function),
       );
     });
 
@@ -533,6 +648,7 @@ describe('PaymentService', () => {
           amountPoysha: 250000n,
         }),
         PaymentStatus.REFUNDED,
+        expect.any(Function),
       );
       expect(gateway.refund).not.toHaveBeenCalled();
     });
@@ -546,6 +662,7 @@ describe('PaymentService', () => {
       expect(repository.settle).toHaveBeenCalledWith(
         expect.objectContaining({ amountPoysha: 250000n }),
         PaymentStatus.REFUNDED,
+        expect.any(Function),
       );
     });
 

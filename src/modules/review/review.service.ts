@@ -8,10 +8,12 @@ import {
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { ServiceResponse, serviceFail, serviceOk } from '../../common/types/service-response';
 import { OrderStatus, Review, ReviewStatus } from '../../infra/prisma/prisma-client';
+import { AdminAuditActions, AdminAuditEntities } from '../admin/admin.constants';
+import { AuditLogWriteData } from '../admin/audit-log.repository';
 import { AuthService } from '../auth/auth.service';
 import { ReviewConstants, ReviewMessages } from './review.constants';
 import { ReviewMapper } from './review.mapper';
-import { ReviewableLine, ReviewRepository } from './review.repository';
+import { ModerationDecision, ReviewableLine, ReviewRepository } from './review.repository';
 import {
   AdminReviewDto,
   AdminReviewListDto,
@@ -217,17 +219,22 @@ export class ReviewService {
         return serviceFail(HttpStatus.CONFLICT, ReviewMessages.NotPending);
       }
 
+      const decision: ModerationDecision = {
+        status,
+        moderatedBy: actor.data,
+        moderationNote: dto.note ?? null,
+      };
+
       const moderated = await this.repository.moderateAndRecount(
         id,
         existing.productId,
-        status,
-        actor.data,
-        dto.note ?? null,
+        decision,
+        ReviewService.moderationAudit(staff, existing, decision),
       );
 
       if (!moderated) {
-        // Either someone else moderated it first, or the recount failed and took the whole
-        // transaction with it. Both mean this caller changed nothing.
+        // Either someone else moderated it first, or the recount or the audit row failed and took
+        // the whole transaction with it. Both mean this caller changed nothing.
         return serviceFail(HttpStatus.CONFLICT, ReviewMessages.NotPending);
       }
 
@@ -239,6 +246,37 @@ export class ReviewService {
       );
       return serviceFail(HttpStatus.INTERNAL_SERVER_ERROR, ErrorMessages.UnexpectedError);
     }
+  }
+
+  /**
+   * The audit row for a decision. The customer's own words are left out: the trail is about what
+   * staff did, and the review itself still holds its text.
+   */
+  private static moderationAudit(
+    staff: AuthenticatedUser,
+    existing: Review,
+    decision: ModerationDecision,
+  ): AuditLogWriteData {
+    return {
+      actorId: decision.moderatedBy,
+      // Phone-only accounts carry `''`, so emptiness is what "no email" means.
+      actorEmail: staff.email || null,
+      actorRole: staff.role,
+      action:
+        decision.status === ReviewStatus.PUBLISHED
+          ? AdminAuditActions.ReviewPublished
+          : AdminAuditActions.ReviewRejected,
+      entityType: AdminAuditEntities.Review,
+      entityId: existing.id,
+      before: { status: existing.status },
+      after: {
+        status: decision.status,
+        productId: existing.productId,
+        rating: existing.rating,
+        moderationNote: decision.moderationNote,
+      },
+      requestId: null,
+    };
   }
 
   /**

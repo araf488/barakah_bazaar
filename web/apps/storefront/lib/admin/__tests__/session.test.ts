@@ -23,7 +23,7 @@ vi.mock('../../auth/api', async (importOriginal) => ({
   authApi: { me: vi.fn() },
 }));
 
-const { getStaffUser, requireStaff, staffCaller } = await import('../session');
+const { getStaffUser, isPortalReady, requireStaff, staffCaller } = await import('../session');
 const { authApi } = await import('../../auth/api');
 const { redirect } = await import('next/navigation');
 
@@ -76,6 +76,31 @@ describe('getStaffUser', () => {
 
     vi.mocked(authApi.me).mockResolvedValue({ ok: false, status: 401 });
     await expect(getStaffUser()).resolves.toBeNull();
+  });
+});
+
+describe('isPortalReady', () => {
+  it('is ready when the API names the caller, or says who they are not', async () => {
+    vi.mocked(authApi.me).mockResolvedValue({ ok: true, data: user('OPS') });
+    await expect(isPortalReady()).resolves.toBe(true);
+
+    for (const status of [401, 403]) {
+      vi.mocked(authApi.me).mockResolvedValue({ ok: false, status });
+      await expect(isPortalReady()).resolves.toBe(true);
+    }
+  });
+
+  it('is not ready while the API is down or failing', async () => {
+    for (const status of [0, 500, 503]) {
+      vi.mocked(authApi.me).mockResolvedValue({ ok: false, status });
+      await expect(isPortalReady()).resolves.toBe(false);
+    }
+  });
+
+  it('is ready without a session, asking nobody: the page goes to sign-in', async () => {
+    jar.current = fakeJar({ bb_device: 'device-1' });
+    await expect(isPortalReady()).resolves.toBe(true);
+    expect(authApi.me).not.toHaveBeenCalled();
   });
 });
 

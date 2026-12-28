@@ -689,7 +689,7 @@ describe('OrderService', () => {
       const occurrences = [
         {
           slotId: 'slot-1',
-          date: new Date(2026, 8, 3),
+          date: new Date('2026-09-03T00:00:00.000Z'),
           startMinute: 540,
           endMinute: 660,
           remaining: 4,
@@ -722,7 +722,7 @@ describe('OrderService', () => {
 
       expect(delivery.assertSlotBookable).toHaveBeenCalledWith(
         'slot-1',
-        new Date(2026, 8, 3),
+        new Date('2026-09-03T00:00:00.000Z'),
         'wh-1',
         false,
       );
@@ -764,7 +764,7 @@ describe('OrderService', () => {
 
       expect(repository.place.mock.calls[0][0].delivery).toEqual({
         slotId: 'slot-1',
-        date: new Date(2026, 8, 3),
+        date: new Date('2026-09-03T00:00:00.000Z'),
       });
     });
 

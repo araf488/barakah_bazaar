@@ -1,8 +1,27 @@
 import { PinoLogger } from 'nestjs-pino';
-import { OrderStatus, ReviewStatus } from '../../infra/prisma/prisma-client';
+import { OrderStatus, ReviewStatus, UserRole } from '../../infra/prisma/prisma-client';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { createMockLogger } from '../../../test/support/mocks';
+import { AuditLogRepository, AuditLogWriteData } from '../admin/audit-log.repository';
 import { ReviewRepository } from './review.repository';
+
+const decision = (status: ReviewStatus = ReviewStatus.PUBLISHED) => ({
+  status,
+  moderatedBy: 'user-1',
+  moderationNote: null,
+});
+
+const audit: AuditLogWriteData = {
+  actorId: 'user-1',
+  actorEmail: 'staff@example.com',
+  actorRole: UserRole.MARKETING,
+  action: 'review.published',
+  entityType: 'Review',
+  entityId: 'rev-1',
+  before: { status: 'PENDING' },
+  after: { status: 'PUBLISHED' },
+  requestId: null,
+};
 
 describe('ReviewRepository', () => {
   let tx: {
@@ -14,6 +33,7 @@ describe('ReviewRepository', () => {
     review: { create: jest.Mock; findUnique: jest.Mock; findMany: jest.Mock; count: jest.Mock };
     orderItem: { findUnique: jest.Mock; findMany: jest.Mock };
   };
+  let auditLog: { appendWithin: jest.Mock };
   let logger: jest.Mocked<PinoLogger>;
   let repository: ReviewRepository;
 
@@ -41,20 +61,19 @@ describe('ReviewRepository', () => {
       orderItem: { findUnique: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
     };
     logger = createMockLogger();
-    repository = new ReviewRepository(prisma as unknown as PrismaService, logger);
+    auditLog = { appendWithin: jest.fn().mockResolvedValue(undefined) };
+    repository = new ReviewRepository(
+      prisma as unknown as PrismaService,
+      auditLog as unknown as AuditLogRepository,
+      logger,
+    );
   });
 
   describe('moderateAndRecount', () => {
     it('recomputes the rating from published rows rather than incrementing', async () => {
       // An increment is how a denormalised aggregate drifts: a publish that runs twice, or
       // one that races a rejection, leaves a number nothing can reproduce.
-      await repository.moderateAndRecount(
-        'rev-1',
-        'prod-1',
-        ReviewStatus.PUBLISHED,
-        'user-1',
-        null,
-      );
+      await repository.moderateAndRecount('rev-1', 'prod-1', decision(), audit);
 
       expect(tx.review.aggregate.mock.calls[0][0].where).toEqual({
         productId: 'prod-1',
@@ -67,7 +86,7 @@ describe('ReviewRepository', () => {
     });
 
     it('writes the moderation and the recount in one transaction', async () => {
-      await repository.moderateAndRecount('rev-1', 'prod-1', ReviewStatus.PUBLISHED, 'u', null);
+      await repository.moderateAndRecount('rev-1', 'prod-1', decision(), audit);
 
       expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     });
@@ -75,13 +94,18 @@ describe('ReviewRepository', () => {
     it('zeroes the rating when the last published review is withdrawn', async () => {
       tx.review.aggregate.mockResolvedValue({ _sum: { rating: null }, _count: { _all: 0 } });
 
-      await repository.moderateAndRecount('rev-1', 'prod-1', ReviewStatus.REJECTED, 'u', null);
+      await repository.moderateAndRecount(
+        'rev-1',
+        'prod-1',
+        decision(ReviewStatus.REJECTED),
+        audit,
+      );
 
       expect(tx.product.update.mock.calls[0][0].data).toEqual({ ratingSum: 0, ratingCount: 0 });
     });
 
     it('only settles a review that is still pending', async () => {
-      await repository.moderateAndRecount('rev-1', 'prod-1', ReviewStatus.PUBLISHED, 'u', null);
+      await repository.moderateAndRecount('rev-1', 'prod-1', decision(), audit);
 
       expect(tx.review.updateMany.mock.calls[0][0].where).toEqual({
         id: 'rev-1',
@@ -93,7 +117,7 @@ describe('ReviewRepository', () => {
       tx.review.updateMany.mockResolvedValue({ count: 0 });
 
       await expect(
-        repository.moderateAndRecount('rev-1', 'prod-1', ReviewStatus.PUBLISHED, 'u', null),
+        repository.moderateAndRecount('rev-1', 'prod-1', decision(), audit),
       ).resolves.toBeNull();
 
       expect(tx.product.update).not.toHaveBeenCalled();
@@ -102,17 +126,41 @@ describe('ReviewRepository', () => {
     it('logs a lost race at info, not as an error', async () => {
       tx.review.updateMany.mockResolvedValue({ count: 0 });
 
-      await repository.moderateAndRecount('rev-1', 'prod-1', ReviewStatus.PUBLISHED, 'u', null);
+      await repository.moderateAndRecount('rev-1', 'prod-1', decision(), audit);
 
       expect(logger.info).toHaveBeenCalled();
       expect(logger.error).not.toHaveBeenCalled();
+    });
+
+    it('appends the audit row with the transaction client, so both land or neither does', async () => {
+      await repository.moderateAndRecount('rev-1', 'prod-1', decision(), audit);
+
+      expect(auditLog.appendWithin).toHaveBeenCalledTimes(1);
+      expect(auditLog.appendWithin).toHaveBeenCalledWith(tx, audit);
+    });
+
+    it('audits nothing when someone else moderated it first', async () => {
+      tx.review.updateMany.mockResolvedValue({ count: 0 });
+
+      await repository.moderateAndRecount('rev-1', 'prod-1', decision(), audit);
+
+      expect(auditLog.appendWithin).not.toHaveBeenCalled();
+    });
+
+    it('reports a failure when the audit row cannot be written', async () => {
+      auditLog.appendWithin.mockRejectedValue(new Error('audit down'));
+
+      await expect(
+        repository.moderateAndRecount('rev-1', 'prod-1', decision(), audit),
+      ).resolves.toBeNull();
+      expect(logger.error).toHaveBeenCalled();
     });
 
     it('rolls the whole thing back when the recount fails', async () => {
       tx.product.update.mockRejectedValue(new Error('deadlock'));
 
       await expect(
-        repository.moderateAndRecount('rev-1', 'prod-1', ReviewStatus.PUBLISHED, 'u', null),
+        repository.moderateAndRecount('rev-1', 'prod-1', decision(), audit),
       ).resolves.toBeNull();
       expect(logger.error).toHaveBeenCalled();
     });

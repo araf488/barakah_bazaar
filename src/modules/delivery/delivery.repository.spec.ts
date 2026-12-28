@@ -297,7 +297,11 @@ describe('DeliveryRepository', () => {
       // A van that is not delivering an order has room for another one.
       prisma.order.groupBy.mockResolvedValue([]);
 
-      await repository.countBookings(['slot-1'], new Date(2026, 0, 1), new Date(2026, 0, 8));
+      await repository.countBookings(
+        ['slot-1'],
+        new Date('2026-01-01T00:00:00.000Z'),
+        new Date('2026-01-08T00:00:00.000Z'),
+      );
 
       const where = prisma.order.groupBy.mock.calls[0][0].where as {
         status: { notIn: string[] };
@@ -308,13 +312,17 @@ describe('DeliveryRepository', () => {
 
     it('keys each count by window and delivery day', async () => {
       prisma.order.groupBy.mockResolvedValue([
-        { deliverySlotId: 'slot-1', deliveryDate: new Date(2026, 0, 5), _count: { _all: 3 } },
+        {
+          deliverySlotId: 'slot-1',
+          deliveryDate: new Date('2026-01-05T00:00:00.000Z'),
+          _count: { _all: 3 },
+        },
       ]);
 
       const counts = await repository.countBookings(
         ['slot-1'],
-        new Date(2026, 0, 1),
-        new Date(2026, 0, 8),
+        new Date('2026-01-01T00:00:00.000Z'),
+        new Date('2026-01-08T00:00:00.000Z'),
       );
 
       expect(counts?.get('slot-1|2026-01-05')).toBe(3);
@@ -322,14 +330,18 @@ describe('DeliveryRepository', () => {
 
     it('skips a row with no window or no date rather than keying it wrongly', async () => {
       prisma.order.groupBy.mockResolvedValue([
-        { deliverySlotId: null, deliveryDate: new Date(2026, 0, 5), _count: { _all: 3 } },
+        {
+          deliverySlotId: null,
+          deliveryDate: new Date('2026-01-05T00:00:00.000Z'),
+          _count: { _all: 3 },
+        },
         { deliverySlotId: 'slot-1', deliveryDate: null, _count: { _all: 2 } },
       ]);
 
       const counts = await repository.countBookings(
         ['slot-1'],
-        new Date(2026, 0, 1),
-        new Date(2026, 0, 8),
+        new Date('2026-01-01T00:00:00.000Z'),
+        new Date('2026-01-08T00:00:00.000Z'),
       );
 
       expect(counts?.size).toBe(0);

@@ -3,7 +3,6 @@ import { PinoLogger } from 'nestjs-pino';
 import { createMockLogger } from '../../../test/support/mocks';
 import { DeliveryRepository } from './delivery.repository';
 import { DeliveryService } from './delivery.service';
-import { occurrenceKey, startOfDay } from './slot-availability';
 
 const zone = (nameEn: string, feePoysha: bigint, freeAbovePoysha: bigint | null = null) => ({
   id: `zone-${nameEn}`,
@@ -253,17 +252,15 @@ describe('DeliveryService slots', () => {
   let logger: jest.Mocked<PinoLogger>;
   let service: DeliveryService;
 
-  /** Midday today, so "later the same day" stays on today's date. */
-  const noon = (): Date => {
-    const date = new Date();
-    date.setHours(12, 0, 0, 0);
-    return date;
-  };
+  /** 05:00 on Wednesday 2 September in Dhaka, when a server on UTC still says Tuesday. */
+  const NOW = new Date('2026-09-01T23:00:00.000Z');
+  const TODAY = new Date('2026-09-02T00:00:00.000Z');
+  const TOMORROW = new Date('2026-09-03T00:00:00.000Z');
+  const WEDNESDAY = 3;
 
-  /** A window that opens two hours from now, on every weekday. */
+  /** A window that opens at 07:00 Dhaka, two hours from now, on every weekday. */
   const openWindow = (overrides = {}) => {
-    const start = new Date();
-    const startMinute = start.getHours() * 60 + start.getMinutes() + 120;
+    const startMinute = 7 * 60;
 
     return {
       id: 'slot-1',
@@ -280,6 +277,7 @@ describe('DeliveryService slots', () => {
   };
 
   beforeEach(() => {
+    jest.useFakeTimers({ now: NOW });
     repository = {
       findCandidates: jest.fn(),
       findSlotsForWarehouse: jest.fn().mockResolvedValue([openWindow()]),
@@ -288,6 +286,10 @@ describe('DeliveryService slots', () => {
     };
     logger = createMockLogger();
     service = new DeliveryService(repository as unknown as DeliveryRepository, logger);
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
   });
 
   describe('listSlots', () => {
@@ -303,8 +305,8 @@ describe('DeliveryService slots', () => {
       const [ids, from, to] = repository.countBookings.mock.calls[0] as [string[], Date, Date];
 
       expect(ids).toEqual(['slot-1']);
-      expect(from.getHours()).toBe(0);
-      expect(Math.round((to.getTime() - from.getTime()) / 86_400_000)).toBe(3);
+      expect(from).toEqual(TODAY);
+      expect(to.toISOString()).toBe('2026-09-05T00:00:00.000Z');
     });
 
     it('reports 503 rather than an empty list when the windows cannot be read', async () => {
@@ -329,9 +331,7 @@ describe('DeliveryService slots', () => {
     });
 
     it('subtracts the places already taken', async () => {
-      repository.countBookings.mockResolvedValue(
-        new Map([[occurrenceKey('slot-1', startOfDay(new Date())), 18]]),
-      );
+      repository.countBookings.mockResolvedValue(new Map([['slot-1|2026-09-02', 18]]));
 
       const result = await service.listSlots('wh-1', false, 1);
 
@@ -360,7 +360,7 @@ describe('DeliveryService slots', () => {
 
   describe('assertSlotBookable', () => {
     it('accepts a window that is still open on the chosen date', async () => {
-      expect(await service.assertSlotBookable('slot-1', noon(), 'wh-1', false)).toEqual({
+      expect(await service.assertSlotBookable('slot-1', TODAY, 'wh-1', false)).toEqual({
         ok: true,
         data: undefined,
       });
@@ -369,7 +369,7 @@ describe('DeliveryService slots', () => {
     it('refuses a window that belongs to another hub', async () => {
       // No capacity count would catch this: the count would be right, and the van would be
       // in the wrong city.
-      const result = await service.assertSlotBookable('slot-1', noon(), 'wh-2', false);
+      const result = await service.assertSlotBookable('slot-1', TODAY, 'wh-2', false);
 
       expect(result).toEqual({
         ok: false,
@@ -381,7 +381,7 @@ describe('DeliveryService slots', () => {
     it('refuses an ambient van for a perishable basket', async () => {
       repository.findSlotById.mockResolvedValue(openWindow({ supportsPerishable: false }));
 
-      const result = await service.assertSlotBookable('slot-1', noon(), 'wh-1', true);
+      const result = await service.assertSlotBookable('slot-1', TODAY, 'wh-1', true);
 
       expect(result.ok === false && result.status).toBe(HttpStatus.CONFLICT);
     });
@@ -389,7 +389,7 @@ describe('DeliveryService slots', () => {
     it('refuses a window that has been switched off', async () => {
       repository.findSlotById.mockResolvedValue(openWindow({ isActive: false }));
 
-      const result = await service.assertSlotBookable('slot-1', noon(), 'wh-1', false);
+      const result = await service.assertSlotBookable('slot-1', TODAY, 'wh-1', false);
 
       expect(result).toEqual({
         ok: false,
@@ -401,7 +401,7 @@ describe('DeliveryService slots', () => {
     it('refuses a window that no longer exists', async () => {
       repository.findSlotById.mockResolvedValue(undefined);
 
-      const result = await service.assertSlotBookable('slot-1', noon(), 'wh-1', false);
+      const result = await service.assertSlotBookable('slot-1', TODAY, 'wh-1', false);
 
       expect(result.ok === false && result.status).toBe(HttpStatus.CONFLICT);
     });
@@ -409,30 +409,36 @@ describe('DeliveryService slots', () => {
     it('reports 503 when the window cannot be read, rather than refusing the order', async () => {
       repository.findSlotById.mockResolvedValue(null);
 
-      const result = await service.assertSlotBookable('slot-1', noon(), 'wh-1', false);
+      const result = await service.assertSlotBookable('slot-1', TODAY, 'wh-1', false);
 
       expect(result.ok === false && result.status).toBe(HttpStatus.SERVICE_UNAVAILABLE);
     });
 
-    it('refuses a date the window does not run on', async () => {
-      const wrongDay = new Date();
-      wrongDay.setDate(wrongDay.getDate() + 1);
-      repository.findSlotsForWarehouse.mockResolvedValue([
-        openWindow({ daysOfWeek: [new Date().getDay()] }),
-      ]);
+    it('refuses a window whose cutoff has passed on the Dhaka clock', async () => {
+      jest.setSystemTime(new Date('2026-09-02T07:00:00.000Z')); // 13:00 in Dhaka
 
-      const result = await service.assertSlotBookable('slot-1', wrongDay, 'wh-1', false);
+      const result = await service.assertSlotBookable('slot-1', TODAY, 'wh-1', false);
+
+      expect(result).toEqual({
+        ok: false,
+        status: HttpStatus.CONFLICT,
+        message: 'That delivery slot is no longer available. Please choose another.',
+      });
+    });
+
+    it('refuses a date the window does not run on', async () => {
+      repository.findSlotsForWarehouse.mockResolvedValue([openWindow({ daysOfWeek: [WEDNESDAY] })]);
+
+      const result = await service.assertSlotBookable('slot-1', TOMORROW, 'wh-1', false);
 
       expect(result.ok === false && result.status).toBe(HttpStatus.CONFLICT);
     });
 
     it('refuses a window whose last place went between browsing and paying', async () => {
       // This is the check that counts: availability was computed when the page opened.
-      repository.countBookings.mockResolvedValue(
-        new Map([[occurrenceKey('slot-1', startOfDay(new Date())), 20]]),
-      );
+      repository.countBookings.mockResolvedValue(new Map([['slot-1|2026-09-02', 20]]));
 
-      const result = await service.assertSlotBookable('slot-1', noon(), 'wh-1', false);
+      const result = await service.assertSlotBookable('slot-1', TODAY, 'wh-1', false);
 
       expect(result).toEqual({
         ok: false,
@@ -444,7 +450,7 @@ describe('DeliveryService slots', () => {
     it('passes a read failure through rather than calling the window unavailable', async () => {
       repository.countBookings.mockResolvedValue(null);
 
-      const result = await service.assertSlotBookable('slot-1', noon(), 'wh-1', false);
+      const result = await service.assertSlotBookable('slot-1', TODAY, 'wh-1', false);
 
       expect(result.ok === false && result.status).toBe(HttpStatus.SERVICE_UNAVAILABLE);
     });

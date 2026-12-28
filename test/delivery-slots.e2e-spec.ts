@@ -215,15 +215,13 @@ describe('Delivery slots (HTTP)', () => {
   });
 
   describe('what the customer gets back', () => {
-    it('renders the delivery date as a local calendar day, not a UTC instant', async () => {
-      // new Date(2026, 0, 5) is midnight local. toISOString would render 2026-01-04 anywhere
-      // east of Greenwich — the day before the van arrives.
+    it('renders the delivery date as a calendar day, not an instant', async () => {
       orderService.listDeliverySlots.mockResolvedValue({
         ok: true,
         data: [
           {
             slotId: SLOT_ID,
-            date: new Date(2026, 0, 5),
+            date: new Date('2026-01-05T00:00:00.000Z'),
             startMinute: 540,
             endMinute: 660,
             remaining: 4,

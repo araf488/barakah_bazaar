@@ -117,7 +117,7 @@ export class SlotQueryDto {
 /** One window on one date, with what is left of it. */
 export class SlotOccurrenceDto {
   @ApiProperty({ format: 'uuid' }) slotId!: string;
-  @ApiProperty({ format: 'date', description: 'yyyy-mm-dd, local.' }) date!: string;
+  @ApiProperty({ format: 'date', description: 'yyyy-mm-dd, the day in Dhaka.' }) date!: string;
   @ApiProperty({ description: 'Minutes from midnight.' }) startMinute!: number;
   @ApiProperty() endMinute!: number;
   @ApiProperty({ description: 'Places left in this window on this date.' }) remaining!: number;

@@ -7,6 +7,7 @@ import {
   PaymentTransaction,
   PaymentTransactionStatus,
   Prisma,
+  UserRole,
 } from '../../infra/prisma/prisma-client';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { createMockLogger } from '../../../test/support/mocks';
@@ -147,8 +148,36 @@ describe('PaymentRepository', () => {
   });
 
   describe('settle', () => {
+    const auditOf = (payment: { id: string }): AuditLogWriteData => ({
+      actorId: 'user-1',
+      actorEmail: 'staff@example.com',
+      actorRole: UserRole.OPS,
+      action: 'payment.cash_collected',
+      entityType: 'PaymentTransaction',
+      entityId: payment.id,
+      before: undefined,
+      after: { orderId: 'ord-1' },
+      requestId: null,
+    });
+
+    it('appends the audit row, naming the new payment, with the transaction client', async () => {
+      await repository.settle(captureData(), PaymentStatus.PAID, auditOf);
+
+      expect(auditLog.appendWithin).toHaveBeenCalledTimes(1);
+      expect(auditLog.appendWithin).toHaveBeenCalledWith(tx, auditOf({ id: 'pay-1' }));
+    });
+
+    it('returns null when the audit row cannot be written, since the money row rolls back too', async () => {
+      auditLog.appendWithin.mockRejectedValue(new Error('audit down'));
+
+      await expect(
+        repository.settle(captureData(), PaymentStatus.PAID, auditOf),
+      ).resolves.toBeNull();
+      expect(logger.error).toHaveBeenCalled();
+    });
+
     it('writes the money row and the order summary in one transaction', async () => {
-      await repository.settle(captureData(), PaymentStatus.PAID);
+      await repository.settle(captureData(), PaymentStatus.PAID, auditOf);
 
       expect(prisma.$transaction).toHaveBeenCalledTimes(1);
       expect(tx.paymentTransaction.create).toHaveBeenCalled();
@@ -159,14 +188,14 @@ describe('PaymentRepository', () => {
     });
 
     it('leaves the order summary alone when no new status was decided', async () => {
-      await repository.settle(captureData(), null);
+      await repository.settle(captureData(), null, auditOf);
 
       expect(tx.paymentTransaction.create).toHaveBeenCalled();
       expect(tx.order.update).not.toHaveBeenCalled();
     });
 
     it('stamps the capture time only on a captured row', async () => {
-      await repository.settle(captureData(), null);
+      await repository.settle(captureData(), null, auditOf);
 
       expect(
         (tx.paymentTransaction.create.mock.calls[0][0] as { data: { capturedAt: Date | null } })
@@ -175,7 +204,11 @@ describe('PaymentRepository', () => {
     });
 
     it('leaves the capture time null on a failed attempt', async () => {
-      await repository.settle(captureData({ status: PaymentTransactionStatus.FAILED }), null);
+      await repository.settle(
+        captureData({ status: PaymentTransactionStatus.FAILED }),
+        null,
+        auditOf,
+      );
 
       expect(
         (tx.paymentTransaction.create.mock.calls[0][0] as { data: { capturedAt: Date | null } })
@@ -184,7 +217,7 @@ describe('PaymentRepository', () => {
     });
 
     it('truncates the failure text so a gateway response body cannot land in the column', async () => {
-      await repository.settle(captureData({ failureReason: 'x'.repeat(900) }), null);
+      await repository.settle(captureData({ failureReason: 'x'.repeat(900) }), null, auditOf);
 
       expect(
         (tx.paymentTransaction.create.mock.calls[0][0] as { data: { failureReason: string } }).data
@@ -195,7 +228,9 @@ describe('PaymentRepository', () => {
     it('returns null rather than throwing when the transaction fails', async () => {
       prisma.$transaction.mockRejectedValue(new Error('duplicate key'));
 
-      await expect(repository.settle(captureData(), PaymentStatus.PAID)).resolves.toBeNull();
+      await expect(
+        repository.settle(captureData(), PaymentStatus.PAID, auditOf),
+      ).resolves.toBeNull();
       expect(logger.error).toHaveBeenCalled();
     });
   });
@@ -1174,6 +1209,30 @@ describe('PaymentRepository', () => {
         expect.objectContaining({ err: expect.any(Error) }),
         'Exception occurred in PaymentRepository.findStaleRefundClaims',
       );
+    });
+  });
+
+  describe('countStaleRefundClaims', () => {
+    it('counts exactly the claims findStaleRefundClaims would list', async () => {
+      const olderThan = new Date('2026-10-17T09:58:00Z');
+      prisma.paymentTransaction.count.mockResolvedValue(3);
+
+      await expect(repository.countStaleRefundClaims(olderThan)).resolves.toBe(3);
+      expect(prisma.paymentTransaction.count).toHaveBeenCalledWith({
+        where: {
+          method: PaymentMethod.BKASH,
+          direction: PaymentDirection.REFUND,
+          status: PaymentTransactionStatus.PENDING,
+          createdAt: { lt: olderThan },
+        },
+      });
+    });
+
+    it('returns null when the read fails', async () => {
+      prisma.paymentTransaction.count.mockRejectedValue(new Error('connection reset'));
+
+      await expect(repository.countStaleRefundClaims(new Date())).resolves.toBeNull();
+      expect(logger.error).toHaveBeenCalled();
     });
   });
 

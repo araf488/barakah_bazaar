@@ -8,6 +8,7 @@ import {
 import { PaginatedResponseDto } from '../../common/dto/pagination.dto';
 import { Money } from '../../common/money/money';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
+import { calendarDay } from '../../common/time/dhaka-clock';
 import { ServiceResponse, serviceFail, serviceOk } from '../../common/types/service-response';
 import {
   OrderStatus,
@@ -33,7 +34,7 @@ import {
   OrderMessages,
 } from './order.constants';
 import { reachWithin } from '../delivery/delivery-reach';
-import { SlotOccurrence, startOfDay } from '../delivery/slot-availability';
+import { SlotOccurrence } from '../delivery/slot-availability';
 import { DeliveryService } from '../delivery/delivery.service';
 import { AppliedDiscount, DiscountBasis, PromotionService } from '../promotion/promotion.service';
 import { NotificationService } from '../notification/notification.service';
@@ -788,7 +789,7 @@ export class OrderService {
       return serviceFail(HttpStatus.BAD_REQUEST, OrderMessages.SlotNeedsDate);
     }
 
-    const date = startOfDay(new Date(dto.deliveryDate));
+    const date = calendarDay(dto.deliveryDate);
 
     const bookable = await this.delivery.assertSlotBookable(
       dto.deliverySlotId,

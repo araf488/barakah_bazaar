@@ -123,9 +123,6 @@ export const INVITATION_COPY = {
 export const OVERVIEW_COPY = {
   title: 'Overview',
   greeting: 'Welcome back, {name}',
-  account: 'Your account',
-  email: 'Email',
-  role: 'Role',
 } as const;
 
 export const NOT_FOUND_COPY = {

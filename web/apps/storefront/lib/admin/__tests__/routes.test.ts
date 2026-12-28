@@ -3,9 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { safeAdminNext, SHOP_ROUTES, signInPathFor } from '../routes';
 
 describe('safeAdminNext', () => {
-  it.each(['/admin', '/admin/orders/1?tab=items'])('keeps the admin path %s', (path) => {
-    expect(safeAdminNext(path)).toBe(path);
-  });
+  it.each(['/admin', '/admin?range=7d', '/admin/orders/1?tab=items'])(
+    'keeps the admin path %s',
+    (path) => {
+      expect(safeAdminNext(path)).toBe(path);
+    },
+  );
 
   it.each([
     undefined,

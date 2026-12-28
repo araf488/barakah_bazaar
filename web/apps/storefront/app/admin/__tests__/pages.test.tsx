@@ -19,7 +19,7 @@ vi.mock('next/navigation', () => ({
   }),
   usePathname: () => '/admin',
 }));
-vi.mock('../../../lib/admin/session', () => ({ getStaffUser: vi.fn(), requireStaff: vi.fn() }));
+vi.mock('../../../lib/admin/session', () => ({ getStaffUser: vi.fn() }));
 vi.mock('../../../lib/admin/actions', () => ({}));
 vi.mock('../../fonts', () => ({ fontVariables: 'fonts' }));
 
@@ -28,7 +28,6 @@ const { default: VerifyPage } = await import('../(auth)/sign-in/verify/page');
 const { default: SetupPage } = await import('../(auth)/sign-in/setup/page');
 const { default: AcceptInvitationPage } = await import('../(auth)/accept-invitation/page');
 const { default: PortalLayout } = await import('../(portal)/layout');
-const { default: OverviewPage } = await import('../(portal)/page');
 const { metadata } = await import('../layout');
 const { default: UnknownAdminPage } = await import('../[...rest]/page');
 const { default: AdminNotFound } = await import('../not-found');
@@ -37,7 +36,7 @@ const { StaffCodeForm } = await import('../../../components/admin/StaffCodeForm'
 const { MfaSetup } = await import('../../../components/admin/MfaSetup');
 const { AcceptInvitationForm } = await import('../../../components/admin/AcceptInvitationForm');
 const { AdminShell } = await import('../../../components/admin/AdminShell');
-const { getStaffUser, requireStaff } = await import('../../../lib/admin/session');
+const { getStaffUser } = await import('../../../lib/admin/session');
 const { redirect } = await import('next/navigation');
 
 type AnyElement = ReactElement<{ children?: ReactNode; [prop: string]: unknown }>;
@@ -141,17 +140,6 @@ describe('portal', () => {
     vi.mocked(getStaffUser).mockResolvedValue(null);
 
     await expect(PortalLayout({ children: 'page' })).resolves.toBe('page');
-  });
-
-  it('greets the staff member on the overview, with their email and role', async () => {
-    vi.mocked(requireStaff).mockResolvedValue(USER);
-
-    renderWithIntl((await OverviewPage()) as AnyElement);
-
-    expect(requireStaff).toHaveBeenCalledWith('/admin');
-    expect(screen.getByRole('heading', { name: 'Welcome back, Rahim Uddin' })).toBeInTheDocument();
-    expect(screen.getByText('rahim@barakah.test')).toBeInTheDocument();
-    expect(screen.getByText('Warehouse')).toBeInTheDocument();
   });
 });
 

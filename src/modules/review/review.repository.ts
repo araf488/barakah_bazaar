@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { OrderStatus, Prisma, Review, ReviewStatus } from '../../infra/prisma/prisma-client';
 import { PrismaService } from '../../infra/prisma/prisma.service';
+import { AuditLogRepository, AuditLogWriteData } from '../admin/audit-log.repository';
 
 /** `undefined` means no such row; `null` means the query itself failed. */
 export type ReviewResult = Review | null | undefined;
@@ -54,6 +55,13 @@ export interface CreateReviewData {
   body: string | null;
 }
 
+/** What a moderator decided about a review. */
+export interface ModerationDecision {
+  readonly status: ReviewStatus;
+  readonly moderatedBy: string;
+  readonly moderationNote: string | null;
+}
+
 export interface ReviewPage {
   items: Review[];
   total: number;
@@ -73,6 +81,7 @@ export interface ModerationPage {
 export class ReviewRepository {
   constructor(
     private readonly prisma: PrismaService,
+    private readonly auditLog: AuditLogRepository,
     @InjectPinoLogger(ReviewRepository.name) private readonly logger: PinoLogger,
   ) {}
 
@@ -129,19 +138,21 @@ export class ReviewRepository {
    *
    * The `status: PENDING` filter is the concurrency guard — two moderators cannot both settle
    * the same review, and the loser writes nothing.
+   *
+   * `audit` is appended in the same transaction: the row on the review keeps only the latest
+   * decision, and a decision with no record of who made it must not be possible.
    */
   async moderateAndRecount(
     id: string,
     productId: string,
-    status: ReviewStatus,
-    moderatedBy: string,
-    moderationNote: string | null,
+    decision: ModerationDecision,
+    audit: AuditLogWriteData,
   ): Promise<Review | null> {
     try {
       return await this.prisma.$transaction(async (tx) => {
         const affected = await tx.review.updateMany({
           where: { id, status: ReviewStatus.PENDING },
-          data: { status, moderatedBy, moderatedAt: new Date(), moderationNote },
+          data: { ...decision, moderatedAt: new Date() },
         });
 
         if (affected.count === 0) {
@@ -161,6 +172,8 @@ export class ReviewRepository {
             ratingCount: totals._count._all,
           },
         });
+
+        await this.auditLog.appendWithin(tx, audit);
 
         return await tx.review.findUniqueOrThrow({ where: { id } });
       });

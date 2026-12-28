@@ -35,6 +35,8 @@ describe('AdminShell', () => {
     const signOut = screen.getAllByRole('button', { name: 'Sign out' })[0]!;
     expect(signOut.closest('form')).toHaveAttribute('action');
     expect(screen.getByRole('main')).toHaveTextContent('page');
+    // What keeps screen-reader text from making the whole page scroll beside the main part.
+    expect(screen.getByRole('main')).toHaveClass('relative', 'lg:overflow-y-auto');
   });
 
   it('marks the current section in the navigation', () => {

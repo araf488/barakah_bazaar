@@ -2,12 +2,13 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { ErrorMessages } from '../../common/constants/error-messages.constants';
 import { Money } from '../../common/money/money';
+import { DAY_MS, dhakaToday } from '../../common/time/dhaka-clock';
 import { ServiceResponse, serviceFail, serviceOk } from '../../common/types/service-response';
 import { DeliveryZone, DeliveryZoneRule } from '../../infra/prisma/prisma-client';
 import { DeliveryConstants, DeliveryMessages } from './delivery.constants';
 import { DeliveryRepository } from './delivery.repository';
 import { DeliveryQuoteDto } from './dto/delivery.dto';
-import { availableOccurrences, SlotOccurrence, startOfDay, toDateKey } from './slot-availability';
+import { availableOccurrences, SlotOccurrence, toDateKey } from './slot-availability';
 
 /** Where an order is going, in the three fields a zone rule can match on. */
 export interface DeliveryDestination {
@@ -176,9 +177,8 @@ export class DeliveryService {
       }
 
       const now = new Date();
-      const from = startOfDay(now);
-      const to = new Date(from.getTime());
-      to.setDate(to.getDate() + days);
+      const from = dhakaToday(now);
+      const to = new Date(from.getTime() + days * DAY_MS);
 
       const booked = await this.repository.countBookings(
         slots.map((slot) => slot.id),

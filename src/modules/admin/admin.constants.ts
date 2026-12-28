@@ -114,6 +114,15 @@ export const AdminAuditActions = {
    * merchant portal: `after.outcome` says whether bKash had refunded it (ruling R18).
    */
   PaymentRefundClaimResolved: 'payment.refund_claim_resolved',
+  /** Staff recorded cash a customer handed over. */
+  PaymentCashCollected: 'payment.cash_collected',
+  /**
+   * Staff sent money back. The only record of who did, for bKash: its ledger row names no person.
+   * The automatic refunds the sweeper makes have no staff actor and are not audited.
+   */
+  PaymentRefunded: 'payment.refunded',
+  ReviewPublished: 'review.published',
+  ReviewRejected: 'review.rejected',
 
   // Authentication events, written by AuthEventsService. Staff only — see the class comment
   // there for why a customer login is deliberately not recorded.
@@ -158,6 +167,7 @@ export const AdminAuditEntities = {
   Session: 'Session',
   AuthSettings: 'AuthSettings',
   PaymentTransaction: 'PaymentTransaction',
+  Review: 'Review',
 } as const;
 
 export const AdminMessages = {

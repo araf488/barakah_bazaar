@@ -18,6 +18,7 @@ import { AuthModule } from './modules/auth/auth.module';
 import { CartModule } from './modules/cart/cart.module';
 import { NotificationModule } from './modules/notification/notification.module';
 import { OrderModule } from './modules/order/order.module';
+import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { DeliveryModule } from './modules/delivery/delivery.module';
 import { PaymentModule } from './modules/payment/payment.module';
 import { PromotionModule } from './modules/promotion/promotion.module';
@@ -97,6 +98,7 @@ import { UserModule } from './modules/user/user.module';
     DeliveryModule,
     PromotionModule,
     ReviewModule,
+    DashboardModule,
   ],
   providers: [
     // Ahead of authentication: an unauthenticated flood should be rejected before it costs

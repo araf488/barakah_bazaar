@@ -66,7 +66,7 @@ const PAYMENT_ENV = {
   PAYMENT_APP_KEY: 'e2e-app-key',
   PAYMENT_APP_SECRET: 'e2e-app-secret',
   PAYMENT_USERNAME: 'e2e-username',
-  // eslint-disable-next-line sonarjs/no-hardcoded-passwords -- placeholder for a gateway that is faked, not a credential to anything
+
   PAYMENT_PASSWORD: 'e2e-password',
   API_PUBLIC_BASE_URL: 'https://api.e2e.barakahbazaar.test',
 } as const;
@@ -182,12 +182,14 @@ describe('bKash payment (end to end)', () => {
 
   /**
    * The callback refunds detached (M-8), after the redirect is answered. Waits until bKash was
-   * asked for `calls` refunds and no refund claim on the order is still PENDING.
+   * asked for `calls` refunds and no refund claim on the order is still PENDING. The calls are read
+   * first: a claim made while the claims were being counted would otherwise be missed.
    */
   const refundsSettled = async (orderId: string, calls = 1): Promise<void> => {
     const deadline = Date.now() + REFUND_WAIT_MS;
 
     for (;;) {
+      const wasAsked = gateway.refundCalls.length >= calls;
       const claims = await prisma.paymentTransaction.count({
         where: {
           orderId,
@@ -195,7 +197,7 @@ describe('bKash payment (end to end)', () => {
           status: PaymentTransactionStatus.PENDING,
         },
       });
-      if (gateway.refundCalls.length >= calls && claims === 0) {
+      if (wasAsked && claims === 0) {
         return;
       }
       if (Date.now() > deadline) {

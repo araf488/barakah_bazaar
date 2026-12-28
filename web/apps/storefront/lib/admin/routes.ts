@@ -8,6 +8,8 @@ export const ADMIN_ROUTES = {
   setup: '/admin/sign-in/setup',
   /** Where the API's invitation email links (`AdminConstants.InvitationAcceptPath`). */
   acceptInvitation: '/admin/accept-invitation',
+  /** Answers whether the portal can draw a page now (app/admin/ready/route.ts). */
+  ready: '/admin/ready',
 } as const;
 
 /**
@@ -25,6 +27,12 @@ export const shopProductPath = (slug: string): string => `/en${productPath(slug)
 /** The query parameter carrying where to go after signing in. */
 export const NEXT_PARAM = 'next';
 
+/** The overview, with or without a query, or a path below it; not `/administrator`. */
+const isAdminPath = (value: string): boolean =>
+  value === ADMIN_ROUTES.home ||
+  value.startsWith(`${ADMIN_ROUTES.home}/`) ||
+  value.startsWith(`${ADMIN_ROUTES.home}?`);
+
 /**
  * Where to go after signing in: an admin path from the `next` field, or the overview. Anything
  * outside `/admin`, or shaped like `//evil.example` or `/admin\..`, goes to the overview.
@@ -34,7 +42,7 @@ export const safeAdminNext = (value: unknown): string => {
     typeof value !== 'string' ||
     value.startsWith('//') ||
     value.includes('\\') ||
-    !(value === ADMIN_ROUTES.home || value.startsWith(`${ADMIN_ROUTES.home}/`))
+    !isAdminPath(value)
   ) {
     return ADMIN_ROUTES.home;
   }

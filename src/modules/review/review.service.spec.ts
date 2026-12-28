@@ -196,10 +196,40 @@ describe('ReviewService', () => {
       expect(repository.moderateAndRecount).toHaveBeenCalledWith(
         'rev-1',
         'prod-1',
-        ReviewStatus.PUBLISHED,
-        'user-1',
-        null,
+        { status: ReviewStatus.PUBLISHED, moderatedBy: 'user-1', moderationNote: null },
+        expect.anything(),
       );
+    });
+
+    it('audits a publish with who did it and the review before and after', async () => {
+      await service.publish(staff, 'rev-1', {});
+
+      expect(repository.moderateAndRecount.mock.calls[0][3]).toEqual({
+        actorId: 'user-1',
+        actorEmail: 'test@example.com',
+        actorRole: UserRole.MARKETING,
+        action: 'review.published',
+        entityType: 'Review',
+        entityId: 'rev-1',
+        before: { status: 'PENDING' },
+        after: { status: 'PUBLISHED', productId: 'prod-1', rating: 5, moderationNote: null },
+        requestId: null,
+      });
+    });
+
+    it('audits a rejection under its own action, with the note', async () => {
+      await service.reject(staff, 'rev-1', { note: 'unverifiable halal claim' });
+
+      expect(repository.moderateAndRecount.mock.calls[0][3]).toMatchObject({
+        action: 'review.rejected',
+        after: { status: 'REJECTED', moderationNote: 'unverifiable halal claim' },
+      });
+    });
+
+    it('records no email rather than an empty one for a phone-only account', async () => {
+      await service.publish({ ...staff, email: '' }, 'rev-1', {});
+
+      expect(repository.moderateAndRecount.mock.calls[0][3].actorEmail).toBeNull();
     });
 
     it('rejects with the internal note', async () => {
@@ -210,9 +240,12 @@ describe('ReviewService', () => {
       expect(repository.moderateAndRecount).toHaveBeenCalledWith(
         'rev-1',
         'prod-1',
-        ReviewStatus.REJECTED,
-        'user-1',
-        'unverifiable halal claim',
+        {
+          status: ReviewStatus.REJECTED,
+          moderatedBy: 'user-1',
+          moderationNote: 'unverifiable halal claim',
+        },
+        expect.anything(),
       );
     });
 

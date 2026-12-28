@@ -663,6 +663,7 @@ model StockMovement {
   @@index([warehouseId, variantId, createdAt])
   @@index([referenceType, referenceId])
   @@index([createdAt])
+  @@index([actorId, createdAt])
   @@map("stock_movements")
 }
 
@@ -801,6 +802,10 @@ model Order {
   @@index([userId, placedAt])
   @@index([status, placedAt])
   @@index([warehouseId, status])
+  /// The dashboard: orders by the day they were placed, delivered or are due.
+  @@index([placedAt])
+  @@index([deliveredAt])
+  @@index([deliveryDate])
   @@map("orders")
 }
 
@@ -846,6 +851,9 @@ model OrderEvent {
   order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   @@index([orderId, createdAt])
+  /// Staff activity: one person's moves, and everyone's, newest first.
+  @@index([actorId, createdAt])
+  @@index([createdAt])
   @@map("order_events")
 }
 
@@ -1085,6 +1093,7 @@ model PromotionRedemption {
 
   /// Counting one customer's uses of one code, which is the per-customer limit check.
   @@index([promotionId, userId])
+  @@index([createdAt])
   @@map("promotion_redemptions")
 }
 

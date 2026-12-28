@@ -14,7 +14,7 @@ import {
   PaymentTransactionStatus,
   Prisma,
 } from '../../infra/prisma/prisma-client';
-import { AdminAuditActions, AdminAuditEntities } from '../admin/admin.constants';
+import { AdminAuditAction, AdminAuditActions, AdminAuditEntities } from '../admin/admin.constants';
 import { AuditLogWriteData } from '../admin/audit-log.repository';
 import { AuthService } from '../auth/auth.service';
 import { OrderRepository } from '../order/order.repository';
@@ -54,6 +54,12 @@ interface ClaimResolution {
   claim: PaymentTransaction;
 }
 
+/** The staff member moving money by hand: the account id, and who their token says they are. */
+interface MoneyActor {
+  readonly staff: AuthenticatedUser;
+  readonly actorId: string;
+}
+
 /**
  * The record of money moving.
  *
@@ -74,6 +80,24 @@ export class PaymentService {
     @Inject(PaymentTokens.PaymentGateway) private readonly gateway: PaymentGateway,
     @InjectPinoLogger(PaymentService.name) private readonly logger: PinoLogger,
   ) {}
+
+  /**
+   * Automatic bKash refunds left unfinished, which a person has to settle (see "Stuck refund
+   * claims" in the README). The same age the reconciliation sweeper reports them at.
+   */
+  async countStuckRefunds(): Promise<ServiceResponse<number>> {
+    try {
+      const olderThan = new Date(Date.now() - PaymentConstants.ReconcileAfterMinutes * 60_000);
+      const count = await this.repository.countStaleRefundClaims(olderThan);
+
+      return count === null
+        ? serviceFail(HttpStatus.SERVICE_UNAVAILABLE, PaymentMessages.Unavailable)
+        : serviceOk(count);
+    } catch (error) {
+      this.logger.error({ err: error }, 'Exception occurred in PaymentService.countStuckRefunds');
+      return serviceFail(HttpStatus.INTERNAL_SERVER_ERROR, ErrorMessages.UnexpectedError);
+    }
+  }
 
   /**
    * Records cash handed over at the doorstep.
@@ -121,7 +145,12 @@ export class PaymentService {
         return serviceFail(HttpStatus.BAD_REQUEST, PaymentMessages.AmountMismatch);
       }
 
-      return await this.capture(order as Order, amount, actor.data, outstanding);
+      return await this.capture(
+        order as Order,
+        amount,
+        { staff, actorId: actor.data },
+        outstanding,
+      );
     } catch (error) {
       this.logger.error(
         { err: error, orderId },
@@ -168,7 +197,7 @@ export class PaymentService {
         return serviceFail(HttpStatus.BAD_REQUEST, PaymentMessages.RefundExceedsCaptured);
       }
 
-      return await this.reverse(order as Order, amount, actor.data, refundable);
+      return await this.reverse(order as Order, amount, { staff, actorId: actor.data }, refundable);
     } catch (error) {
       this.logger.error({ err: error, orderId }, 'Exception occurred in PaymentService.refund');
       return serviceFail(HttpStatus.INTERNAL_SERVER_ERROR, ErrorMessages.UnexpectedError);
@@ -443,9 +472,13 @@ export class PaymentService {
   private async capture(
     order: Order,
     amount: bigint,
-    actorId: string,
+    actor: MoneyActor,
     outstanding: bigint,
   ): Promise<ServiceResponse<PaymentTransactionDto>> {
+    // A part payment leaves the order PENDING. Marking it PAID because *some* cash arrived
+    // would hide the balance from every screen that reads the summary.
+    const orderStatus = amount >= outstanding ? PaymentStatus.PAID : null;
+
     const payment = await this.repository.settle(
       {
         orderId: order.id,
@@ -454,12 +487,11 @@ export class PaymentService {
         status: PaymentTransactionStatus.CAPTURED,
         amountPoysha: amount,
         gatewayReference: null,
-        collectedBy: actorId,
+        collectedBy: actor.actorId,
         failureReason: null,
       },
-      // A part payment leaves the order PENDING. Marking it PAID because *some* cash arrived
-      // would hide the balance from every screen that reads the summary.
-      amount >= outstanding ? PaymentStatus.PAID : null,
+      orderStatus,
+      PaymentService.settleAudit(actor, order, AdminAuditActions.PaymentCashCollected, orderStatus),
     );
 
     if (payment === null) {
@@ -473,7 +505,7 @@ export class PaymentService {
   private async reverse(
     order: Order,
     amount: bigint,
-    actorId: string,
+    actor: MoneyActor,
     refundable: bigint,
   ): Promise<ServiceResponse<PaymentTransactionDto>> {
     const gatewayResult = await this.reverseAtGateway(order, amount);
@@ -485,6 +517,10 @@ export class PaymentService {
       );
     }
 
+    // Only a full reversal changes the order's summary. A partial refund leaves it PAID,
+    // because the customer did pay and most of that money is still ours.
+    const orderStatus = amount >= refundable ? PaymentStatus.REFUNDED : null;
+
     const payment = await this.repository.settle(
       {
         orderId: order.id,
@@ -493,12 +529,11 @@ export class PaymentService {
         status: PaymentTransactionStatus.CAPTURED,
         amountPoysha: amount,
         gatewayReference: gatewayResult?.reference ?? null,
-        collectedBy: order.paymentMethod === PaymentMethod.CASH_ON_DELIVERY ? actorId : null,
+        collectedBy: order.paymentMethod === PaymentMethod.CASH_ON_DELIVERY ? actor.actorId : null,
         failureReason: null,
       },
-      // Only a full reversal changes the order's summary. A partial refund leaves it PAID,
-      // because the customer did pay and most of that money is still ours.
-      amount >= refundable ? PaymentStatus.REFUNDED : null,
+      orderStatus,
+      PaymentService.settleAudit(actor, order, AdminAuditActions.PaymentRefunded, orderStatus),
     );
 
     if (payment === null) {
@@ -506,6 +541,36 @@ export class PaymentService {
     }
 
     return serviceOk(PaymentMapper.toDto(payment));
+  }
+
+  /**
+   * Builds the audit row for cash taken or money sent back, once the ledger row exists.
+   * `orderStatus` is null when the order's summary did not change, so `after` repeats it.
+   */
+  private static settleAudit(
+    actor: MoneyActor,
+    order: Order,
+    action: AdminAuditAction,
+    orderStatus: PaymentStatus | null,
+  ): (payment: PaymentTransaction) => AuditLogWriteData {
+    return (payment) => ({
+      actorId: actor.actorId,
+      // Phone-only accounts carry `''`, so emptiness is what "no email" means.
+      actorEmail: actor.staff.email || null,
+      actorRole: actor.staff.role,
+      action,
+      entityType: AdminAuditEntities.PaymentTransaction,
+      entityId: payment.id,
+      before: { orderPaymentStatus: order.paymentStatus },
+      after: {
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        method: payment.method,
+        amountPoysha: Money.toJsonNumber(payment.amountPoysha),
+        orderPaymentStatus: orderStatus ?? order.paymentStatus,
+      },
+      requestId: null,
+    });
   }
 
   /** Cash goes back by hand; anything else goes back through the gateway that took it. */

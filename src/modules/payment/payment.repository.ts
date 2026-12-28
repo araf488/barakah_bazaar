@@ -160,10 +160,14 @@ export class PaymentRepository {
    * These cannot be two writes. An order marked PAID with no transaction row is money nobody
    * can trace; a captured row against an order still PENDING sends the customer a second
    * demand for cash they already handed over. Either both land or neither does.
+   *
+   * Both callers are a staff member moving money by hand, so the audit row is required and lands
+   * in the same transaction. `audit` is given the new row because its id exists only by then.
    */
   async settle(
     data: RecordPaymentData,
     orderStatus: PaymentStatus | null,
+    audit: (payment: PaymentTransaction) => AuditLogWriteData,
   ): Promise<PaymentTransaction | null> {
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -181,6 +185,8 @@ export class PaymentRepository {
             data: { paymentStatus: orderStatus },
           });
         }
+
+        await this.auditLog.appendWithin(tx, audit(payment));
 
         return payment;
       });
@@ -765,12 +771,7 @@ export class PaymentRepository {
   async findStaleRefundClaims(olderThan: Date, take: number): Promise<PaymentTransaction[] | null> {
     try {
       return await this.prisma.paymentTransaction.findMany({
-        where: {
-          method: PaymentMethod.BKASH,
-          direction: PaymentDirection.REFUND,
-          status: PaymentTransactionStatus.PENDING,
-          createdAt: { lt: olderThan },
-        },
+        where: PaymentRepository.staleRefundClaims(olderThan),
         orderBy: { createdAt: 'asc' },
         take,
       });
@@ -781,6 +782,30 @@ export class PaymentRepository {
       );
       return null;
     }
+  }
+
+  /** How many `findStaleRefundClaims` would list with no limit. */
+  async countStaleRefundClaims(olderThan: Date): Promise<number | null> {
+    try {
+      return await this.prisma.paymentTransaction.count({
+        where: PaymentRepository.staleRefundClaims(olderThan),
+      });
+    } catch (error) {
+      this.logger.error(
+        { err: error },
+        'Exception occurred in PaymentRepository.countStaleRefundClaims',
+      );
+      return null;
+    }
+  }
+
+  private static staleRefundClaims(olderThan: Date): Prisma.PaymentTransactionWhereInput {
+    return {
+      method: PaymentMethod.BKASH,
+      direction: PaymentDirection.REFUND,
+      status: PaymentTransactionStatus.PENDING,
+      createdAt: { lt: olderThan },
+    };
   }
 
   /**

@@ -255,6 +255,15 @@ have paid out. Check the bKash portal before trying again. Staff refunds take no
 not serialised against an automatic refund of the same order: bKash's cumulative cap per trxID is
 what bounds that (sandbox item 12).
 
+### Who moved the money
+
+Cash collection writes `payment.cash_collected` and a staff refund writes `payment.refunded` to
+`admin_audit_log`, in the same transaction as the ledger row (`PaymentRepository.settle`). If the
+audit row cannot be written, neither is the ledger row. For a bKash refund the audit row is the only
+record of the person: `collected_by` is null, because nobody handed over notes. The automatic refunds
+have no staff actor and are not audited. Money moved before these actions existed has no audit row,
+and none is invented for it.
+
 ## Stuck refund claims: the resolve route (R18)
 
 A claim older than 2 minutes that is still PENDING was left by an ambiguous answer or an

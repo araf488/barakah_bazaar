@@ -67,6 +67,13 @@ the same punishes every new product.
 Two moderators cannot both settle one review: the `UPDATE` filters on `status = PENDING`, so
 the loser writes nothing and the rating is recounted once.
 
+## Every decision is audited
+
+Publishing writes `review.published` and rejecting writes `review.rejected` to `admin_audit_log`, in
+the same transaction as the status change and the recount. The row carries the product, the rating
+and the moderation note, never the customer's own words. Decisions made before these actions existed
+have no audit row; `moderated_by` on the review still names the moderator.
+
 ## Not built
 
 **Review images.** The README originally specified a `review_images` table and signed uploads

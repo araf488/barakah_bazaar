@@ -1,3 +1,5 @@
+import { DAY_MS, dhakaMidnight, dhakaToday } from '../../common/time/dhaka-clock';
+
 /** A slot template, in the shape the availability calculation needs. */
 export interface SlotTemplate {
   readonly id: string;
@@ -12,7 +14,7 @@ export interface SlotTemplate {
 /** One date on which a template runs, with the bookings already taken. */
 export interface SlotOccurrence {
   readonly slotId: string;
-  /** Midnight of the delivery date, in the shop's local timezone. */
+  /** The delivery date, as a calendar day: midnight UTC, the way the DATE column holds it. */
   readonly date: Date;
   readonly startMinute: number;
   readonly endMinute: number;
@@ -22,13 +24,9 @@ export interface SlotOccurrence {
 
 export const MINUTES_PER_DAY = 24 * 60;
 
-/** Midnight of the given day, so two dates for the same day compare equal. */
-export const startOfDay = (date: Date): Date =>
-  new Date(date.getFullYear(), date.getMonth(), date.getDate());
-
-/** The moment orders for this occurrence stop being accepted. */
+/** The moment orders for this occurrence stop being accepted. Slot minutes are Dhaka time. */
 export const cutoffAt = (date: Date, slot: SlotTemplate): Date =>
-  new Date(date.getTime() + (slot.startMinute - slot.cutoffMinutes) * 60_000);
+  new Date(dhakaMidnight(date).getTime() + (slot.startMinute - slot.cutoffMinutes) * 60_000);
 
 /**
  * Which windows a customer can still choose, over the next `days` days.
@@ -48,11 +46,10 @@ export const availableOccurrences = (
   needsCold: boolean,
 ): SlotOccurrence[] => {
   const occurrences: SlotOccurrence[] = [];
-  const today = startOfDay(now);
+  const today = dhakaToday(now);
 
   for (let offset = 0; offset < days; offset += 1) {
-    const date = new Date(today.getTime());
-    date.setDate(date.getDate() + offset);
+    const date = new Date(today.getTime() + offset * DAY_MS);
 
     occurrences.push(...occurrencesOn(date, slots, bookedByKey, now, needsCold));
   }
@@ -90,7 +87,7 @@ const isOpenOn = (slot: SlotTemplate, date: Date, now: Date, needsCold: boolean)
     return false;
   }
 
-  if (!slot.daysOfWeek.includes(date.getDay())) {
+  if (!slot.daysOfWeek.includes(date.getUTCDay())) {
     return false;
   }
 
@@ -101,10 +98,13 @@ const isOpenOn = (slot: SlotTemplate, date: Date, now: Date, needsCold: boolean)
 /** The capacity key for one window on one day. */
 export const occurrenceKey = (slotId: string, date: Date): string => `${slotId}|${toDateKey(date)}`;
 
-/** `yyyy-mm-dd` in local time. `toISOString` would shift the day across a timezone. */
+/**
+ * `yyyy-mm-dd` of a calendar day. Not `toISOString`, which throws on an invalid date: a nonsense
+ * date from a client must match no window, not fail the request.
+ */
 export const toDateKey = (date: Date): string => {
-  const month = `${date.getMonth() + 1}`.padStart(2, '0');
-  const day = `${date.getDate()}`.padStart(2, '0');
+  const month = `${date.getUTCMonth() + 1}`.padStart(2, '0');
+  const day = `${date.getUTCDate()}`.padStart(2, '0');
 
-  return `${date.getFullYear()}-${month}-${day}`;
+  return `${date.getUTCFullYear()}-${month}-${day}`;
 };

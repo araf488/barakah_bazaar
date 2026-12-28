@@ -96,6 +96,12 @@ describe('Review routes (end to end)', () => {
   beforeEach(async () => {
     await resetDatabase(prisma);
     await clearStore(prisma);
+    const data = { staffMfaRequired: false };
+    await prisma.authSettings.upsert({
+      where: { id: AuthConstants.AuthSettingsRowId },
+      create: { id: AuthConstants.AuthSettingsRowId, ...data },
+      update: data,
+    });
     ({ variant } = await seedStore(prisma));
   });
 

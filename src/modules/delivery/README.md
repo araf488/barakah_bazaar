@@ -138,6 +138,10 @@ release their place — a van not delivering an order has room for another.
 **The cutoff** is the "order by 8am for same-day doi" rule: a two-hour window needs the picking
 done before the van leaves. A cutoff that has just landed counts as closed, not closing.
 
+**Slot times, weekdays and "today" are Dhaka time**, through `src/common/time/dhaka-clock.ts`. Never
+`getDay()`, `getHours()` or `setDate()` here: those read the server's zone, and the containers run on
+UTC, where a 09:00 cutoff would close at 15:00.
+
 **`supportsPerishable` is the last link in the cold chain.** A basket with anything perishable
 may only take a window with cold transport, however convenient the others look. Warehouse
 storage and delivery distance are already enforced; the van was the remaining gap, and the

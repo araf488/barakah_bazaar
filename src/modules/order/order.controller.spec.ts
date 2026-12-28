@@ -24,7 +24,7 @@ const query = (overrides: Partial<SlotQueryDto> = {}): SlotQueryDto =>
 
 const occurrence = (overrides = {}) => ({
   slotId: 'slot-1',
-  date: new Date(2026, 0, 5),
+  date: new Date('2026-01-05T00:00:00.000Z'),
   startMinute: 540,
   endMinute: 660,
   remaining: 4,
@@ -77,9 +77,7 @@ describe('OrderController', () => {
       expect(orderService.listDeliverySlots.mock.calls[0][2]).toBe(3);
     });
 
-    it('renders the date as a local calendar day', async () => {
-      // toISOString would render 2026-01-04 anywhere east of Greenwich — the day before the
-      // van actually arrives.
+    it('renders the date as a calendar day, with no time or zone to misread', async () => {
       orderService.listDeliverySlots.mockResolvedValue({ ok: true, data: [occurrence()] });
 
       const result = await controller.deliverySlots(customer, query());

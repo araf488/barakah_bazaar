@@ -76,16 +76,24 @@ export const seedStore = async (prisma: PrismaClient): Promise<SeededStore> => {
   return { hub, variant };
 };
 
-/**
- * Places a BKASH order the way a customer does, through the real API: saves an address, puts
- * the variant in the basket, then `POST /orders`. Any step that does not answer as expected
- * throws with the response, so a broken fixture never looks like a failing assertion.
- */
+/** Places a BKASH order: see `placeOrder`. */
 export const placeBkashOrder = async (
   app: INestApplication,
   session: { accessToken: string; deviceId: string },
   variantId: string,
   quantity = 1,
+): Promise<OrderDto> => await placeOrder(app, session, { variantId, quantity }, 'BKASH');
+
+/**
+ * Places an order the way a customer does, through the real API: saves an address, puts
+ * the variant in the basket, then `POST /orders`. Any step that does not answer as expected
+ * throws with the response, so a broken fixture never looks like a failing assertion.
+ */
+export const placeOrder = async (
+  app: INestApplication,
+  session: { accessToken: string; deviceId: string },
+  line: { variantId: string; quantity: number },
+  paymentMethod: 'BKASH' | 'CASH_ON_DELIVERY',
 ): Promise<OrderDto> => {
   const headers = authHeaders(session.accessToken, session.deviceId);
   const server = app.getHttpServer();
@@ -100,16 +108,13 @@ export const placeBkashOrder = async (
   });
   expectStatus(address, 201, 'save the address');
 
-  const cart = await request(server)
-    .post('/api/v1/cart/items')
-    .set(headers)
-    .send({ variantId, quantity });
+  const cart = await request(server).post('/api/v1/cart/items').set(headers).send(line);
   expectStatus(cart, 200, 'add to the basket');
 
   const placed = await request(server)
     .post('/api/v1/orders')
     .set(headers)
-    .send({ addressId: address.body.id, paymentMethod: 'BKASH' });
+    .send({ addressId: address.body.id, paymentMethod });
   expectStatus(placed, 201, 'place the order');
 
   return placed.body as OrderDto;
