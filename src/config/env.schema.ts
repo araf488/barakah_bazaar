@@ -89,6 +89,17 @@ const baseEnvSchema = z.object({
    */
   PASSWORD_RESET_TTL_MINUTES: z.coerce.number().int().positive().max(1440).default(60),
 
+  // ── First SUPER_ADMIN bootstrap ───────────────────────────────────────────
+  // Recovery for a deployment with no staff member able to sign in. Set both and restart: at
+  // start-up the API opens a SUPER_ADMIN invitation for the address whose token is this value,
+  // to be taken up at /admin/accept-invitation?token=<value>. Nothing is emailed or logged, so it
+  // works with EMAIL_PROVIDER=noop. Remove both once the account exists. See StaffBootstrapService.
+  BOOTSTRAP_SUPER_ADMIN_EMAIL: z.email().max(EnvConstants.EmailMaxLength).optional(),
+  BOOTSTRAP_SUPER_ADMIN_TOKEN: z
+    .string()
+    .regex(EnvConstants.BootstrapTokenPattern, EnvValidationMessages.BootstrapTokenMalformed)
+    .optional(),
+
   // ── Payment gateway ───────────────────────────────────────────────────────
   // Defaults to noop, which REFUSES every charge. Cash on delivery is unaffected: it never
   // goes through a gateway. See gateways/noop-payment.gateway.ts for why money fails closed
@@ -362,9 +373,20 @@ const resolveDerivedDefaults = (env: BaseEnv): Env => ({
     `${EnvConstants.LoopbackHttpOrigin}:${env.PORT}/${env.API_PREFIX}/${env.API_VERSION}`,
 });
 
+/** Half a bootstrap configuration is a typo: it would boot looking configured and do nothing. */
+const enforceBootstrapRules = (env: BaseEnv, ctx: z.RefinementCtx): void => {
+  if (
+    (env.BOOTSTRAP_SUPER_ADMIN_EMAIL === undefined) !==
+    (env.BOOTSTRAP_SUPER_ADMIN_TOKEN === undefined)
+  ) {
+    addIssue(ctx, 'BOOTSTRAP_SUPER_ADMIN_EMAIL', EnvValidationMessages.BootstrapHalfConfigured);
+  }
+};
+
 export const envSchema = z
   .preprocess(emptyToUndefined, baseEnvSchema)
   .superRefine((env, ctx) => {
+    enforceBootstrapRules(env, ctx);
     enforceDeployedEnvRules(env, ctx);
     enforceProductionOnlyRules(env, ctx);
   })

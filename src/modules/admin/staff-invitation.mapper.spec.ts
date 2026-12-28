@@ -34,6 +34,10 @@ describe('StaffInvitationMapper', () => {
     });
   });
 
+  it('reports no inviter for the operator start-up bootstrap invitation', () => {
+    expect(StaffInvitationMapper.toDto(row({ invitedBy: null })).invitedBy).toBeNull();
+  });
+
   it('never exposes the token hash', () => {
     const dto = StaffInvitationMapper.toDto(row());
 

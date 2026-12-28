@@ -954,7 +954,9 @@ model StaffInvitation {
   tokenHash  String                @unique @map("token_hash")
   status     StaffInvitationStatus @default(PENDING)
   expiresAt  DateTime              @map("expires_at")
-  invitedBy  String                @map("invited_by") @db.Uuid
+  /// The staff member who sent it. Null only for the operator's start-up bootstrap invitation
+  /// (BOOTSTRAP_SUPER_ADMIN_*), which exists precisely because no staff member is there to send it.
+  invitedBy  String?               @map("invited_by") @db.Uuid
   /// Set when the invitation was taken up. The account that took it, for the audit trail.
   acceptedBy String?               @map("accepted_by") @db.Uuid
   acceptedAt DateTime?             @map("accepted_at")
@@ -963,7 +965,7 @@ model StaffInvitation {
   createdAt  DateTime              @default(now()) @map("created_at")
   updatedAt  DateTime              @updatedAt @map("updated_at")
 
-  inviter  User  @relation("StaffInvitationsSent", fields: [invitedBy], references: [id], onDelete: Restrict)
+  inviter  User? @relation("StaffInvitationsSent", fields: [invitedBy], references: [id], onDelete: Restrict)
   acceptor User? @relation("StaffInvitationsAccepted", fields: [acceptedBy], references: [id], onDelete: SetNull)
 
   /// Finding the open invitation for an address, which is what the uniqueness rule needs.

@@ -111,6 +111,28 @@ systemctl list-timers barakah-db-backup.timer
   `SUPABASE_SERVICE_ROLE_KEY`, admin image uploads are unavailable and health reports storage as
   `disabled`. Set both in `app.env` to enable it.
 
+## First SUPER_ADMIN (or nobody can sign in to /admin)
+
+Every staff account comes from an invitation, and only a SUPER_ADMIN can send one. When there is
+no SUPER_ADMIN able to sign in (a fresh database, or lost credentials), open one from `app.env`.
+No email is sent and nothing is logged with the token, so this works while `EMAIL_PROVIDER=noop`.
+
+1. Choose a token on your own machine:
+   `openssl rand -base64 48 | tr '+/' '-_' | tr -d '='` (32 to 128 characters of `A-Za-z0-9-_`).
+2. Add both lines to `/opt/barakah/app.env`, then `cd /opt/barakah && docker compose up -d app`:
+   ```
+   BOOTSTRAP_SUPER_ADMIN_EMAIL=you@example.com
+   BOOTSTRAP_SUPER_ADMIN_TOKEN=<the token>
+   ```
+3. Open `https://barakahstore.org/admin/accept-invitation?token=<the token>` within 7 days, choose
+   a password, then sign in at `/admin/sign-in` and enrol the authenticator app. Save the recovery
+   codes it shows.
+4. Delete both lines from `app.env` and restart the app again.
+
+`docker compose logs app | grep -i bootstrap` says what start-up did. The address must not already
+have an account (a customer account included): use a different address, or ask an existing
+SUPER_ADMIN to change its role. A used or expired token is refused: choose a new one and restart.
+
 ## Off-site backups (owner's Mac)
 
 Each nightly dump is also encrypted with [age](https://age-encryption.org) to the owner's public

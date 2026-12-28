@@ -97,7 +97,13 @@ export class StaffInvitationDto {
   })
   isExpired!: boolean;
   @ApiProperty({ format: 'date-time' }) expiresAt!: string;
-  @ApiProperty() invitedBy!: string;
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    description:
+      'The staff member who sent it; null for the operator start-up bootstrap invitation.',
+  })
+  invitedBy!: string | null;
   @ApiPropertyOptional({ nullable: true, type: String, format: 'date-time' })
   acceptedAt!: string | null;
   @ApiPropertyOptional({ nullable: true, type: String, format: 'date-time' })

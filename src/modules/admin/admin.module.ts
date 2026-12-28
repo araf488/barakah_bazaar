@@ -25,6 +25,7 @@ import {
   StaffInvitationAcceptController,
   StaffInvitationController,
 } from './staff-invitation.controller';
+import { StaffBootstrapService } from './staff-bootstrap.service';
 import { StaffInvitationAcceptService } from './staff-invitation-accept.service';
 import { StaffInvitationRepository } from './staff-invitation.repository';
 import { StaffInvitationService } from './staff-invitation.service';
@@ -65,6 +66,8 @@ import { StaffInvitationService } from './staff-invitation.service';
     StaffInvitationService,
     StaffInvitationAcceptService,
     StaffInvitationRepository,
+    // Opens the operator's SUPER_ADMIN invitation at start-up when BOOTSTRAP_SUPER_ADMIN_* is set.
+    StaffBootstrapService,
     // AuthSettingsService itself comes from AuthModule's export — the one factory-built
     // instance, so the cache a write invalidates is the cache the guards read.
     AuthSettingsAdminService,

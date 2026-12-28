@@ -18,7 +18,7 @@ const bkashCredentials = {
   PAYMENT_APP_KEY: 'app-key',
   PAYMENT_APP_SECRET: 'app-secret',
   PAYMENT_USERNAME: 'merchant-user',
-  // eslint-disable-next-line sonarjs/no-hardcoded-passwords -- a fixture value, not a credential
+
   PAYMENT_PASSWORD: 'merchant-pass',
 };
 
@@ -227,6 +227,75 @@ describe('validateEnv', () => {
 
       expect(message).toContain('PORT');
       expect(message).toContain('NODE_ENV');
+    });
+  });
+
+  describe('first SUPER_ADMIN bootstrap', () => {
+    const token = 'operator-chosen-token-0123456789abcdefghijkl';
+
+    it('leaves both keys unset by default', () => {
+      const env = validateEnv({});
+
+      expect(env.BOOTSTRAP_SUPER_ADMIN_EMAIL).toBeUndefined();
+      expect(env.BOOTSTRAP_SUPER_ADMIN_TOKEN).toBeUndefined();
+    });
+
+    it('accepts both keys together, in production too', () => {
+      const env = validateEnv({
+        ...productionEnv,
+        BOOTSTRAP_SUPER_ADMIN_EMAIL: 'owner@barakahstore.org',
+        BOOTSTRAP_SUPER_ADMIN_TOKEN: token,
+      });
+
+      expect(env.BOOTSTRAP_SUPER_ADMIN_EMAIL).toBe('owner@barakahstore.org');
+      expect(env.BOOTSTRAP_SUPER_ADMIN_TOKEN).toBe(token);
+    });
+
+    it('rejects the email without the token', () => {
+      expect(() => validateEnv({ BOOTSTRAP_SUPER_ADMIN_EMAIL: 'owner@barakahstore.org' })).toThrow(
+        'BOOTSTRAP_SUPER_ADMIN_EMAIL and BOOTSTRAP_SUPER_ADMIN_TOKEN must be set together, or both left unset',
+      );
+    });
+
+    it('rejects the token without the email', () => {
+      expect(() => validateEnv({ BOOTSTRAP_SUPER_ADMIN_TOKEN: token })).toThrow(
+        /must be set together/,
+      );
+    });
+
+    it('rejects a malformed email', () => {
+      expect(() =>
+        validateEnv({
+          BOOTSTRAP_SUPER_ADMIN_EMAIL: 'not-an-email',
+          BOOTSTRAP_SUPER_ADMIN_TOKEN: token,
+        }),
+      ).toThrow(/BOOTSTRAP_SUPER_ADMIN_EMAIL/);
+    });
+
+    it.each([
+      ['shorter than 32 characters', 'a'.repeat(31)],
+      ['longer than 128 characters', 'a'.repeat(129)],
+      ['carrying characters a query string would mangle', `${'a'.repeat(32)}+/=`],
+    ])('rejects a token %s', (_label, value) => {
+      expect(() =>
+        validateEnv({
+          BOOTSTRAP_SUPER_ADMIN_EMAIL: 'owner@barakahstore.org',
+          BOOTSTRAP_SUPER_ADMIN_TOKEN: value,
+        }),
+      ).toThrow(
+        'BOOTSTRAP_SUPER_ADMIN_TOKEN must be 32 to 128 characters of A-Z, a-z, 0-9, "-" or "_"',
+      );
+    });
+
+    it('accepts a token of exactly 32 and of exactly 128 URL-safe characters', () => {
+      ['A-_z'.repeat(8), 'A-_z'.repeat(32)].forEach((value) => {
+        expect(() =>
+          validateEnv({
+            BOOTSTRAP_SUPER_ADMIN_EMAIL: 'owner@barakahstore.org',
+            BOOTSTRAP_SUPER_ADMIN_TOKEN: value,
+          }),
+        ).not.toThrow();
+      });
     });
   });
 

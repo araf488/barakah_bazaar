@@ -47,6 +47,13 @@ export type ResendResult =
   | { readonly kind: 'not-pending' }
   | null;
 
+/** A start-up bootstrap invitation: always SUPER_ADMIN, never sent by a staff member. */
+export interface BootstrapInvitationData {
+  email: string;
+  tokenHash: string;
+  expiresAt: Date;
+}
+
 export interface InvitationPage {
   items: StaffInvitation[];
   total: number;
@@ -268,6 +275,62 @@ export class StaffInvitationRepository {
       this.logger.error(
         { err: error, invitationId: invitation.id },
         'Exception occurred in StaffInvitationRepository.acceptCreatingAccount',
+      );
+      return null;
+    }
+  }
+
+  /**
+   * Opens the operator's start-up SUPER_ADMIN invitation (`StaffBootstrapService`).
+   *
+   * **No audit row, and this is the one invitation write without one.** `admin_audit_log`
+   * requires a staff actor, and the bootstrap exists precisely because there is none. The trail
+   * is not lost: `invited_by` stays null on the row, which marks it as the operator's, and the
+   * acceptance writes its audit row with the new account as actor and this row as `before`.
+   */
+  async createBootstrap(data: BootstrapInvitationData): Promise<StaffInvitation | null> {
+    try {
+      return await this.prisma.staffInvitation.create({
+        data: { ...data, role: UserRole.SUPER_ADMIN, invitedBy: null },
+      });
+    } catch (error) {
+      // The token hash is deliberately not logged.
+      this.logger.error(
+        { err: error, email: data.email },
+        'Exception occurred in StaffInvitationRepository.createBootstrap',
+      );
+      return null;
+    }
+  }
+
+  /**
+   * Points an open bootstrap invitation at a new token and restarts its deadline, so the
+   * operator's newest BOOTSTRAP_SUPER_ADMIN_TOKEN is the only live link. Unaudited for the same
+   * reason as `createBootstrap`.
+   *
+   * Guarded by `status = PENDING` and `invited_by IS NULL`: an invitation accepted meanwhile, or
+   * one a staff member sent, is never touched. `undefined` means the guard matched nothing.
+   */
+  async rotateBootstrap(
+    id: string,
+    data: { tokenHash: string; expiresAt: Date },
+  ): Promise<InvitationResult> {
+    try {
+      const affected = await this.prisma.staffInvitation.updateMany({
+        where: { id, status: StaffInvitationStatus.PENDING, invitedBy: null },
+        data,
+      });
+
+      if (affected.count === 0) {
+        return undefined;
+      }
+
+      return (await this.prisma.staffInvitation.findUnique({ where: { id } })) ?? undefined;
+    } catch (error) {
+      // The new token hash is deliberately not logged.
+      this.logger.error(
+        { err: error, invitationId: id },
+        'Exception occurred in StaffInvitationRepository.rotateBootstrap',
       );
       return null;
     }

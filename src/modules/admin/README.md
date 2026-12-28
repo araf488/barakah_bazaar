@@ -96,6 +96,24 @@ so an accept that read the invitation before a committed resend claims nothing a
 updates nothing. Revoke vs resend and resend vs resend are status-guarded the same way. The raw token
 is in the response only while `EMAIL_PROVIDER=noop`.
 
+## First SUPER_ADMIN bootstrap
+
+`StaffBootstrapService` runs at start-up (`onApplicationBootstrap`) and does nothing unless
+`BOOTSTRAP_SUPER_ADMIN_EMAIL` and `BOOTSTRAP_SUPER_ADMIN_TOKEN` are both set (the env schema
+refuses half of the pair, and a token outside 32-128 URL-safe characters). It then opens a
+SUPER_ADMIN invitation for the address whose token hash is the SHA-256 of the configured token,
+so the operator takes it up at `/admin/accept-invitation?token=<token>` through the ordinary
+accept endpoint. The token is the operator's own secret: nothing is emailed, returned or logged.
+
+The row has `invited_by = NULL`, which is what marks it as the operator's; staff-sent invitations
+always carry an inviter. Opening it writes no audit row, because `admin_audit_log` needs a staff
+actor and none exists; the `staff.invitation_accepted` row records the take-up with this row as
+`before`. Every outcome is a log line and none blocks start-up: an address that already has an
+account, an open invitation for this token, a used or expired token (refused: set a new one), and
+an open staff-sent invitation for the address (left alone) all open nothing. An older open
+bootstrap invitation for the address is rotated onto the new token and deadline instead of a
+second one being opened. Operator steps are in `deploy/vm/RUNBOOK.md`.
+
 ## Auth settings
 
 `GET` / `PATCH /admin/auth-settings` are SUPER_ADMIN only. Read and write share one rulebook

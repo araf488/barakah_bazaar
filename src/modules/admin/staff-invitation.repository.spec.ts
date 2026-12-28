@@ -40,6 +40,8 @@ describe('StaffInvitationRepository', () => {
       findFirst: jest.Mock;
       findMany: jest.Mock;
       count: jest.Mock;
+      create: jest.Mock;
+      updateMany: jest.Mock;
     };
   };
   let auditLog: { appendWithin: jest.Mock };
@@ -69,6 +71,8 @@ describe('StaffInvitationRepository', () => {
         findFirst: jest.fn(),
         findMany: jest.fn(),
         count: jest.fn(),
+        create: jest.fn(),
+        updateMany: jest.fn(),
       },
     };
     auditLog = { appendWithin: jest.fn() };
@@ -379,6 +383,76 @@ describe('StaffInvitationRepository', () => {
       );
 
       expect(tx.user.create.mock.calls[0][0].data.role).toBe(UserRole.WAREHOUSE);
+    });
+  });
+
+  describe('createBootstrap', () => {
+    const data = {
+      email: 'owner@barakahstore.org',
+      tokenHash: 'c'.repeat(64),
+      expiresAt: new Date('2027-01-03T00:00:00.000Z'),
+    };
+
+    it('creates a SUPER_ADMIN invitation with no inviter, outside any transaction', async () => {
+      prisma.staffInvitation.create.mockResolvedValue({ id: 'inv-boot' });
+
+      await expect(repository.createBootstrap(data)).resolves.toEqual({ id: 'inv-boot' });
+
+      expect(prisma.staffInvitation.create).toHaveBeenCalledWith({
+        data: {
+          email: 'owner@barakahstore.org',
+          tokenHash: 'c'.repeat(64),
+          expiresAt: new Date('2027-01-03T00:00:00.000Z'),
+          role: UserRole.SUPER_ADMIN,
+          invitedBy: null,
+        },
+      });
+      // No staff actor exists, so there is no audit row to write.
+      expect(auditLog.appendWithin).not.toHaveBeenCalled();
+    });
+
+    it('returns null and never logs the hash when the write fails', async () => {
+      prisma.staffInvitation.create.mockRejectedValue(new Error('connection reset'));
+
+      await expect(repository.createBootstrap(data)).resolves.toBeNull();
+
+      expect(logger.error).toHaveBeenCalled();
+      expect(JSON.stringify(logger.error.mock.calls)).not.toContain('c'.repeat(64));
+    });
+  });
+
+  describe('rotateBootstrap', () => {
+    const data = { tokenHash: 'd'.repeat(64), expiresAt: new Date('2027-01-03T00:00:00.000Z') };
+
+    it('touches only a pending invitation the operator opened, and returns it re-read', async () => {
+      prisma.staffInvitation.updateMany.mockResolvedValue({ count: 1 });
+      prisma.staffInvitation.findUnique.mockResolvedValue({ id: 'inv-boot', ...data });
+
+      await expect(repository.rotateBootstrap('inv-boot', data)).resolves.toEqual({
+        id: 'inv-boot',
+        ...data,
+      });
+
+      expect(prisma.staffInvitation.updateMany).toHaveBeenCalledWith({
+        where: { id: 'inv-boot', status: StaffInvitationStatus.PENDING, invitedBy: null },
+        data,
+      });
+    });
+
+    it('returns undefined when the guard matched nothing', async () => {
+      prisma.staffInvitation.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(repository.rotateBootstrap('inv-boot', data)).resolves.toBeUndefined();
+
+      expect(prisma.staffInvitation.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('returns null and never logs the hash when the write fails', async () => {
+      prisma.staffInvitation.updateMany.mockRejectedValue(new Error('connection reset'));
+
+      await expect(repository.rotateBootstrap('inv-boot', data)).resolves.toBeNull();
+
+      expect(JSON.stringify(logger.error.mock.calls)).not.toContain('d'.repeat(64));
     });
   });
 

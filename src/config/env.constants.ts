@@ -9,6 +9,14 @@ export const EnvConstants = {
   HttpsScheme: 'https://',
   /** Origin the storefront's server-side fetches reach this API on, inside the same host. */
   LoopbackHttpOrigin: 'http://127.0.0.1',
+  /** Longest email address accepted (RFC 5321 limit). */
+  EmailMaxLength: 320,
+  /**
+   * Shape of BOOTSTRAP_SUPER_ADMIN_TOKEN: URL-safe so it survives the accept link's query string
+   * unencoded, at least 32 characters so it cannot be guessed, and at most the 128 the accept
+   * endpoint takes.
+   */
+  BootstrapTokenPattern: /^[A-Za-z0-9_-]{32,128}$/,
 } as const;
 
 export const EnvValidationMessages = {
@@ -34,6 +42,12 @@ export const EnvValidationMessages = {
   /** Raised when a deployed environment sets only one of the two Supabase Storage keys. */
   SupabaseHalfConfigured:
     'SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set together, or both left unset',
+  /** Raised when only one of the two first-SUPER_ADMIN bootstrap keys is set. */
+  BootstrapHalfConfigured:
+    'BOOTSTRAP_SUPER_ADMIN_EMAIL and BOOTSTRAP_SUPER_ADMIN_TOKEN must be set together, or both left unset',
+  /** Raised when the bootstrap token is too short, too long or not URL-safe. */
+  BootstrapTokenMalformed:
+    'BOOTSTRAP_SUPER_ADMIN_TOKEN must be 32 to 128 characters of A-Z, a-z, 0-9, "-" or "_"',
   /** Raised when Swagger is left enabled in production. Staging may enable it. */
   SwaggerEnabledInProduction: 'SWAGGER_ENABLED must be false in production',
 } as const;
