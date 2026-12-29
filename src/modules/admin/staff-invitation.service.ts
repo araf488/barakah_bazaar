@@ -17,6 +17,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { AppConfigService } from '../../config';
 import { AuthRepository } from '../auth/auth.repository';
+import { isEmailOn } from '../notification/gateways/email-sender.factory';
 import { EmailSender } from '../notification/ports/email-sender.port';
 import {
   AdminAuditActions,
@@ -259,7 +260,7 @@ export class StaffInvitationService {
       }
 
       return serviceOk({
-        items: result.items.map((row) => StaffInvitationMapper.toDto(row)),
+        items: result.items.map((row) => StaffInvitationMapper.toListItem(row)),
         total: result.total,
         page,
         pageSize: take,
@@ -293,33 +294,18 @@ export class StaffInvitationService {
         return false;
       });
 
+    // The sender that stands in while email is off reports success, so its word is not enough.
+    const emailOn = isEmailOn(this.config);
     return {
       invitation: StaffInvitationMapper.toDto(invitation),
-      emailSent: sent,
-      token: this.isEmailDisabled() ? token : null,
+      emailSent: emailOn && sent,
+      token: emailOn ? null : token,
     };
   }
 
   /** The link the invitee opens; the raw token rides only in its query string. */
   private acceptLink(token: string): string {
     return `${this.config.get('APP_PUBLIC_BASE_URL', { infer: true })}${AdminConstants.InvitationAcceptPath}?token=${token}`;
-  }
-
-  /**
-   * True only when the operator has deliberately turned email off.
-   *
-   * Read from configuration rather than sniffed off the bound adapter's class name. The class
-   * check silently answered "yes" whenever the noop adapter happened to be bound — which, back
-   * when EMAIL_PROVIDER was declared but never read, was always. The raw token was therefore
-   * returned in the API response in every environment, including ones the operator had
-   * configured for real email.
-   *
-   * The safe direction: with a provider set, the token never leaves the email, even if that
-   * provider turns out to have no adapter and the send fails. An invitation nobody received is
-   * recoverable — a bearer credential in an API response is not.
-   */
-  private isEmailDisabled(): boolean {
-    return this.config.get('EMAIL_PROVIDER', { infer: true }) === 'noop';
   }
 
   /** Refuses an address that already has an account or an open invitation. */

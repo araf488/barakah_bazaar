@@ -17,6 +17,11 @@ if (typeof HTMLDialogElement !== 'undefined' && !HTMLDialogElement.prototype.sho
   };
 }
 
+// Nor does it lay anything out, so it has nothing to scroll into view.
+if (typeof Element !== 'undefined') {
+  Element.prototype.scrollIntoView ??= () => undefined;
+}
+
 // The app router is not mounted in jsdom. next-intl's Link and usePathname read these hooks.
 vi.mock('next/navigation', async () => {
   const { navigationState } = await import('./test/navigation');

@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { safeAdminNext, SHOP_ROUTES, signInPathFor } from '../routes';
+import {
+  afterTwoStepOn,
+  isAfterTwoStepOn,
+  safeAdminNext,
+  SHOP_ROUTES,
+  signInPathFor,
+} from '../routes';
 
 describe('safeAdminNext', () => {
   it.each(['/admin', '/admin?range=7d', '/admin/orders/1?tab=items'])(
@@ -34,6 +40,24 @@ describe('signInPathFor', () => {
     expect(signInPathFor('/admin')).toBe('/admin/sign-in');
     expect(signInPathFor('//evil.example')).toBe('/admin/sign-in');
   });
+});
+
+describe('sign-in after two-step sign-in became required', () => {
+  it('says so in its address, and remembers where to go back to', () => {
+    const address = new URL(afterTwoStepOn('/admin/orders'), 'https://b.test');
+    const params = Object.fromEntries(address.searchParams);
+
+    expect(address.pathname).toBe('/admin/sign-in');
+    expect(safeAdminNext(params.next)).toBe('/admin/orders');
+    expect(isAfterTwoStepOn(params)).toBe(true);
+  });
+
+  it.each([undefined, {}, { why: 'something-else' }, { why: ['two-step-on', 'x'] }])(
+    'is an ordinary sign-in for %j',
+    (params) => {
+      expect(isAfterTwoStepOn(params)).toBe(false);
+    },
+  );
 });
 
 describe('SHOP_ROUTES', () => {

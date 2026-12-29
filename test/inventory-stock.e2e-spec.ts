@@ -237,7 +237,7 @@ describe('Inventory stock (end to end)', () => {
     while (Date.now() < deadline) {
       const [{ waiting }] = await prisma.$queryRaw<{ waiting: number }[]>`
         SELECT COUNT(*)::int AS waiting FROM pg_stat_activity
-        WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+        WHERE datname = current_database() AND wait_event IN ('transactionid', 'tuple')`;
       if (waiting >= count) {
         return;
       }
@@ -729,7 +729,6 @@ describe('Inventory stock (end to end)', () => {
       ],
       ['receipts', (h) => send('post', '/receipts', {}, h)],
       ['adjustments', (h) => send('post', '/adjustments', {}, h)],
-      ['hubs', (h) => get('/warehouses?includeInactive=true', h)],
       ['new hub', (h) => send('post', '/warehouses', {}, h)],
       ['edit hub', (h) => send('patch', `/warehouses/${hub.id}`, { nameEn: 'Taken over' }, h)],
       ['close hub', (h) => send('patch', `/warehouses/${hub.id}/deactivate`, {}, h)],
@@ -751,6 +750,28 @@ describe('Inventory stock (end to end)', () => {
     expect(await prisma.warehouse.findUniqueOrThrow({ where: { id: hub.id } })).toMatchObject({
       nameEn: hub.nameEn,
       isActive: true,
+    });
+  });
+
+  it('shows the hub list to operations staff too, who set delivery slots', async () => {
+    const statuses: Record<string, number> = {
+      nobody: (await get('/warehouses?includeInactive=true', {})).status,
+    };
+    for (const role of [UserRole.CUSTOMER, UserRole.MARKETING, UserRole.SUPPORT, UserRole.OPS]) {
+      const { headers } = await signIn(`hubs-${role.toLowerCase()}`, role);
+      const answer = await get('/warehouses?includeInactive=true', headers);
+      statuses[role] = answer.status;
+      if (role === UserRole.OPS) {
+        expect(answer.body).toEqual([expect.objectContaining({ id: hub.id, nameEn: hub.nameEn })]);
+      }
+    }
+
+    expect(statuses).toEqual({
+      nobody: 401,
+      CUSTOMER: 403,
+      MARKETING: 403,
+      SUPPORT: 403,
+      OPS: 200,
     });
   });
 });

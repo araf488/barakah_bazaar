@@ -1,9 +1,10 @@
 import { PinoLogger } from 'nestjs-pino';
 import { UserRole } from '../../infra/prisma/prisma-client';
 import { PrismaService } from '../../infra/prisma/prisma.service';
+import { serviceFail } from '../../common/types/service-response';
 import { createMockLogger } from '../../../test/support/mocks';
 import { AuditLogRepository } from '../admin/audit-log.repository';
-import { DeliveryRepository } from './delivery.repository';
+import { DeliveryRepository, RefuseChange, ZoneWithRules } from './delivery.repository';
 
 const auditRow = () => ({
   actorId: 'user-1',
@@ -17,11 +18,28 @@ const auditRow = () => ({
   requestId: null,
 });
 
+const zone = (id: string, overrides = {}) => ({
+  id,
+  isDefault: false,
+  isActive: true,
+  rules: [],
+  ...overrides,
+});
+
 describe('DeliveryRepository', () => {
   let tx: {
-    deliveryZone: { create: jest.Mock; update: jest.Mock };
-    deliveryZoneRule: { deleteMany: jest.Mock };
-    deliverySlot: { create: jest.Mock; update: jest.Mock };
+    $executeRaw: jest.Mock;
+    $queryRaw: jest.Mock;
+    deliveryZone: {
+      create: jest.Mock;
+      update: jest.Mock;
+      findUnique: jest.Mock;
+      findFirst: jest.Mock;
+    };
+    deliveryZoneRule: { deleteMany: jest.Mock; findFirst: jest.Mock };
+    deliverySlot: { create: jest.Mock; update: jest.Mock; findUnique: jest.Mock };
+    order: { count: jest.Mock };
+    warehouse: { findUnique: jest.Mock };
   };
   let prisma: {
     $transaction: jest.Mock;
@@ -36,15 +54,24 @@ describe('DeliveryRepository', () => {
 
   beforeEach(() => {
     tx = {
+      $executeRaw: jest.fn(),
+      $queryRaw: jest.fn(),
       deliveryZone: {
-        create: jest.fn().mockResolvedValue({ id: 'zone-1', rules: [] }),
-        update: jest.fn().mockResolvedValue({ id: 'zone-1', rules: [] }),
+        create: jest.fn().mockResolvedValue(zone('zone-new')),
+        update: jest.fn(({ where, data }: { where: { id: string }; data: object }) =>
+          Promise.resolve({ ...zone(where.id), ...data }),
+        ),
+        findUnique: jest.fn().mockResolvedValue(zone('zone-1')),
+        findFirst: jest.fn().mockResolvedValue(zone('zone-default', { isDefault: true })),
       },
-      deliveryZoneRule: { deleteMany: jest.fn() },
+      deliveryZoneRule: { deleteMany: jest.fn(), findFirst: jest.fn().mockResolvedValue(null) },
       deliverySlot: {
-        create: jest.fn().mockResolvedValue({ id: 'slot-1' }),
-        update: jest.fn().mockResolvedValue({ id: 'slot-1' }),
+        create: jest.fn().mockResolvedValue({ id: 'slot-new', capacity: 20 }),
+        update: jest.fn().mockResolvedValue({ id: 'slot-1', capacity: 5 }),
+        findUnique: jest.fn().mockResolvedValue({ id: 'slot-1', capacity: 20 }),
       },
+      order: { count: jest.fn().mockResolvedValue(3) },
+      warehouse: { findUnique: jest.fn().mockResolvedValue({ id: 'wh-1' }) },
     };
     prisma = {
       $transaction: jest.fn((arg: unknown) =>
@@ -114,99 +141,210 @@ describe('DeliveryRepository', () => {
     });
   });
 
-  describe('createAudited', () => {
-    it('writes the zone, its rules and the audit row in one transaction', async () => {
-      await repository.createAudited(
-        {
-          nameEn: 'Inside Dhaka',
-          nameBn: null,
-          feePoysha: 6000n,
-          freeAbovePoysha: null,
-          isDefault: false,
-          isActive: true,
-          sortOrder: 0,
-        },
-        [{ division: 'Dhaka', district: null, unit: null }],
-        () => auditRow(),
-      );
+  /** The first order a mock was called in, for "this came before that". */
+  const orderOf = (mock: jest.Mock): number => mock.mock.invocationCallOrder[0];
 
-      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
-      expect(tx.deliveryZone.create.mock.calls[0][0].data.rules).toEqual({
-        create: [{ division: 'Dhaka', district: null, unit: null }],
-      });
-      expect(auditLog.appendWithin).toHaveBeenCalled();
+  const DHAKA = { division: 'Dhaka', district: null, unit: null };
+  const GULSHAN = { division: 'Dhaka', district: 'Dhaka', unit: 'Gulshan' };
+  const allow = () => null;
+
+  describe('createZone', () => {
+    const data = (overrides = {}) => ({
+      nameEn: 'Inside Dhaka',
+      nameBn: null,
+      feePoysha: 6000n,
+      freeAbovePoysha: null,
+      isDefault: false,
+      isActive: true,
+      sortOrder: 0,
+      ...overrides,
     });
 
-    it('returns null when the unique index rejects an already-claimed place', async () => {
-      prisma.$transaction.mockRejectedValue(new Error('unique constraint'));
+    it('writes the zone, its rules and the audit row in one transaction', async () => {
+      const audit = jest.fn().mockReturnValue(auditRow());
 
-      await expect(
-        repository.createAudited(
-          {
-            nameEn: 'X',
-            nameBn: null,
-            feePoysha: 0n,
-            freeAbovePoysha: null,
-            isDefault: false,
-            isActive: true,
-            sortOrder: 0,
-          },
-          [],
-          () => auditRow(),
-        ),
-      ).resolves.toBeNull();
+      const result = await repository.createZone(data(), [DHAKA], audit);
+
+      expect(result).toEqual({ kind: 'saved', zone: zone('zone-new') });
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(tx.deliveryZone.create.mock.calls[0][0].data.rules).toEqual({ create: [DHAKA] });
+      expect(audit.mock.calls).toEqual([[null, zone('zone-new')]]);
+      expect(auditLog.appendWithin).toHaveBeenCalledWith(tx, auditRow());
+    });
+
+    it('takes the zone lock before it looks at anything', async () => {
+      await repository.createZone(data(), [DHAKA], auditRow);
+
+      const [sql, key] = tx.$executeRaw.mock.calls[0] as [TemplateStringsArray, number];
+      expect(sql.join('?')).toBe('SELECT pg_advisory_xact_lock(?::bigint)');
+      expect(key).toBe(7301002);
+      expect(orderOf(tx.$executeRaw)).toBeLessThan(orderOf(tx.deliveryZoneRule.findFirst));
+    });
+
+    it('writes nothing when another zone has one of the places', async () => {
+      tx.deliveryZoneRule.findFirst.mockResolvedValue({ id: 'rule-x' });
+
+      const result = await repository.createZone(
+        data({ isDefault: true }),
+        [DHAKA, GULSHAN],
+        auditRow,
+      );
+
+      expect(result).toEqual({ kind: 'place-taken' });
+      expect(tx.deliveryZoneRule.findFirst.mock.calls[0][0].where).toEqual({
+        OR: [DHAKA, GULSHAN],
+      });
+      expect(tx.deliveryZone.create).not.toHaveBeenCalled();
+      expect(tx.deliveryZone.update).not.toHaveBeenCalled();
+      expect(auditLog.appendWithin).not.toHaveBeenCalled();
+    });
+
+    it('leaves the default where it is for an ordinary zone', async () => {
+      await repository.createZone(data(), [], auditRow);
+
+      expect(tx.deliveryZone.update).not.toHaveBeenCalled();
+      expect(tx.deliveryZoneRule.findFirst).not.toHaveBeenCalled();
+    });
+
+    it('unmarks the old default first, with its own audit row', async () => {
+      const audit = jest.fn().mockReturnValue(auditRow());
+
+      await repository.createZone(data({ isDefault: true }), [], audit);
+
+      expect(tx.deliveryZone.update).toHaveBeenCalledWith({
+        where: { id: 'zone-default' },
+        data: { isDefault: false },
+        include: { rules: true },
+      });
+      expect(orderOf(tx.deliveryZone.update)).toBeLessThan(orderOf(tx.deliveryZone.create));
+      expect(audit.mock.calls).toEqual([
+        [zone('zone-default', { isDefault: true }), zone('zone-default')],
+        [null, zone('zone-new')],
+      ]);
+      expect(auditLog.appendWithin).toHaveBeenCalledTimes(2);
+    });
+
+    it('can be the first default there ever was', async () => {
+      tx.deliveryZone.findFirst.mockResolvedValue(null);
+
+      const result = await repository.createZone(data({ isDefault: true }), [], auditRow);
+
+      expect(result?.kind).toBe('saved');
+      expect(tx.deliveryZone.update).not.toHaveBeenCalled();
+    });
+
+    it('returns null when the transaction fails', async () => {
+      prisma.$transaction.mockRejectedValue(new Error('connection reset'));
+
+      await expect(repository.createZone(data(), [], auditRow)).resolves.toBeNull();
+      expect(logger.error).toHaveBeenCalled();
     });
   });
 
-  describe('updateAudited', () => {
+  describe('updateZone', () => {
+    const update = (change = {}, refuse: RefuseChange<ZoneWithRules> = allow) =>
+      repository.updateZone('zone-1', { data: {}, rules: null, ...change }, refuse, auditRow);
+
+    it('answers that there is no such zone', async () => {
+      tx.deliveryZone.findUnique.mockResolvedValue(null);
+
+      await expect(update()).resolves.toEqual({ kind: 'no-zone' });
+      expect(tx.deliveryZone.update).not.toHaveBeenCalled();
+    });
+
+    it('asks for the refusal under the lock, and writes nothing when there is one', async () => {
+      const refusal = serviceFail(409, 'why');
+      const refuse = jest.fn().mockReturnValue(refusal);
+
+      await expect(update({ rules: [DHAKA] }, refuse)).resolves.toEqual({
+        kind: 'refused',
+        refusal,
+      });
+      expect(refuse).toHaveBeenCalledWith(zone('zone-1'));
+      expect(orderOf(tx.$executeRaw)).toBeLessThan(orderOf(tx.deliveryZone.findUnique));
+      expect(tx.deliveryZoneRule.deleteMany).not.toHaveBeenCalled();
+      expect(tx.deliveryZone.update).not.toHaveBeenCalled();
+      expect(auditLog.appendWithin).not.toHaveBeenCalled();
+    });
+
+    it('does not count the places the zone already has as taken', async () => {
+      await update({ rules: [GULSHAN] });
+
+      expect(tx.deliveryZoneRule.findFirst.mock.calls[0][0].where).toEqual({
+        OR: [GULSHAN],
+        zoneId: { not: 'zone-1' },
+      });
+    });
+
+    it('keeps the old places when another zone has a new one', async () => {
+      tx.deliveryZoneRule.findFirst.mockResolvedValue({ id: 'rule-x' });
+
+      await expect(update({ rules: [GULSHAN] })).resolves.toEqual({ kind: 'place-taken' });
+      expect(tx.deliveryZoneRule.deleteMany).not.toHaveBeenCalled();
+    });
+
     it('clears the old rules before writing the new set', async () => {
-      await repository.updateAudited(
-        'zone-1',
-        { feePoysha: 8000n },
-        [{ division: 'Dhaka', district: null, unit: null }],
-        () => auditRow(),
-      );
+      await update({ data: { feePoysha: 8000n }, rules: [DHAKA] });
 
       expect(tx.deliveryZoneRule.deleteMany).toHaveBeenCalledWith({ where: { zoneId: 'zone-1' } });
-      expect(tx.deliveryZoneRule.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(
-        tx.deliveryZone.update.mock.invocationCallOrder[0],
-      );
+      expect(tx.deliveryZone.update.mock.calls[0][0].data).toEqual({
+        feePoysha: 8000n,
+        rules: { create: [DHAKA] },
+      });
+      expect(orderOf(tx.deliveryZoneRule.deleteMany)).toBeLessThan(orderOf(tx.deliveryZone.update));
     });
 
     it('leaves the rules alone when none were supplied', async () => {
-      await repository.updateAudited('zone-1', { feePoysha: 8000n }, null, () => auditRow());
+      await update({ data: { feePoysha: 8000n } });
 
       expect(tx.deliveryZoneRule.deleteMany).not.toHaveBeenCalled();
-      expect(tx.deliveryZone.update.mock.calls[0][0].data).not.toHaveProperty('rules');
+      expect(tx.deliveryZone.update.mock.calls[0][0].data).toEqual({ feePoysha: 8000n });
+    });
+
+    it('moves the default: the old one is unmarked, then this one is marked', async () => {
+      await update({ data: { isDefault: true } });
+
+      const calls = tx.deliveryZone.update.mock.calls as [
+        { where: { id: string }; data: object },
+      ][];
+      expect(calls.map(([call]) => ({ id: call.where.id, data: call.data }))).toEqual([
+        { id: 'zone-default', data: { isDefault: false } },
+        { id: 'zone-1', data: { isDefault: true } },
+      ]);
+      expect(auditLog.appendWithin).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not unmark a zone that is the default already', async () => {
+      tx.deliveryZone.findUnique.mockResolvedValue(zone('zone-1', { isDefault: true }));
+
+      await update({ data: { isDefault: true } });
+
+      expect(tx.deliveryZone.update).toHaveBeenCalledTimes(1);
+      expect(tx.deliveryZone.findFirst).not.toHaveBeenCalled();
+    });
+
+    it('hands the audit row the zone as it was and as it is', async () => {
+      const audit = jest.fn().mockReturnValue(auditRow());
+
+      await repository.updateZone(
+        'zone-1',
+        { data: { isActive: false }, rules: null },
+        allow,
+        audit,
+      );
+
+      expect(audit).toHaveBeenCalledWith(zone('zone-1'), zone('zone-1', { isActive: false }));
+    });
+
+    it('returns null when the transaction fails', async () => {
+      prisma.$transaction.mockRejectedValue(new Error('connection reset'));
+
+      await expect(update()).resolves.toBeNull();
+      expect(logger.error).toHaveBeenCalled();
     });
   });
 
-  describe('findConflictingRules', () => {
-    it('does not query at all for an empty rule set', async () => {
-      await expect(repository.findConflictingRules([])).resolves.toEqual([]);
-      expect(prisma.deliveryZoneRule.findMany).not.toHaveBeenCalled();
-    });
-
-    it('asks for an exact match on every place named', async () => {
-      prisma.deliveryZoneRule.findMany.mockResolvedValue([]);
-
-      await repository.findConflictingRules([{ division: 'Dhaka', district: 'Dhaka', unit: null }]);
-
-      expect(prisma.deliveryZoneRule.findMany.mock.calls[0][0].where).toEqual({
-        OR: [{ division: 'Dhaka', district: 'Dhaka', unit: null }],
-      });
-    });
-
-    it('returns null when the check cannot run', async () => {
-      prisma.deliveryZoneRule.findMany.mockRejectedValue(new Error('connection reset'));
-
-      await expect(
-        repository.findConflictingRules([{ division: 'Dhaka', district: null, unit: null }]),
-      ).resolves.toBeNull();
-    });
-  });
-
-  describe('slot writes', () => {
+  describe('createSlot', () => {
     const slotData = () => ({
       warehouseId: 'wh-1',
       labelEn: 'Morning 9-11',
@@ -222,47 +360,114 @@ describe('DeliveryRepository', () => {
     });
 
     it('writes the window and its audit row in one transaction', async () => {
-      await repository.createSlotAudited(slotData(), () => auditRow());
-
-      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
-      expect(tx.deliverySlot.create).toHaveBeenCalledWith({ data: slotData() });
-      expect(auditLog.appendWithin).toHaveBeenCalled();
-    });
-
-    it('audits the window as it was actually saved, not as it was asked for', async () => {
-      // The audit callback receives the created row, so a default the database filled in is
-      // what gets recorded.
-      tx.deliverySlot.create.mockResolvedValue({ id: 'slot-9', capacity: 20 });
       const audit = jest.fn().mockReturnValue(auditRow());
 
-      await repository.createSlotAudited(slotData(), audit);
+      const result = await repository.createSlot(slotData(), audit);
 
-      expect(audit).toHaveBeenCalledWith({ id: 'slot-9', capacity: 20 });
+      expect(result).toEqual({
+        kind: 'saved',
+        slot: { id: 'slot-new', capacity: 20, openOrders: 0 },
+      });
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(tx.deliverySlot.create).toHaveBeenCalledWith({ data: slotData() });
+      // The row as saved, so a default the database filled in is what gets recorded.
+      expect(audit).toHaveBeenCalledWith(null, { id: 'slot-new', capacity: 20 });
+      expect(auditLog.appendWithin).toHaveBeenCalledWith(tx, auditRow());
+    });
+
+    it('answers that there is no such hub instead of failing on the foreign key', async () => {
+      tx.warehouse.findUnique.mockResolvedValue(null);
+
+      await expect(repository.createSlot(slotData(), auditRow)).resolves.toEqual({
+        kind: 'no-hub',
+      });
+      expect(tx.warehouse.findUnique.mock.calls[0][0].where).toEqual({ id: 'wh-1' });
+      expect(tx.deliverySlot.create).not.toHaveBeenCalled();
     });
 
     it('returns null rather than a half-written window when the transaction fails', async () => {
       prisma.$transaction.mockRejectedValue(new Error('boom'));
 
-      await expect(repository.createSlotAudited(slotData(), () => auditRow())).resolves.toBeNull();
+      await expect(repository.createSlot(slotData(), auditRow)).resolves.toBeNull();
       expect(logger.error).toHaveBeenCalled();
     });
+  });
 
-    it('updates the window by id, with its audit row', async () => {
-      await repository.updateSlotAudited('slot-1', slotData(), () => auditRow());
+  describe('updateSlot', () => {
+    it('locks the row, then counts its open orders, then asks', async () => {
+      const refuse = jest.fn().mockReturnValue(null);
 
-      expect(tx.deliverySlot.update).toHaveBeenCalledWith({
-        where: { id: 'slot-1' },
-        data: slotData(),
+      await repository.updateSlot('slot-1', { capacity: 5 }, refuse, auditRow);
+
+      const [sql, id] = tx.$queryRaw.mock.calls[0] as [TemplateStringsArray, string];
+      expect(sql.join('?')).toBe('SELECT id FROM delivery_slots WHERE id = ?::uuid FOR UPDATE');
+      expect(id).toBe('slot-1');
+      expect(orderOf(tx.$queryRaw)).toBeLessThan(orderOf(tx.order.count));
+      expect(tx.order.count).toHaveBeenCalledWith({
+        where: {
+          deliverySlotId: 'slot-1',
+          status: { notIn: ['DELIVERED', 'CANCELLED', 'REFUNDED'] },
+        },
       });
-      expect(auditLog.appendWithin).toHaveBeenCalled();
+      expect(refuse).toHaveBeenCalledWith({ id: 'slot-1', capacity: 20, openOrders: 3 });
     });
 
-    it('returns null when the window to update is gone', async () => {
-      prisma.$transaction.mockRejectedValue(new Error('record not found'));
+    it('saves the change with both sides in its audit row', async () => {
+      const audit = jest.fn().mockReturnValue(auditRow());
+
+      const result = await repository.updateSlot('slot-1', { capacity: 5 }, allow, audit);
+
+      expect(result).toEqual({ kind: 'saved', slot: { id: 'slot-1', capacity: 5, openOrders: 3 } });
+      expect(tx.deliverySlot.update).toHaveBeenCalledWith({
+        where: { id: 'slot-1' },
+        data: { capacity: 5 },
+      });
+      expect(audit).toHaveBeenCalledWith(
+        { id: 'slot-1', capacity: 20 },
+        { id: 'slot-1', capacity: 5 },
+      );
+      expect(auditLog.appendWithin).toHaveBeenCalledWith(tx, auditRow());
+    });
+
+    it('answers that there is no such window', async () => {
+      tx.deliverySlot.findUnique.mockResolvedValue(null);
+
+      await expect(repository.updateSlot('slot-1', {}, allow, auditRow)).resolves.toEqual({
+        kind: 'no-slot',
+      });
+      expect(tx.deliverySlot.update).not.toHaveBeenCalled();
+    });
+
+    it('writes nothing when the change is refused', async () => {
+      const refusal = serviceFail(409, 'why');
 
       await expect(
-        repository.updateSlotAudited('slot-1', slotData(), () => auditRow()),
-      ).resolves.toBeNull();
+        repository.updateSlot('slot-1', { startMinute: 1 }, () => refusal, auditRow),
+      ).resolves.toEqual({ kind: 'refused', refusal });
+      expect(tx.deliverySlot.update).not.toHaveBeenCalled();
+      expect(auditLog.appendWithin).not.toHaveBeenCalled();
+    });
+
+    it('answers that there is no such hub to move to', async () => {
+      tx.warehouse.findUnique.mockResolvedValue(null);
+
+      await expect(
+        repository.updateSlot('slot-1', { warehouseId: 'wh-9' }, allow, auditRow),
+      ).resolves.toEqual({ kind: 'no-hub' });
+      expect(tx.deliverySlot.update).not.toHaveBeenCalled();
+    });
+
+    it('does not look for a hub when none was sent', async () => {
+      await repository.updateSlot('slot-1', { capacity: 5 }, allow, auditRow);
+
+      expect(tx.warehouse.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('returns null when the transaction fails', async () => {
+      prisma.$transaction.mockRejectedValue(new Error('boom'));
+
+      await expect(repository.updateSlot('slot-1', {}, allow, auditRow)).resolves.toBeNull();
+      expect(logger.error).toHaveBeenCalled();
     });
   });
 
@@ -274,7 +479,20 @@ describe('DeliveryRepository', () => {
 
       expect(prisma.deliverySlot.findMany).toHaveBeenCalledWith({
         orderBy: [{ warehouseId: 'asc' }, { sortOrder: 'asc' }, { startMinute: 'asc' }],
+        include: {
+          _count: {
+            select: {
+              orders: { where: { status: { notIn: ['DELIVERED', 'CANCELLED', 'REFUNDED'] } } },
+            },
+          },
+        },
       });
+    });
+
+    it('says how many orders still wait in each window', async () => {
+      prisma.deliverySlot.findMany.mockResolvedValue([{ id: 'slot-1', _count: { orders: 4 } }]);
+
+      await expect(repository.findAllSlots()).resolves.toEqual([{ id: 'slot-1', openOrders: 4 }]);
     });
 
     it('returns null rather than an empty list when the read fails', async () => {

@@ -53,7 +53,9 @@ interface Actor {
  * (optimistic concurrency). Each PATCH writes the whole merged row back, so without the guard
  * two concurrent PATCHes would be a lost update. A stale `staffMfaRequired: false` could then
  * silently re-disable staff MFA, with no confirmation flag and no `auth.staff_mfa_disabled`
- * audit action. The loser of the race gets a 409 and reloads.
+ * audit action. The loser of the race gets a 409 and reloads. A caller that shows the settings
+ * before changing them sends `expectedUpdatedAt`, which widens the same guard to the time they were
+ * on screen.
  *
  * Turning `staffMfaRequired` from false to true also revokes every live staff session, in the
  * same transaction as the write and its audit row, so each staff member's next sign-in has to
@@ -123,6 +125,10 @@ export class AuthSettingsAdminService {
       const current = await this.authSettings.resolveWithFallbacks();
       if (current === null) {
         return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, ErrorMessages.ServiceUnavailable);
+      }
+
+      if (AuthSettingsAdminService.isStale(dto.expectedUpdatedAt, current.updatedAt)) {
+        return serviceFail(HttpStatus.CONFLICT, AdminMessages.SettingsChangedConcurrently);
       }
 
       const effective = current.settings;
@@ -232,6 +238,17 @@ export class AuthSettingsAdminService {
         dto[field],
       ]),
     );
+  }
+
+  /**
+   * Whether the settings were written after the caller read them. The guard in the repository
+   * covers only the moment between this request's read and its write; a form can be open for hours.
+   */
+  private static isStale(expected: string | null | undefined, updatedAt: Date | null): boolean {
+    if (expected === undefined) {
+      return false;
+    }
+    return (expected === null ? null : Date.parse(expected)) !== (updatedAt?.getTime() ?? null);
   }
 
   /** The 400 the merged candidate earns, or `null` when it may be written. */

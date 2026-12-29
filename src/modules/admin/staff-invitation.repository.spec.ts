@@ -509,6 +509,18 @@ describe('StaffInvitationRepository', () => {
       });
     });
 
+    it('reads only the name and email of who sent each, newest first and never in two orders', async () => {
+      await repository.findPage({ status: StaffInvitationStatus.PENDING }, 20, 10);
+
+      expect(prisma.staffInvitation.findMany).toHaveBeenCalledWith({
+        where: { status: 'PENDING' },
+        include: { inviter: { select: { fullName: true, email: true } } },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: 20,
+        take: 10,
+      });
+    });
+
     it('returns null when the page cannot be read', async () => {
       prisma.$transaction.mockRejectedValue(new Error('connection reset'));
 

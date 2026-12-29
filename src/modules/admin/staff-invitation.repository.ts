@@ -54,8 +54,13 @@ export interface BootstrapInvitationData {
   expiresAt: Date;
 }
 
+/** An invitation with who sent it; no inviter for the operator's bootstrap one. */
+export type InvitationWithInviter = StaffInvitation & {
+  inviter: Pick<User, 'fullName' | 'email'> | null;
+};
+
 export interface InvitationPage {
-  items: StaffInvitation[];
+  items: InvitationWithInviter[];
   total: number;
 }
 
@@ -380,6 +385,7 @@ export class StaffInvitationRepository {
     }
   }
 
+  /** One page, newest first, each with who sent it. */
   async findPage(
     where: Prisma.StaffInvitationWhereInput,
     skip: number,
@@ -389,7 +395,9 @@ export class StaffInvitationRepository {
       const [items, total] = await this.prisma.$transaction([
         this.prisma.staffInvitation.findMany({
           where,
-          orderBy: { createdAt: 'desc' },
+          include: { inviter: { select: { fullName: true, email: true } } },
+          // The id settles rows of the same moment, so a row is never on two pages or on none.
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           skip,
           take,
         }),

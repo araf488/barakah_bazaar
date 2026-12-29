@@ -49,6 +49,21 @@ describe('AdminShell', () => {
     );
   });
 
+  it('brings the current section into view in the sidebar, but not in the folded menu', () => {
+    const scrolled: Element[] = [];
+    const spy = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function scroll(
+      this: Element,
+    ) {
+      scrolled.push(this);
+    });
+    renderWithIntl(<AdminShell user={USER}>x</AdminShell>);
+
+    expect(scrolled.map((element) => element.textContent)).toEqual(['Overview']);
+    expect(scrolled[0]?.closest('aside')).not.toBeNull();
+    expect(spy).toHaveBeenCalledWith({ block: 'nearest' });
+    spy.mockRestore();
+  });
+
   it('does not mark the overview while on another admin page', () => {
     pathname.current = '/admin/orders';
     renderWithIntl(<AdminShell user={USER}>x</AdminShell>);

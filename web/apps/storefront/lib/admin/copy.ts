@@ -61,6 +61,8 @@ export const SHELL_COPY = {
 export const SIGN_IN_COPY = {
   title: 'Staff sign-in',
   intro: 'Sign in with your staff email. You will confirm it with your authenticator app.',
+  twoStepOn:
+    'Two-step sign-in is now required for all staff, and everyone was signed out. Sign in again.',
   email: 'Email address',
   password: 'Password',
   submit: 'Continue',

@@ -26,15 +26,20 @@ describe('sections', () => {
       'overview',
       'orders',
       'payments',
+      'delivery',
       'stock',
       'catalog',
       'promotions',
       'reviews',
+      'customers',
+      'staff',
+      'signInSettings',
+      'auditLog',
     ]);
-    expect(keys('OPS')).toEqual(['overview', 'orders', 'payments']);
+    expect(keys('OPS')).toEqual(['overview', 'orders', 'payments', 'delivery']);
     expect(keys('MARKETING')).toEqual(['overview', 'catalog', 'promotions', 'reviews']);
     expect(keys('WAREHOUSE')).toEqual(['overview', 'stock']);
-    expect(keys('SUPPORT')).toEqual(['overview']);
+    expect(keys('SUPPORT')).toEqual(['overview', 'customers']);
   });
 
   it('keeps a role-limited section from roles not on its list', () => {

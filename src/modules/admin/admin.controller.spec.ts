@@ -61,6 +61,24 @@ describe('AdminController', () => {
       await expect(validate(dto)).resolves.toEqual([]);
     });
 
+    it.each([
+      { action: 'stock.low_level_changed' },
+      { action: 'stock.cost_changed' },
+      { action: 'warehouse.deactivated' },
+      { entityType: 'Warehouse' },
+      { entityType: 'DeliverySlot' },
+      { entityId: 'singleton' },
+      { actorId: '7d3f3f0e-6f0a-4c53-9f0e-0c9a4b6f3a11' },
+    ])('accepts %j', async (payload) => {
+      await expect(validate(plainToInstance(AuditLogQueryDto, payload))).resolves.toEqual([]);
+    });
+
+    it('rejects an actor id the database could not compare', async () => {
+      const errors = await validate(plainToInstance(AuditLogQueryDto, { actorId: 'user-1' }));
+
+      expect(errors.map((error) => error.property)).toEqual(['actorId']);
+    });
+
     it('rejects an action outside the closed set', async () => {
       // Free-text actions would make a write invisible to the search meant to find it.
       const dto = plainToInstance(AuditLogQueryDto, { action: 'product.publishd' });
@@ -77,14 +95,18 @@ describe('AdminController', () => {
     it.each([
       ['from', { from: 'yesterday' }],
       ['until', { until: '30-08-2026' }],
-    ])('rejects a non-ISO %s', async (_label, payload) => {
+      ['from', { from: '2026-W35' }],
+      ['from', { from: '2026-242' }],
+      ['until', { until: '2026-02-31T00:00:00.000Z' }],
+      ['until', { until: '2026-08-30T10' }],
+    ])('rejects a %s that is no moment in time: %j', async (_label, payload) => {
       await expect(validate(plainToInstance(AuditLogQueryDto, payload))).resolves.not.toEqual([]);
     });
 
     it('accepts an ISO 8601 range', async () => {
       const dto = plainToInstance(AuditLogQueryDto, {
         from: '2026-08-01T00:00:00.000Z',
-        until: '2026-09-01T00:00:00.000Z',
+        until: '2026-09-01T00:00:00+06:00',
       });
 
       await expect(validate(dto)).resolves.toEqual([]);

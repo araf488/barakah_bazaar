@@ -3,7 +3,6 @@ import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { Prisma, UserRole } from '../../../infra/prisma/prisma-client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { AdminAuditEntities } from '../../admin/admin.constants';
-import { InventoryConstants } from '../../inventory/inventory.constants';
 import { OrderConstants } from '../../order/order.constants';
 import { ActivityPosition } from './activity-cursor';
 import { ActivityKind, ActivityKindByAction, ActivitySource } from './team.constants';
@@ -21,23 +20,6 @@ export interface ActivityRow extends ActivityPosition {
   readonly targetType: string;
   readonly targetId: string | null;
   readonly quantity: number | null;
-}
-
-/** What a row was done to, as a person would name it. */
-export interface ActivityTarget {
-  readonly type: string;
-  readonly id: string;
-  readonly label: string;
-}
-
-/** Targets keyed by the `targetId` of the rows that point at them. */
-export type ActivityTargets = ReadonlyMap<string, ActivityTarget>;
-
-interface Named {
-  readonly id: string;
-  readonly label: string;
-  /** Where the row leads instead of to itself. */
-  readonly leadsTo?: { readonly type: string; readonly id: string };
 }
 
 /** What staff did, from the three tables that record it. Read-only; `null` when a read failed. */
@@ -68,33 +50,6 @@ export class ActivityRepository {
         LIMIT ${take}`);
     } catch (error) {
       this.logger.error({ err: error }, 'Exception occurred in ActivityRepository.findPage');
-      return null;
-    }
-  }
-
-  /** Names what the rows point at. A target that is gone is left out. */
-  async findTargets(rows: readonly ActivityRow[]): Promise<ActivityTargets | null> {
-    try {
-      const idsByType = new Map<string, Set<string>>();
-      for (const { targetType, targetId } of rows) {
-        if (targetId !== null) {
-          idsByType.set(targetType, (idsByType.get(targetType) ?? new Set()).add(targetId));
-        }
-      }
-      const found = await Promise.all(
-        [...idsByType].map(async ([type, ids]) =>
-          (await this.nameAll(type, [...ids])).map(
-            ({ id, label, leadsTo }): [string, ActivityTarget] => [
-              id,
-              { label, ...(leadsTo ?? { type, id }) },
-            ],
-          ),
-        ),
-      );
-
-      return new Map(found.flat());
-    } catch (error) {
-      this.logger.error({ err: error }, 'Exception occurred in ActivityRepository.findTargets');
       return null;
     }
   }
@@ -187,83 +142,5 @@ export class ActivityRepository {
       : Prisma.sql`${by} AND e.created_at <= ${after.at}
           AND (e.created_at, ${source}::text, e.id)
             < (${after.at}, ${after.source}::text, ${after.id}::uuid)`;
-  }
-
-  // ── Their names ───────────────────────────────────────────────────────────
-
-  private async nameAll(type: string, ids: string[]): Promise<Named[]> {
-    const where = { id: { in: ids } };
-    const named = { where, select: { id: true, nameEn: true } } as const;
-    const byName = (rows: { id: string; nameEn: string }[]): Named[] =>
-      rows.map(({ id, nameEn }) => ({ id, label: nameEn }));
-
-    switch (type) {
-      case OrderConstants.OrderResourceName:
-        return (
-          await this.prisma.order.findMany({ where, select: { id: true, orderNumber: true } })
-        ).map(({ id, orderNumber }) => ({ id, label: orderNumber }));
-      case AdminAuditEntities.Product:
-        return byName(await this.prisma.product.findMany(named));
-      case AdminAuditEntities.Category:
-        return byName(await this.prisma.category.findMany(named));
-      case AdminAuditEntities.DeliveryZone:
-        return byName(await this.prisma.deliveryZone.findMany(named));
-      case InventoryConstants.WarehouseResourceName:
-        return byName(await this.prisma.warehouse.findMany(named));
-      case AdminAuditEntities.ProductVariant:
-        return await this.nameVariants(ids);
-      default:
-        return await this.nameOther(type, ids);
-    }
-  }
-
-  /** A pack has no page of its own, so its rows lead to the product. */
-  private async nameVariants(ids: string[]): Promise<Named[]> {
-    const variants = await this.prisma.productVariant.findMany({
-      where: { id: { in: ids } },
-      select: { id: true, nameEn: true, product: { select: { id: true, nameEn: true } } },
-    });
-
-    return variants.map(({ id, nameEn, product }) => ({
-      id,
-      label: `${product.nameEn}, ${nameEn}`,
-      leadsTo: { type: AdminAuditEntities.Product, id: product.id },
-    }));
-  }
-
-  /** Anything not listed, a session or the settings among them, has no name of its own. */
-  private async nameOther(type: string, ids: string[]): Promise<Named[]> {
-    const where = { id: { in: ids } };
-
-    switch (type) {
-      case AdminAuditEntities.Promotion:
-        return (
-          await this.prisma.promotion.findMany({ where, select: { id: true, code: true } })
-        ).map(({ id, code }) => ({ id, label: code }));
-      case AdminAuditEntities.Review:
-        return (
-          await this.prisma.review.findMany({
-            where,
-            select: { id: true, product: { select: { nameEn: true } } },
-          })
-        ).map(({ id, product }) => ({ id, label: product.nameEn }));
-      case AdminAuditEntities.User:
-        return (
-          await this.prisma.user.findMany({
-            where,
-            select: { id: true, fullName: true, email: true },
-          })
-        ).map(({ id, fullName, email }) => ({ id, label: fullName ?? email }));
-      case AdminAuditEntities.StaffInvitation:
-        return (
-          await this.prisma.staffInvitation.findMany({ where, select: { id: true, email: true } })
-        ).map(({ id, email }) => ({ id, label: email }));
-      case AdminAuditEntities.DeliverySlot:
-        return (
-          await this.prisma.deliverySlot.findMany({ where, select: { id: true, labelEn: true } })
-        ).map(({ id, labelEn }) => ({ id, label: labelEn }));
-      default:
-        return [];
-    }
   }
 }

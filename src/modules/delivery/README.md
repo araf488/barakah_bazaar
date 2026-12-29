@@ -44,8 +44,9 @@ When no rule matches and no default zone is configured, `resolveFee` returns a f
 **checkout refuses the order**. It does not fall back to zero. A silent zero is a revenue leak
 nobody notices; a refused order is loud and gets fixed the same day.
 
-The practical consequence: **until `apply-delivery-zones.sql` has run, every checkout fails.**
-The seed in that file is not decoration.
+The practical consequence: **without an active default zone, every order to an address no zone
+names is refused.** The seed migration writes the first one, and the admin routes never let the shop
+be without one (see [Admin](#admin)).
 
 ## The fee is never taken from the client
 
@@ -56,13 +57,13 @@ zero.
 
 ## Guarantees the database enforces
 
-| Guarantee                       | How                                                     |
-| ------------------------------- | ------------------------------------------------------- |
-| One place belongs to one zone   | `UNIQUE (division, district, unit) NULLS NOT DISTINCT`  |
-| At most one default zone        | partial unique index `ON (is_default) WHERE is_default` |
-| A unit rule names its district  | `CHECK (unit IS NULL OR district IS NOT NULL)`          |
-| No negative fee                 | `CHECK (fee_poysha >= 0)`                               |
-| No zero free-delivery threshold | `CHECK (free_above_poysha IS NULL OR > 0)`              |
+| Guarantee                       | How                                                    |
+| ------------------------------- | ------------------------------------------------------ |
+| One place belongs to one zone   | `UNIQUE (division, district, unit) NULLS NOT DISTINCT` |
+| At most one default zone        | partial unique index `delivery_zones_single_default`   |
+| A unit rule names its district  | `CHECK (unit IS NULL OR district IS NOT NULL)`         |
+| No negative fee                 | `CHECK (fee_poysha >= 0)`                              |
+| No zero free-delivery threshold | `CHECK (free_above_poysha IS NULL OR > 0)`             |
 
 `NULLS NOT DISTINCT` is load-bearing and needs **Postgres 15+**. Postgres treats NULLs as
 distinct in a unique index by default, so without it `('Dhaka', NULL, NULL)` could be inserted
@@ -83,9 +84,36 @@ a rename on either side breaks the build rather than the pricing. It caught the 
 `SUPER_ADMIN` and `OPS`: pricing is money, and OPS runs fulfilment. Every write goes through
 the shared audit trail in one transaction, and a failed audit row refuses the change.
 
-Updating a zone **replaces its whole rule set** rather than diffing it. A partial rule update
-is how a place ends up in two zones or none, and the set is small enough that rewriting it is
-cheaper than reasoning about which half applied.
+A `PATCH` changes **only the fields it sends**, on zones and on slots. A name edit that says nothing
+about `isDefault` once cleared it. `null` clears what may be empty: `nameBn`, `labelBn` and
+`freeAbovePoysha`.
+
+`rules`, when sent, **replaces the whole set** rather than diffing it. A partial rule update is how a
+place ends up in two zones or none, and the set is small enough that rewriting it is cheaper than
+reasoning about which half applied.
+
+**There is always one active default zone.** It is moved by sending `isDefault: true` to another zone,
+which takes it from the old one in the same transaction and writes an audit row for each. Unmarking
+it, switching it off, or giving it to a zone that is off answers 409. Zone changes take turns under
+one advisory lock (`ZoneLockKey`), so two people moving the default, or claiming one place, cannot
+both be told it was free. A checkout meanwhile sees the old default or the new one, never neither.
+
+**A slot keeps its promise.** An order stores only its slot's id, so while any order is still to be
+delivered in a slot (not DELIVERED, CANCELLED or REFUNDED, whatever its date) the slot's time, days
+and hub cannot change and its cold transport cannot be taken away: 409, naming how many orders wait.
+Switch it off and add another. Capacity, cutoff, labels, sort order and on/off may always change. The
+slot's row is locked before the orders are counted, and an order being written holds a key lock on
+it, so the count cannot miss one. `openOrders` on every slot answer tells the portal beforehand.
+
+One gap is known: checkout sends only the slot and the date. A customer whose page was open while an
+**empty** slot was moved books it at its new time.
+
+| Refused as | When                                                                                             |
+| ---------- | ------------------------------------------------------------------------------------------------ |
+| 400        | A place not in the dataset or named twice, a free-delivery level of 0, a new default that is off |
+| 404        | No such zone, slot or hub                                                                        |
+| 409        | A place another zone has, no default left, or a slot's promise broken                            |
+| 503        | The database failed; nothing was written                                                         |
 
 ## Cold chain and delivery reach
 
@@ -156,7 +184,7 @@ behaviour.
 | Route                                   | Who              | What                                                           |
 | --------------------------------------- | ---------------- | -------------------------------------------------------------- |
 | `GET /orders/delivery-slots?addressId=` | customer         | Windows available for **their current basket** to that address |
-| `GET /admin/delivery/zones/slots`       | SUPER_ADMIN, OPS | Every window across all hubs                                   |
+| `GET /admin/delivery/zones/slots`       | SUPER_ADMIN, OPS | Every window across all hubs, with its open orders             |
 | `POST` / `PATCH` `…/slots[/:id]`        | SUPER_ADMIN, OPS | Create and edit windows, audited                               |
 
 The customer endpoint lives on the **order** controller, not this module's. Answering it needs

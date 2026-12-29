@@ -996,8 +996,9 @@ model DeliveryZone {
   feePoysha       BigInt   @map("fee_poysha")
   /// Order subtotal at or above which delivery is free here. Null means never free.
   freeAbovePoysha BigInt?  @map("free_above_poysha")
-  /// The zone used when no rule matches. Exactly one may be true — enforced by a partial
-  /// unique index, because two defaults means the fee depends on row order.
+  /// The zone used when no rule matches. At most one may be true — enforced by the partial
+  /// unique index `delivery_zones_single_default`, because two defaults means the fee depends
+  /// on row order. `AdminDeliveryService` keeps one present and active.
   isDefault       Boolean  @default(false) @map("is_default")
   isActive        Boolean  @default(true) @map("is_active")
   sortOrder       Int      @default(0) @map("sort_order")

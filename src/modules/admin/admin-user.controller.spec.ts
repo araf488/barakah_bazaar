@@ -23,17 +23,25 @@ const emptyPage = {
 describe('AdminUserController', () => {
   let userService: {
     listUsers: jest.Mock;
+    getUser: jest.Mock;
+    listRecentOrders: jest.Mock;
     setAccountEnabled: jest.Mock;
     changeRole: jest.Mock;
     createCustomer: jest.Mock;
+    signOutStaff: jest.Mock;
+    resetTwoStep: jest.Mock;
   };
   let controller: AdminUserController;
 
   beforeEach(() => {
     userService = {
       listUsers: jest.fn().mockResolvedValue({ ok: true, data: emptyPage }),
+      getUser: jest.fn(),
+      listRecentOrders: jest.fn(),
       setAccountEnabled: jest.fn().mockResolvedValue({ ok: true, data: { id: 'user-2' } }),
       changeRole: jest.fn().mockResolvedValue({ ok: true, data: { id: 'user-2' } }),
+      signOutStaff: jest.fn().mockResolvedValue({ ok: true, data: { id: 'user-2' } }),
+      resetTwoStep: jest.fn().mockResolvedValue({ ok: true, data: { id: 'user-2' } }),
       createCustomer: jest.fn().mockResolvedValue({
         ok: true,
         data: { user: { id: 'user-9' }, passwordSetupEmailQueued: true },
@@ -46,11 +54,11 @@ describe('AdminUserController', () => {
   });
 
   describe('list', () => {
-    it('returns the page and passes the validated query through', async () => {
+    it('returns the page and passes the caller and validated query through', async () => {
       const query = Object.assign(new AdminUserQueryDto(), { search: 'rahim' });
 
-      await expect(controller.list(query)).resolves.toEqual(emptyPage);
-      expect(userService.listUsers).toHaveBeenCalledWith(query);
+      await expect(controller.list(staff, query)).resolves.toEqual(emptyPage);
+      expect(userService.listUsers).toHaveBeenCalledWith(staff, query);
     });
 
     it('translates a service failure into an HTTP error', async () => {
@@ -60,7 +68,43 @@ describe('AdminUserController', () => {
         message: 'The service is temporarily unavailable. Please try again shortly.',
       });
 
-      await expect(controller.list(new AdminUserQueryDto())).rejects.toThrow(HttpException);
+      await expect(controller.list(staff, new AdminUserQueryDto())).rejects.toThrow(HttpException);
+    });
+
+    it('refuses with no verified caller', async () => {
+      await expect(controller.list(undefined, new AdminUserQueryDto())).rejects.toThrow(
+        UnauthorizedException,
+      );
+      expect(userService.listUsers).not.toHaveBeenCalled();
+    });
+  });
+
+  describe.each([
+    ['get', 'getUser', { id: 'user-2', emailVerified: true, twoStepOn: false }],
+    ['orders', 'listRecentOrders', [{ orderNumber: 'BB-1' }]],
+  ] as const)('%s', (route, method, data) => {
+    it('is open to SUPER_ADMIN and SUPPORT only', () => {
+      const handler = AdminUserController.prototype[route];
+
+      expect(Reflect.getMetadata('barakah:roles', handler)).toEqual(['SUPER_ADMIN', 'SUPPORT']);
+    });
+
+    it('returns what the service answers for the caller and the id', async () => {
+      userService[method].mockResolvedValue({ ok: true, data });
+
+      await expect(controller[route](staff, 'user-2')).resolves.toEqual(data);
+      expect(userService[method]).toHaveBeenCalledWith(staff, 'user-2');
+    });
+
+    it.each([403, 404, 503])('surfaces a %i', async (status) => {
+      userService[method].mockResolvedValue({ ok: false, status, message: 'No.' });
+
+      await expect(controller[route](staff, 'user-2')).rejects.toMatchObject({ status });
+    });
+
+    it('refuses with no verified caller', async () => {
+      await expect(controller[route](undefined, 'user-2')).rejects.toThrow(UnauthorizedException);
+      expect(userService[method]).not.toHaveBeenCalled();
     });
   });
 
@@ -152,24 +196,45 @@ describe('AdminUserController', () => {
       expect(userService.changeRole).toHaveBeenCalledWith(staff, 'user-2', dto);
     });
 
-    it('surfaces a partial change distinctly from a clean failure', async () => {
-      // Supabase already accepted the role; the operator must know the systems disagree.
-      userService.changeRole.mockResolvedValue({
-        ok: false,
-        status: HttpStatus.INTERNAL_SERVER_ERROR,
-        message:
-          'The role was changed in the identity provider but could not be recorded locally. Contact an administrator before making further changes.',
-      });
-
-      await expect(controller.changeRole(staff, 'user-2', new ChangeRoleDto())).rejects.toThrow(
-        'The role was changed in the identity provider but could not be recorded locally. Contact an administrator before making further changes.',
-      );
-    });
-
     it('refuses with no verified caller', async () => {
       await expect(controller.changeRole(undefined, 'user-2', new ChangeRoleDto())).rejects.toThrow(
         UnauthorizedException,
       );
+    });
+  });
+
+  describe.each([
+    ['signOut', 'signOutStaff'],
+    ['resetTwoStep', 'resetTwoStep'],
+  ] as const)('%s', (route, method) => {
+    it('is for a SUPER_ADMIN only, and answers 200', () => {
+      const handler = AdminUserController.prototype[route];
+
+      expect(Reflect.getMetadata('barakah:roles', handler)).toEqual(['SUPER_ADMIN']);
+      expect(Reflect.getMetadata('__httpCode__', handler)).toBe(200);
+    });
+
+    it('passes the caller and the target through', async () => {
+      await expect(controller[route](staff, 'user-2')).resolves.toEqual({ id: 'user-2' });
+      expect(userService[method]).toHaveBeenCalledWith(staff, 'user-2');
+    });
+
+    it('surfaces a refusal', async () => {
+      userService[method].mockResolvedValue({
+        ok: false,
+        status: HttpStatus.CONFLICT,
+        message: 'This is a customer account, not a staff account.',
+      });
+
+      await expect(controller[route](staff, 'user-2')).rejects.toMatchObject({
+        status: 409,
+        message: 'This is a customer account, not a staff account.',
+      });
+    });
+
+    it('refuses with no verified caller', async () => {
+      await expect(controller[route](undefined, 'user-2')).rejects.toThrow(UnauthorizedException);
+      expect(userService[method]).not.toHaveBeenCalled();
     });
   });
 
@@ -182,6 +247,17 @@ describe('AdminUserController', () => {
       const errors = await validate(plainToInstance(AdminUserQueryDto, { role: 'OWNER' }));
 
       expect(errors).not.toEqual([]);
+    });
+
+    it.each([
+      ['customer', 0],
+      ['staff', 0],
+      ['STAFF', 1],
+      ['everyone', 1],
+    ])('takes %s as a group with %i errors', async (group, count) => {
+      const errors = await validate(plainToInstance(AdminUserQueryDto, { group }));
+
+      expect(errors.map((error) => error.property)).toEqual(count ? ['group'] : []);
     });
 
     it('coerces the isActive flag from a query string', () => {

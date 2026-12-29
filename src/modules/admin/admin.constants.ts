@@ -1,3 +1,6 @@
+import { UserRole } from '../../infra/prisma/prisma-client';
+import { InventoryAuditActions, InventoryConstants } from '../inventory/inventory.constants';
+
 /** Admin-module constants. Cross-cutting values live in app.constants.ts. */
 /** DI tokens for the ports this module resolves at runtime. */
 export const AdminTokens = {
@@ -25,6 +28,8 @@ export const AdminConstants = {
   /** Bytes of entropy in the emailed token, before base64url encoding. */
   InvitationTokenBytes: 32,
   MaxInvitationPageSize: 50,
+  /** The roles an invitation may grant. A customer signs up, and is never invited. */
+  InvitableRoles: Object.values(UserRole).filter((role) => role !== UserRole.CUSTOMER),
   /** Bytes of entropy in the never-disclosed placeholder password of a staff-created customer. */
   PlaceholderPasswordBytes: 32,
   /** Longest email address accepted when staff create a customer (RFC 5321 limit). */
@@ -49,6 +54,8 @@ export const AdminConstants = {
     'Open this link to choose your password and create your account:\n\n  {1}\n\n' +
     'The invitation is valid for {2} days. If you were not expecting this, ignore it.',
   MaxUserSearchLength: 120,
+  /** How many of a customer's orders staff see beside the account. */
+  RecentOrdersShown: 10,
   ImageResourceName: 'Product image',
   MaxImagesPerProduct: 10,
   MaxAltTextLength: 200,
@@ -71,6 +78,11 @@ export const AdminConstants = {
   /** Lowercase letters, digits and single hyphens. The storefront routes on this. */
   SlugPattern: /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
 } as const;
+
+/** The two kinds of account the user list can be narrowed to. */
+export const AccountGroups = { Customer: 'customer', Staff: 'staff' } as const;
+
+export type AccountGroup = (typeof AccountGroups)[keyof typeof AccountGroups];
 
 /**
  * Every auditable action, as a dotted `entity.verb`.
@@ -99,6 +111,12 @@ export const AdminAuditActions = {
   /** Support opened a customer account on the customer's behalf. */
   CustomerCreatedByStaff: 'customer.created_by_staff',
   StaffRoleChanged: 'staff.role_changed',
+  StaffDisabled: 'staff.disabled',
+  StaffEnabled: 'staff.enabled',
+  /** A super admin ended every session of another staff member. */
+  StaffSignedOut: 'staff.signed_out',
+  /** A super admin cleared another staff member's second factor. */
+  StaffTwoStepReset: 'staff.two_step_reset',
   StaffInvited: 'staff.invited',
   StaffInvitationResent: 'staff.invitation_resent',
   StaffInvitationRevoked: 'staff.invitation_revoked',
@@ -170,6 +188,18 @@ export const AdminAuditEntities = {
   Review: 'Review',
 } as const;
 
+/** Every action a trail entry can carry. The stock module names its own, in the same trail. */
+export const AuditTrailActions: readonly string[] = [
+  ...Object.values(AdminAuditActions),
+  ...Object.values(InventoryAuditActions),
+];
+
+/** Every entity a trail entry can be about, the stock module's included. */
+export const AuditTrailEntities: readonly string[] = [
+  ...Object.values(AdminAuditEntities),
+  InventoryConstants.WarehouseResourceName,
+];
+
 export const AdminMessages = {
   /** A PATCH whose body carried no field that the endpoint can change. */
   NothingToChange: 'Nothing to change.',
@@ -181,7 +211,7 @@ export const AdminMessages = {
     'That email already has an account. Change its role instead of inviting it.',
   /** A second invitation while one is still open for the same address. */
   InvitationAlreadyOpen:
-    'That email already has an open invitation. Revoke it before sending another.',
+    'That email already has an open invitation. Send it a new link, or withdraw it before inviting again.',
   /** An accept was attempted for an address that already has an account. */
   InvitationAccountExists:
     'An account already exists for this email address. Sign in, and ask an administrator to change your role.',
@@ -196,6 +226,14 @@ export const AdminMessages = {
   /** Refusing an action a staff member aimed at their own account. */
   CannotActOnSelf:
     'You cannot change your own account here. Ask another super admin to make this change.',
+  /** SUPPORT tried to enable or disable someone who is not a customer. */
+  StaffAccountNeedsSuperAdmin: 'Only a super admin can change a staff account.',
+  /** SUPPORT asked to see someone who is not a customer. */
+  StaffAccountHidden: 'Only a super admin can see staff accounts.',
+  /** A sign-out or two-step reset aimed at a customer. */
+  NotStaffAccount: 'This is a customer account, not a staff account.',
+  /** A two-step reset for someone who never turned it on. */
+  TwoStepNotSetUp: 'This person has not set up two-step sign-in.',
   /** Refusing to remove the last super admin. */
   LastSuperAdmin:
     'This is the only super admin. Promote someone else before changing this account.',

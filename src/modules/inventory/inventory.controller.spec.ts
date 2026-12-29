@@ -70,6 +70,12 @@ describe('InventoryController', () => {
       expect(methodRoles(method)).toBeUndefined();
     });
 
+    it('lets OPS read the hub list, and only that', () => {
+      expect(methodRoles('listWarehouses')).toEqual(['SUPER_ADMIN', 'WAREHOUSE', 'OPS']);
+      expect(methodRoles('receive')).toBeUndefined();
+      expect(methodRoles('adjust')).toBeUndefined();
+    });
+
     it('keeps the class-level roles at SUPER_ADMIN and WAREHOUSE', () => {
       expect(reflector.get(MetadataKeys.Roles, InventoryController)).toEqual([
         'SUPER_ADMIN',

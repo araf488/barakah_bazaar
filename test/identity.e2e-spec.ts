@@ -2193,7 +2193,8 @@ describe('Identity (end to end)', () => {
         'phone',
         'role',
       ]);
-      expect(response.body.passwordSetupEmailQueued).toBe(true);
+      // This app runs with email off; the recording sender stands in for a mailbox.
+      expect(response.body.passwordSetupEmailQueued).toBe(false);
       // A random 32-byte secret encodes to 43 base64url characters. The ids are 36-character
       // UUIDs and the timestamps carry colons, so no legitimate field can match.
       expect(JSON.stringify(response.body)).not.toMatch(/[A-Za-z0-9_-]{43}/);

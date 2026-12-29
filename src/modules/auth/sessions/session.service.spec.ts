@@ -232,7 +232,13 @@ describe('SessionService', () => {
       expect(staff.absoluteExpiresAt).toEqual(new Date(NOW.getTime() + 10_080 * MINUTE));
     });
 
+    /** What the re-read after the insert finds: the same account, in this role. */
+    const rereadAs = (role: UserRole): void => {
+      repository.findByIdWithUser.mockResolvedValue(makeSession({ user: makeUser({ role }) }));
+    };
+
     it('records the sign-in against the new session', async () => {
+      rereadAs(UserRole.OPS);
       const user = makeUser({ role: UserRole.OPS });
 
       await service.issue(user, DEVICE, 'jest', IP);
@@ -246,6 +252,7 @@ describe('SessionService', () => {
     });
 
     it('records a device this account has not used before, alongside the sign-in', async () => {
+      rereadAs(UserRole.OPS);
       repository.hasDeviceHistory.mockResolvedValue(false);
 
       await service.issue(makeUser({ role: UserRole.OPS }), DEVICE, 'jest', IP);
@@ -255,12 +262,14 @@ describe('SessionService', () => {
     });
 
     it('excludes the session it just opened from the device history, or every device is old', async () => {
+      rereadAs(UserRole.OPS);
       await service.issue(makeUser({ role: UserRole.OPS }), DEVICE, 'jest', IP);
 
       expect(repository.hasDeviceHistory).toHaveBeenCalledWith('user-1', DEVICE, 'session-1');
     });
 
     it('claims nothing about the device when the history read failed', async () => {
+      rereadAs(UserRole.OPS);
       // A database hiccup must not raise a new-device alert on a laptop used for a year.
       repository.hasDeviceHistory.mockResolvedValue(null);
 
@@ -364,6 +373,27 @@ describe('SessionService', () => {
       expect(repository.revoke).toHaveBeenCalledWith('session-1');
       expect(signSpy).not.toHaveBeenCalled();
       expect(events.recordLogin).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['was given another role', { role: UserRole.OPS }],
+      ['was disabled', { isActive: false }],
+      ['had its two-step sign-in reset', { totpEnabledAt: null }],
+      ['turned two-step sign-in on again', { totpEnabledAt: new Date(NOW.getTime() + 1) }],
+    ])('refuses, and ends the new session, when the account %s meanwhile', async (_name, now) => {
+      const before = { role: UserRole.CUSTOMER, isActive: true, totpEnabledAt: new Date(NOW) };
+      repository.findByIdWithUser.mockResolvedValue(
+        makeSession({ user: makeUser({ ...before, ...now }) }),
+      );
+
+      const response = await service.issue(makeUser(before), DEVICE, 'jest', IP);
+
+      expect(response).toEqual({
+        ok: false,
+        status: 401,
+        message: 'Those sign-in details are not correct.',
+      });
+      expect(repository.revoke).toHaveBeenCalledWith('session-1');
     });
 
     it('refuses when the account vanished between insert and re-read', async () => {

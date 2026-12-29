@@ -1,5 +1,6 @@
 import { StaffInvitation } from '../../infra/prisma/prisma-client';
-import { StaffInvitationDto } from './dto/staff-invitation.dto';
+import { StaffInvitationDto, StaffInvitationListItemDto } from './dto/staff-invitation.dto';
+import { InvitationWithInviter } from './staff-invitation.repository';
 
 /**
  * Wire format for an invitation.
@@ -21,6 +22,13 @@ export const StaffInvitationMapper = {
       acceptedAt: row.acceptedAt ? row.acceptedAt.toISOString() : null,
       revokedAt: row.revokedAt ? row.revokedAt.toISOString() : null,
       createdAt: row.createdAt.toISOString(),
+    };
+  },
+
+  toListItem(row: InvitationWithInviter, now: Date = new Date()): StaffInvitationListItemDto {
+    return {
+      ...StaffInvitationMapper.toDto(row, now),
+      invitedByName: row.inviter ? (row.inviter.fullName ?? row.inviter.email) : null,
     };
   },
 } as const;

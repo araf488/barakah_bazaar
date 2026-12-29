@@ -469,6 +469,49 @@ describe('AuthSettingsAdminService', () => {
       expect(authSettings.invalidate).not.toHaveBeenCalled();
     });
 
+    describe('when the caller says which settings it saw', () => {
+      const seen = (expectedUpdatedAt: string | null) =>
+        service.update(superAdmin, { accessTokenMinutes: 45, expectedUpdatedAt });
+
+      it.each(['2026-10-01T00:00:00.000Z', '2026-10-01T06:00:00+06:00'])(
+        'writes while they are still the ones in force (%s)',
+        async (expectedUpdatedAt) => {
+          await expect(seen(expectedUpdatedAt)).resolves.toMatchObject({ ok: true });
+          expect(auditOf().data).toEqual({ ...defaults, accessTokenMinutes: 45 });
+        },
+      );
+
+      it.each(['2026-09-30T23:59:59.999Z', null])(
+        'answers 409 and writes nothing when they were written since (%s)',
+        async (expectedUpdatedAt) => {
+          await expect(seen(expectedUpdatedAt)).resolves.toEqual({
+            ok: false,
+            status: HttpStatus.CONFLICT,
+            message: 'The auth settings changed while you were editing. Reload them and try again.',
+          });
+          expect(repository.writeAudited).not.toHaveBeenCalled();
+        },
+      );
+
+      it('compares against no settings row too', async () => {
+        authSettings.resolveWithFallbacks.mockResolvedValue({
+          settings: defaults,
+          fallbacks: [],
+          updatedAt: null,
+          storedFallbackValues: {},
+        });
+
+        await expect(seen(null)).resolves.toMatchObject({ ok: true });
+        await expect(seen('2026-10-01T00:00:00.000Z')).resolves.toMatchObject({ status: 409 });
+      });
+
+      it('takes it alone for nothing to change', async () => {
+        await expect(
+          service.update(superAdmin, { expectedUpdatedAt: '2026-10-01T00:00:00.000Z' }),
+        ).resolves.toMatchObject({ status: 400, message: 'Nothing to change.' });
+      });
+    });
+
     it('records which stored fields the write healed, and the raw values it overwrote', async () => {
       authSettings.resolveWithFallbacks.mockResolvedValue({
         settings: defaults,

@@ -38,7 +38,7 @@ export const formatAge = (iso: string, now: Date): string => {
 };
 
 /** A minute of the day as a clock reads it: 600 is "10 am", 870 is "2:30 pm". */
-const clockTime = (minuteOfDay: number): string => {
+export const clockTime = (minuteOfDay: number): string => {
   const hour = Math.floor(minuteOfDay / MINUTES_PER_HOUR) % HOURS_PER_DAY;
   const minute = minuteOfDay % MINUTES_PER_HOUR;
   const suffix = hour < NOON_HOUR ? 'am' : 'pm';

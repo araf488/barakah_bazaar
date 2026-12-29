@@ -1,7 +1,8 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   ArrayNotEmpty,
+  ArrayUnique,
   IsArray,
   IsBoolean,
   IsInt,
@@ -17,7 +18,7 @@ import { TrimString } from '../../../common/dto/trim.decorator';
 import { DeliveryConstants } from '../delivery.constants';
 import { MINUTES_PER_DAY } from '../slot-availability';
 
-export class UpsertSlotDto {
+export class CreateSlotDto {
   @ApiProperty({ format: 'uuid', description: 'The hub whose van runs this window.' })
   @IsUUID()
   warehouseId!: string;
@@ -33,6 +34,7 @@ export class UpsertSlotDto {
   @IsOptional()
   @TrimString()
   @IsString()
+  @IsNotEmpty()
   @MaxLength(DeliveryConstants.MaxZoneNameLength)
   labelBn?: string | null;
 
@@ -56,6 +58,7 @@ export class UpsertSlotDto {
   })
   @IsArray()
   @ArrayNotEmpty()
+  @ArrayUnique()
   @Type(() => Number)
   @IsInt({ each: true })
   @Min(0, { each: true })
@@ -66,6 +69,7 @@ export class UpsertSlotDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(DeliveryConstants.MaxSlotCapacity)
   capacity!: number;
 
   @ApiPropertyOptional({
@@ -76,6 +80,7 @@ export class UpsertSlotDto {
   @Type(() => Number)
   @IsInt()
   @Min(0)
+  @Max(MINUTES_PER_DAY)
   cutoffMinutes?: number;
 
   @ApiPropertyOptional({ description: 'Whether this van has cold transport.' })
@@ -93,8 +98,14 @@ export class UpsertSlotDto {
   @Type(() => Number)
   @IsInt()
   @Min(0)
+  @Max(DeliveryConstants.MaxSortOrder)
   sortOrder?: number;
 }
+
+/** A field left out stays as it is. */
+export class UpdateSlotDto extends PartialType(CreateSlotDto, {
+  skipNullProperties: false,
+}) {}
 
 export class SlotQueryDto {
   @ApiProperty({ format: 'uuid', description: 'Which saved address the order goes to.' })
@@ -137,4 +148,10 @@ export class DeliverySlotDto {
   @ApiProperty() supportsPerishable!: boolean;
   @ApiProperty() isActive!: boolean;
   @ApiProperty() sortOrder!: number;
+  @ApiProperty({
+    description:
+      'Orders still to be delivered in this window. Above 0, its time, days and hub cannot ' +
+      'change and its cold transport cannot be taken away.',
+  })
+  openOrders!: number;
 }

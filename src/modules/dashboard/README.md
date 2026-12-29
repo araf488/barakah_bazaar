@@ -60,7 +60,8 @@ All `GET`, under `/admin/dashboard`. A failing section answers 503 on its own; t
   address leaves no row.
 - **The feed** merges the audit log, order events and stock movements that have a staff actor. A
   customer cancelling their own order is on the event too, and is left out. Its cursor is
-  `(at, source, id)`: rows that share a millisecond are neither skipped nor repeated.
+  `(at, source, id)`: rows that share a millisecond are neither skipped nor repeated. The names of what
+  it lists come from the admin module's `RecordNamesRepository`.
 - **Payment and review decisions** are in the feed only from the release that began to audit them.
 - **A new audit action needs a kind** in `ActivityKindByAction` (`team/team.constants.ts`), or the API
   does not compile, and a sentence in `ACTIVITY_LABELS` in the portal, or it shows its raw name.

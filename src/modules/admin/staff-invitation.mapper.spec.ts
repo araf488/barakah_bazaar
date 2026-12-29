@@ -68,4 +68,14 @@ describe('StaffInvitationMapper', () => {
 
     expect(dto.acceptedAt).toBe('2026-09-02T10:00:00.000Z');
   });
+
+  it.each([
+    [{ fullName: 'Nadia Islam', email: 'boss@barakahbazaar.com.bd' }, 'Nadia Islam'],
+    [{ fullName: null, email: 'boss@barakahbazaar.com.bd' }, 'boss@barakahbazaar.com.bd'],
+    [null, null],
+  ])('names the inviter %j as %s', (inviter, invitedByName) => {
+    const item = StaffInvitationMapper.toListItem({ ...row(), inviter });
+
+    expect(item).toEqual({ ...StaffInvitationMapper.toDto(row()), invitedByName });
+  });
 });

@@ -9,6 +9,8 @@ describe('ActivityKindByAction', () => {
     ['review.rejected', 'reviews'],
     ['warehouse.created', 'stock'],
     ['staff.role_changed', 'staff'],
+    ['staff.disabled', 'staff'],
+    ['staff.two_step_reset', 'staff'],
     ['delivery_slot.updated', 'staff'],
     ['auth.settings_updated', 'staff'],
     ['auth.login_failed', 'sign-in'],

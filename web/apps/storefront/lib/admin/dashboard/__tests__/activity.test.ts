@@ -31,6 +31,30 @@ describe('describeActivity', () => {
       'rejected a review of Ajwa Dates',
       { action: 'review.rejected', targetType: 'Review', targetLabel: 'Ajwa Dates' },
     ],
+    [
+      'disabled the account of Rafiq Ahmed',
+      { action: 'staff.disabled', targetType: 'User', targetLabel: 'Rafiq Ahmed' },
+    ],
+    [
+      'enabled the account of Rafiq Ahmed',
+      { action: 'staff.enabled', targetType: 'User', targetLabel: 'Rafiq Ahmed' },
+    ],
+    [
+      'signed Rafiq Ahmed out everywhere',
+      { action: 'staff.signed_out', targetType: 'User', targetLabel: 'Rafiq Ahmed' },
+    ],
+    [
+      'reset the two-step sign-in of Rafiq Ahmed',
+      { action: 'staff.two_step_reset', targetType: 'User', targetLabel: 'Rafiq Ahmed' },
+    ],
+    [
+      'disabled the account of Mina Akter',
+      { action: 'customer.disabled', targetType: 'Customer', targetLabel: 'Mina Akter' },
+    ],
+    [
+      'made an account for a customer',
+      { action: 'customer.created_by_staff', targetType: 'Customer', targetLabel: null },
+    ],
     ['signed in', { action: 'auth.login', targetType: 'Session', targetLabel: null }],
     [
       'published a product',
@@ -51,7 +75,11 @@ describe('describeActivity', () => {
     ['Category', 'category.updated', '/admin/catalog/categories'],
     ['Review', 'review.published', '/admin/reviews?status=PUBLISHED'],
     ['Review', 'review.rejected', '/admin/reviews?status=REJECTED'],
-    ['User', 'staff.role_changed', undefined],
+    ['User', 'staff.role_changed', '/admin/staff/t-1'],
+    ['User', 'customer.created_by_staff', '/admin/staff/t-1'],
+    ['Customer', 'customer.disabled', '/admin/customers/t-1'],
+    ['Customer', 'staff.role_changed', '/admin/customers/t-1'],
+    ['StaffInvitation', 'staff.invited', '/admin/staff/invitations'],
     ['Product', 'variant.updated', '/admin/catalog/t-1'],
     ['Product', 'stock.receipt', '/admin/stock/t-1'],
     ['Product', 'stock.expiry', '/admin/stock/t-1'],
@@ -59,7 +87,9 @@ describe('describeActivity', () => {
     ['Product', 'stock.cost_changed', '/admin/stock/t-1'],
     ['Warehouse', 'warehouse.created', '/admin/stock/hubs/t-1'],
     ['Warehouse', 'warehouse.deactivated', '/admin/stock/hubs/t-1'],
-    ['DeliveryZone', 'zone.updated', undefined],
+    ['DeliveryZone', 'delivery_zone.updated', '/admin/delivery/t-1'],
+    ['DeliverySlot', 'delivery_slot.created', '/admin/delivery/slots/t-1'],
+    ['Loyalty', 'loyalty.created', undefined],
   ])('opens a %s of %s at %s', (targetType, action, href) => {
     const described = describeActivity(
       activity({ targetType, action, targetId: 't-1', targetLabel: 'x' }),

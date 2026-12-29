@@ -57,4 +57,26 @@ describe('BangladeshPhone', () => {
       expect(BANGLADESH_MOBILE_PATTERN.test('01712345678')).toBe(true);
     });
   });
+
+  describe('searchDigits', () => {
+    it.each([
+      ['01712345678', '1712345678'],
+      ['01712 345678', '1712345678'],
+      ['+880-1712-345678', '8801712345678'],
+      ['(017) 12', '1712'],
+    ])('reads %s as %s', (text, digits) => {
+      expect(BangladeshPhone.searchDigits(text)).toBe(digits);
+    });
+
+    it.each([
+      ['BB-20261120', 'an order number'],
+      ['rahim1712', 'an email'],
+      ['880', 'three digits, which every number shares'],
+      ['0171', 'three digits after the leading zero'],
+      ['---', 'no digits'],
+      ['', 'nothing'],
+    ])('finds no phone in "%s" (%s)', (text) => {
+      expect(BangladeshPhone.searchDigits(text)).toBeNull();
+    });
+  });
 });

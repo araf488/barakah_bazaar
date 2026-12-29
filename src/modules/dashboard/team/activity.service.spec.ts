@@ -1,5 +1,6 @@
 import { PinoLogger } from 'nestjs-pino';
 import { createMockLogger } from '../../../../test/support/mocks';
+import { RecordNamesRepository } from '../../admin/record-names.repository';
 import { decodeCursor } from './activity-cursor';
 import { ActivityRepository } from './activity.repository';
 import { ActivityService } from './activity.service';
@@ -8,7 +9,8 @@ const ACTOR = '7d3f3f0e-6f0a-4c53-9f0e-0c9a4b6f3a11';
 const rowId = (n: number): string => `00000000-0000-4000-8000-00000000000${n}`;
 
 describe('ActivityService', () => {
-  let repository: { findPage: jest.Mock; findTargets: jest.Mock };
+  let repository: { findPage: jest.Mock };
+  let recordNames: { findNames: jest.Mock };
   let logger: jest.Mocked<PinoLogger>;
   let service: ActivityService;
 
@@ -26,17 +28,19 @@ describe('ActivityService', () => {
   });
 
   beforeEach(() => {
-    repository = {
-      findPage: jest.fn().mockResolvedValue([]),
-      findTargets: jest.fn().mockResolvedValue(new Map()),
-    };
+    repository = { findPage: jest.fn().mockResolvedValue([]) };
+    recordNames = { findNames: jest.fn().mockResolvedValue(new Map()) };
     logger = createMockLogger();
-    service = new ActivityService(repository as unknown as ActivityRepository, logger);
+    service = new ActivityService(
+      repository as unknown as ActivityRepository,
+      recordNames as unknown as RecordNamesRepository,
+      logger,
+    );
   });
 
   it('points a row at what its target leads to, by name', async () => {
     repository.findPage.mockResolvedValue([row(1)]);
-    repository.findTargets.mockResolvedValue(
+    recordNames.findNames.mockResolvedValue(
       new Map([['variant-1', { type: 'Product', id: 'product-1', label: 'Miniket Rice, 5 kg' }]]),
     );
 
@@ -85,7 +89,7 @@ describe('ActivityService', () => {
       source: 'stock',
       id: rowId(2),
     });
-    expect(repository.findTargets.mock.calls[0][0]).toHaveLength(2);
+    expect(recordNames.findNames.mock.calls[0][0]).toHaveLength(2);
   });
 
   it('gives no cursor when the last page is exactly full', async () => {
@@ -120,18 +124,18 @@ describe('ActivityService', () => {
     expect(repository.findPage).not.toHaveBeenCalled();
   });
 
-  it.each(['findPage', 'findTargets'] as const)(
-    'answers 503 when %s could not be read',
-    async (method) => {
-      repository[method].mockResolvedValue(null);
+  it.each([
+    ['the page', () => repository.findPage],
+    ['the names', () => recordNames.findNames],
+  ])('answers 503 when %s could not be read', async (_what, read) => {
+    read().mockResolvedValue(null);
 
-      await expect(service.getFeed({ limit: 30 })).resolves.toEqual({
-        ok: false,
-        status: 503,
-        message: 'Could not load this part of the dashboard. Please try again.',
-      });
-    },
-  );
+    await expect(service.getFeed({ limit: 30 })).resolves.toEqual({
+      ok: false,
+      status: 503,
+      message: 'Could not load this part of the dashboard. Please try again.',
+    });
+  });
 
   it('turns an unexpected fault into a logged 500', async () => {
     repository.findPage.mockRejectedValue(new Error('boom'));

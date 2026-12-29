@@ -4,7 +4,7 @@ import { type ReactNode, useId } from 'react';
 // `submitKeepingChoices` keeps what was typed, and a successful save redraws them from the
 // saved values.
 
-const CONTROL =
+export const CONTROL =
   'w-full rounded-xl border border-border bg-white px-4 text-base text-ink focus:border-brand focus:outline-2 focus:outline-offset-0 focus:outline-brand/30 aria-invalid:border-red-600';
 
 interface Common {
@@ -46,8 +46,11 @@ export function AdminInput({
   onChange,
   ...common
 }: Common & {
-  /** `date` or `datetime-local` for the browser's own picker; anything else is plain text. */
-  type?: 'text' | 'date' | 'datetime-local' | undefined;
+  /**
+   * `date`, `time` or `datetime-local` for the browser's own picker, `email` for a phone's email
+   * keys.
+   */
+  type?: 'text' | 'email' | 'date' | 'time' | 'datetime-local' | undefined;
   defaultValue?: string | undefined;
   maxLength?: number | undefined;
   inputMode?: 'decimal' | 'numeric' | 'url' | undefined;
@@ -101,6 +104,23 @@ export function AdminTextArea({
   );
 }
 
+interface Option {
+  value: string;
+  label: string;
+}
+
+/** Options under a heading of their own. */
+export interface OptionGroup {
+  label: string;
+  options: readonly Option[];
+}
+
+const optionOf = ({ value, label }: Option) => (
+  <option key={value} value={value}>
+    {label}
+  </option>
+);
+
 export function AdminSelect({
   defaultValue,
   options,
@@ -109,7 +129,7 @@ export function AdminSelect({
   ...common
 }: Common & {
   defaultValue?: string | undefined;
-  options: readonly { value: string; label: string }[];
+  options: readonly (Option | OptionGroup)[];
   placeholder?: string | undefined;
   onChange?: ((value: string) => void) | undefined;
 }) {
@@ -126,11 +146,15 @@ export function AdminSelect({
         className={`${CONTROL} min-h-11 px-3`}
       >
         {placeholder ? <option value="">{placeholder}</option> : null}
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
+        {options.map((option) =>
+          'options' in option ? (
+            <optgroup key={option.label} label={option.label}>
+              {option.options.map(optionOf)}
+            </optgroup>
+          ) : (
+            optionOf(option)
+          ),
+        )}
       </select>
     </Labelled>
   );
@@ -193,6 +217,10 @@ export function AdminSubmit({
     </button>
   );
 }
+
+/** The page's main way on, as a link or a button with an icon. */
+export const PRIMARY_LINK =
+  'inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-brand px-5 text-sm font-semibold text-white transition hover:bg-brand-light';
 
 export const QUIET_BUTTON =
   'inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-white px-4 text-sm font-semibold text-ink transition hover:border-brand hover:text-brand';

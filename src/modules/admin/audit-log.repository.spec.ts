@@ -1,7 +1,7 @@
 import { PinoLogger } from 'nestjs-pino';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { createMockLogger } from '../../../test/support/mocks';
-import { auditEntryFixture } from '../../../test/support/admin-fixtures';
+import { auditEntryFixture, auditRowFixture } from '../../../test/support/admin-fixtures';
 import { UserRole } from '../../infra/prisma/prisma-client';
 import { AuditLogRepository, AuditLogWriteData } from './audit-log.repository';
 import { AuditLogQueryDto } from './dto/audit-log.dto';
@@ -74,21 +74,32 @@ describe('AuditLogRepository', () => {
 
   describe('findPage', () => {
     beforeEach(() => {
-      adminAuditLog.findMany.mockResolvedValue([auditEntryFixture()]);
+      adminAuditLog.findMany.mockResolvedValue([auditRowFixture()]);
       adminAuditLog.count.mockResolvedValue(1);
     });
 
     it('returns the page with its total', async () => {
       await expect(repository.findPage(query())).resolves.toEqual({
-        items: [auditEntryFixture()],
+        items: [auditRowFixture()],
         total: 1,
       });
     });
 
-    it('orders newest first', async () => {
+    it('orders newest first, and by id within one moment so no page repeats a row', async () => {
       await repository.findPage(query());
 
-      expect(adminAuditLog.findMany.mock.calls[0][0].orderBy).toEqual({ createdAt: 'desc' });
+      expect(adminAuditLog.findMany.mock.calls[0][0].orderBy).toEqual([
+        { createdAt: 'desc' },
+        { id: 'desc' },
+      ]);
+    });
+
+    it('reads who the actor is now, and no more of their account than that', async () => {
+      await repository.findPage(query());
+
+      expect(adminAuditLog.findMany.mock.calls[0][0].include).toEqual({
+        actor: { select: { fullName: true, email: true } },
+      });
     });
 
     it('counts against the same predicate it reads with', async () => {

@@ -27,11 +27,24 @@ class UnavailableEmailSender implements EmailSender {
   }
 }
 
+const EMAIL_OFF = 'noop';
+
+/**
+ * False only when the operator has deliberately turned email off, which is when staff have to be
+ * told that nothing was sent and an invitation's token is handed over in the response instead.
+ *
+ * Read from configuration rather than sniffed off the bound adapter, and a provider this build has
+ * no adapter for still counts as on. That is the safe direction: an invitation nobody received is
+ * recoverable, a bearer credential in an API response is not.
+ */
+export const isEmailOn = (config: AppConfigService): boolean =>
+  config.get('EMAIL_PROVIDER', { infer: true }) !== EMAIL_OFF;
+
 /** Chooses the email adapter from `EMAIL_PROVIDER`. */
 export const createEmailSender = (config: AppConfigService, logger: PinoLogger): EmailSender => {
   const provider = config.get('EMAIL_PROVIDER', { infer: true });
 
-  if (provider === 'noop') {
+  if (!isEmailOn(config)) {
     return new NoopEmailSender(logger);
   }
 

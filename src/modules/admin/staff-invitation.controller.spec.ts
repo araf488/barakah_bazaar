@@ -11,7 +11,11 @@ import {
   StaffInvitationAcceptController,
   StaffInvitationController,
 } from './staff-invitation.controller';
-import { AcceptInvitationDto } from './dto/staff-invitation.dto';
+import {
+  AcceptInvitationDto,
+  InvitationQueryDto,
+  InviteStaffDto,
+} from './dto/staff-invitation.dto';
 import { StaffInvitationAcceptService } from './staff-invitation-accept.service';
 import { StaffInvitationService } from './staff-invitation.service';
 
@@ -92,7 +96,8 @@ describe('StaffInvitationController', () => {
     service.invite.mockResolvedValue({
       ok: false,
       status: HttpStatus.CONFLICT,
-      message: 'That email already has an open invitation. Revoke it before sending another.',
+      message:
+        'That email already has an open invitation. Send it a new link, or withdraw it before inviting again.',
     });
 
     await expect(
@@ -235,5 +240,41 @@ describe('AcceptInvitationDto validation', () => {
       'password',
       'token',
     ]);
+  });
+});
+
+describe('InvitationQueryDto validation', () => {
+  const problems = async (query: Record<string, string>): Promise<string[]> =>
+    (await validate(plainToInstance(InvitationQueryDto, query))).map((error) => error.property);
+
+  it('accepts no filters, and a page of 50', async () => {
+    await expect(problems({})).resolves.toEqual([]);
+    await expect(problems({ status: 'PENDING', page: '2', pageSize: '50' })).resolves.toEqual([]);
+  });
+
+  it.each([{ pageSize: '51' }, { pageSize: '0' }])('refuses the page size in %j', async (query) => {
+    await expect(problems(query)).resolves.toEqual(['pageSize']);
+  });
+
+  it('refuses a status that does not exist', async () => {
+    await expect(problems({ status: 'EXPIRED' })).resolves.toEqual(['status']);
+  });
+});
+
+describe('InviteStaffDto validation', () => {
+  const problems = async (role: unknown): Promise<string[]> =>
+    (await validate(plainToInstance(InviteStaffDto, { email: 'ops@example.com', role }))).map(
+      (error) => error.property,
+    );
+
+  it.each(['SUPER_ADMIN', 'OPS', 'WAREHOUSE', 'MARKETING', 'SUPPORT'])(
+    'accepts the staff role %s',
+    async (role) => {
+      await expect(problems(role)).resolves.toEqual([]);
+    },
+  );
+
+  it.each(['CUSTOMER', 'OWNER', '', null, undefined])('refuses the role %s', async (role) => {
+    await expect(problems(role)).resolves.toEqual(['role']);
   });
 });

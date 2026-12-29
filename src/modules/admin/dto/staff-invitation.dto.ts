@@ -3,10 +3,12 @@ import { Type } from 'class-transformer';
 import {
   IsEmail,
   IsEnum,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsOptional,
   IsString,
+  Max,
   MaxLength,
   Min,
   MinLength,
@@ -23,8 +25,11 @@ export class InviteStaffDto {
   @MaxLength(AdminConstants.EmailMaxLength)
   email!: string;
 
-  @ApiProperty({ enum: UserRole, description: 'The role this invitation grants on acceptance.' })
-  @IsEnum(UserRole)
+  @ApiProperty({
+    enum: AdminConstants.InvitableRoles,
+    description: 'The staff role this invitation grants on acceptance.',
+  })
+  @IsIn(AdminConstants.InvitableRoles)
   role!: UserRole;
 }
 
@@ -77,6 +82,7 @@ export class InvitationQueryDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(AdminConstants.MaxInvitationPageSize)
   pageSize?: number;
 }
 
@@ -111,26 +117,39 @@ export class StaffInvitationDto {
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
 }
 
+/** An invitation in the list, with who sent it by name: an id says nothing to staff. */
+export class StaffInvitationListItemDto extends StaffInvitationDto {
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    description:
+      'Name of the staff member who sent it, or their email; null when `invitedBy` is null.',
+  })
+  invitedByName!: string | null;
+}
+
 /**
  * What the invite endpoint answers with.
  *
- * `token` is present ONLY while `EMAIL_PROVIDER=noop`, so the flow can be completed in
- * development without a mailbox. With a real provider it is null and the token never leaves
- * the email.
+ * `token` is present ONLY while `EMAIL_PROVIDER=noop`: nobody was emailed, so the super admin who
+ * sent the invitation hands the link over. With a real provider it is null and the token never
+ * leaves the email, even when the send fails.
  */
 export class InvitationCreatedDto {
   @ApiProperty({ type: StaffInvitationDto }) invitation!: StaffInvitationDto;
-  @ApiProperty({ description: 'True when the email was accepted for delivery.' })
+  @ApiProperty({
+    description: 'True when the email was accepted for delivery; false while email is off.',
+  })
   emailSent!: boolean;
   @ApiPropertyOptional({
     nullable: true,
-    description: 'Development only: the raw token, returned while no email provider is configured.',
+    description: 'The raw token, returned once and only while email is off; null otherwise.',
   })
   token!: string | null;
 }
 
 export class InvitationListDto {
-  @ApiProperty({ type: [StaffInvitationDto] }) items!: StaffInvitationDto[];
+  @ApiProperty({ type: [StaffInvitationListItemDto] }) items!: StaffInvitationListItemDto[];
   @ApiProperty() total!: number;
   @ApiProperty() page!: number;
   @ApiProperty() pageSize!: number;

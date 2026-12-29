@@ -1,12 +1,14 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsInt,
+  IsNotEmpty,
   IsOptional,
   IsString,
+  Max,
   MaxLength,
   Min,
   ValidateNested,
@@ -18,6 +20,7 @@ export class ZoneRuleDto {
   @ApiProperty({ description: 'Division name, as it appears in the geography dataset.' })
   @TrimString()
   @IsString()
+  @IsNotEmpty()
   @MaxLength(80)
   division!: string;
 
@@ -25,6 +28,7 @@ export class ZoneRuleDto {
   @IsOptional()
   @TrimString()
   @IsString()
+  @IsNotEmpty()
   @MaxLength(80)
   district?: string | null;
 
@@ -35,14 +39,16 @@ export class ZoneRuleDto {
   @IsOptional()
   @TrimString()
   @IsString()
+  @IsNotEmpty()
   @MaxLength(80)
   unit?: string | null;
 }
 
-export class UpsertZoneDto {
+export class CreateZoneDto {
   @ApiProperty()
   @TrimString()
   @IsString()
+  @IsNotEmpty()
   @MaxLength(DeliveryConstants.MaxZoneNameLength)
   nameEn!: string;
 
@@ -50,6 +56,7 @@ export class UpsertZoneDto {
   @IsOptional()
   @TrimString()
   @IsString()
+  @IsNotEmpty()
   @MaxLength(DeliveryConstants.MaxZoneNameLength)
   nameBn?: string | null;
 
@@ -57,19 +64,27 @@ export class UpsertZoneDto {
   @Type(() => Number)
   @IsInt()
   @Min(0)
+  @Max(DeliveryConstants.MaxAmountPoysha)
   feePoysha!: number;
 
   @ApiPropertyOptional({
     nullable: true,
-    description: 'Subtotal in poysha at or above which delivery is free here.',
+    description:
+      'Subtotal in poysha at or above which delivery is free here. Null means never; for always, ' +
+      'set the fee to 0.',
   })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
-  @Min(0)
+  @Min(1)
+  @Max(DeliveryConstants.MaxAmountPoysha)
   freeAbovePoysha?: number | null;
 
-  @ApiPropertyOptional({ description: 'Used when no rule matches. Only one zone may be default.' })
+  @ApiPropertyOptional({
+    description:
+      'Used when no rule matches. True moves the default here from the zone that has it; the ' +
+      'default itself cannot be unmarked or switched off.',
+  })
   @IsOptional()
   @IsBoolean()
   isDefault?: boolean;
@@ -84,6 +99,7 @@ export class UpsertZoneDto {
   @Type(() => Number)
   @IsInt()
   @Min(0)
+  @Max(DeliveryConstants.MaxSortOrder)
   sortOrder?: number;
 
   @ApiPropertyOptional({ type: [ZoneRuleDto], description: 'Replaces the whole rule set.' })
@@ -94,6 +110,11 @@ export class UpsertZoneDto {
   @Type(() => ZoneRuleDto)
   rules?: ZoneRuleDto[];
 }
+
+/** A field left out stays as it is. `rules`, when sent, replaces the whole set. */
+export class UpdateZoneDto extends PartialType(CreateZoneDto, {
+  skipNullProperties: false,
+}) {}
 
 export class DeliveryZoneDto {
   @ApiProperty() id!: string;

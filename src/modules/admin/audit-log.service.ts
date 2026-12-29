@@ -9,6 +9,10 @@ import { AdminAuditAction } from './admin.constants';
 import { AdminMapper } from './admin.mapper';
 import { AuditLogRepository } from './audit-log.repository';
 import { AuditLogEntryDto, AuditLogQueryDto } from './dto/audit-log.dto';
+import { RecordNames, RecordNamesRepository } from './record-names.repository';
+
+/** Shown when the names could not be read: the trail itself matters more than what it points at. */
+const NO_NAMES: RecordNames = new Map();
 
 /** What a calling service knows about the change it just made. */
 export interface AuditContext {
@@ -43,6 +47,7 @@ export interface AuditContext {
 export class AuditLogService {
   constructor(
     private readonly repository: AuditLogRepository,
+    private readonly recordNames: RecordNamesRepository,
     @InjectPinoLogger(AuditLogService.name) private readonly logger: PinoLogger,
   ) {}
 
@@ -88,9 +93,13 @@ export class AuditLogService {
         return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, ErrorMessages.ServiceUnavailable);
       }
 
+      const names = await this.recordNames.findNames(
+        page.items.map((row) => AdminMapper.auditTargetOf(row)),
+      );
+
       return serviceOk(
         PaginatedResponseDto.of(
-          AdminMapper.toAuditEntries(page.items),
+          AdminMapper.toAuditEntries(page.items, names ?? NO_NAMES),
           page.total,
           query.page,
           query.limit,

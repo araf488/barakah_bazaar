@@ -24,6 +24,15 @@ const sent = (action: unknown): Record<string, FormDataEntryValue> => {
 beforeEach(() => vi.clearAllMocks());
 
 describe('StaffSignInForm', () => {
+  it('says why they are here only when there is something to say', () => {
+    const { unmount } = renderWithIntl(<StaffSignInForm next="/admin" />);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    unmount();
+
+    renderWithIntl(<StaffSignInForm next="/admin" notice="Everyone was signed out." />);
+    expect(screen.getByRole('status')).toHaveTextContent('Everyone was signed out.');
+  });
+
   it('sends the email, password and where to go next', async () => {
     vi.mocked(actions.staffSignInAction).mockResolvedValue({ status: 'idle' });
     renderWithIntl(<StaffSignInForm next="/admin/orders" />);

@@ -10,7 +10,7 @@ import { NOW, problems, queueItem, slot, stock, stockLine } from './fixtures';
 
 describe('SlotsCard', () => {
   it('says how full a slot is, what is left to send and when ordering closes', () => {
-    const { container } = render(<SlotsCard slots={[slot()]} />);
+    const { container } = render(<SlotsCard slots={[slot()]} role="OPS" />);
 
     const row = screen.getByRole('listitem');
     expect(within(row).getByText('Late morning')).toBeInTheDocument();
@@ -22,7 +22,7 @@ describe('SlotsCard', () => {
   });
 
   it('flags a slot about to leave with orders unsent, in words as well as colour', () => {
-    render(<SlotsCard slots={[slot({ atRisk: true, open: 1, minutesToCutoff: 0 })]} />);
+    render(<SlotsCard slots={[slot({ atRisk: true, open: 1, minutesToCutoff: 0 })]} role="OPS" />);
 
     expect(screen.getByText('1 order not sent yet')).toBeInTheDocument();
     expect(screen.getByText('Ordering closed')).toBeInTheDocument();
@@ -31,6 +31,7 @@ describe('SlotsCard', () => {
   it('keeps the bar inside its track when overbooked, and draws none without capacity', () => {
     const { container } = render(
       <SlotsCard
+        role="OPS"
         slots={[slot({ id: 'a', booked: 25 }), slot({ id: 'b', booked: 0, capacity: 0, open: 0 })]}
       />,
     );
@@ -41,8 +42,24 @@ describe('SlotsCard', () => {
     expect(screen.getByText('Nothing left to send')).toBeInTheDocument();
   });
 
+  it.each(['SUPER_ADMIN', 'OPS'] as const)('opens the slot’s page for %s', (role) => {
+    render(<SlotsCard slots={[slot({ id: 's-1' })]} role={role} />);
+
+    expect(screen.getByRole('link', { name: 'Late morning' })).toHaveAttribute(
+      'href',
+      '/admin/delivery/slots/s-1',
+    );
+  });
+
+  it('gives the warehouse the slot without a link it would be refused at', () => {
+    render(<SlotsCard slots={[slot()]} role="WAREHOUSE" />);
+
+    expect(screen.getByText('Late morning')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
+
   it('says so when no slot runs today', () => {
-    render(<SlotsCard slots={[]} />);
+    render(<SlotsCard slots={[]} role="OPS" />);
     expect(screen.getByText('No delivery slots run today.')).toBeInTheDocument();
   });
 });

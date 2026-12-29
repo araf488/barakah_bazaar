@@ -1,5 +1,14 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsInt, IsOptional, Max, Min, ValidateIf } from 'class-validator';
+import {
+  IsBoolean,
+  IsInt,
+  IsISO8601,
+  IsOptional,
+  IsRFC3339,
+  Max,
+  Min,
+  ValidateIf,
+} from 'class-validator';
 import { AuthConstants } from '../../auth/auth.constants';
 import { AuthSettingsField, ResolvedAuthSettings } from '../../auth/settings/auth-settings.rules';
 
@@ -173,4 +182,18 @@ export class UpdateAuthSettingsDto {
   @IsOptional()
   @IsBoolean()
   confirmDisableStaffMfa?: boolean;
+
+  @ApiPropertyOptional({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    description:
+      'The `updatedAt` the caller read, null included. When the settings were written since, ' +
+      'the answer is 409 and nothing changes. Left out, the change is merged over whatever is in ' +
+      'force now.',
+  })
+  @IsOptional()
+  @IsRFC3339()
+  @IsISO8601({ strict: true })
+  expectedUpdatedAt?: string | null;
 }

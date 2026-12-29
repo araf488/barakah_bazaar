@@ -17,8 +17,13 @@ export interface AuditLogWriteData {
   requestId: string | null;
 }
 
+/** A stored row, and who its actor is now. */
+export type AuditLogRow = AdminAuditLog & {
+  readonly actor: { readonly fullName: string | null; readonly email: string };
+};
+
 export interface AuditLogPage {
-  items: AdminAuditLog[];
+  items: AuditLogRow[];
   total: number;
 }
 
@@ -60,6 +65,7 @@ export class AuditLogRepository {
     }
   }
 
+  /** The id settles the order of rows written at the same moment, so no page repeats or skips one. */
   async findPage(query: AuditLogQueryDto): Promise<AuditLogPage | null> {
     try {
       const where = AuditLogRepository.buildWhere(query);
@@ -67,7 +73,8 @@ export class AuditLogRepository {
       const [items, total] = await this.prisma.$transaction([
         this.prisma.adminAuditLog.findMany({
           where,
-          orderBy: { createdAt: 'desc' },
+          include: { actor: { select: { fullName: true, email: true } } },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           skip: query.skip,
           take: query.limit,
         }),

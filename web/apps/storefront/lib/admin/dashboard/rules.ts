@@ -1,4 +1,4 @@
-import { CATALOG_ROLES, ORDER_ROLES, type StaffRole } from '../roles';
+import { CATALOG_ROLES, DELIVERY_ROLES, ORDER_ROLES, type StaffRole } from '../roles';
 
 // Which role sees which part of the dashboard. Mirrors the `@Roles` on the API's
 // `/admin/dashboard/*` routes, which decide: this only keeps a role from being shown a card whose
@@ -39,6 +39,9 @@ export const canOpenOrders = (role: StaffRole): boolean => ORDER_ROLES.includes(
 
 /** Whether a row about a product may link to its catalog page. */
 export const canOpenProducts = (role: StaffRole): boolean => CATALOG_ROLES.includes(role);
+
+/** Whether a delivery slot may link to its page; the warehouse only sees how full it is. */
+export const canOpenSlots = (role: StaffRole): boolean => DELIVERY_ROLES.includes(role);
 
 /** How often an open, visible dashboard fetches itself again. */
 export const REFRESH_INTERVAL_MS = 60_000;

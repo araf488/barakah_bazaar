@@ -93,7 +93,7 @@ export function TodaySections({ role, now, retryHref }: TodayProps) {
             retryHref={retryHref}
             skeletonRows={SKELETON_ROWS.slots}
           >
-            {(board) => <SlotsCard slots={board.slots} />}
+            {(board) => <SlotsCard slots={board.slots} role={role} />}
           </DashboardSection>
         ) : null}
         {seesSide ? <SideCards role={role} now={now} retryHref={retryHref} /> : null}

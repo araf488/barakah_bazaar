@@ -49,6 +49,17 @@ export const safeAdminNext = (value: unknown): string => {
   return value;
 };
 
+const WHY_PARAM = 'why';
+const TWO_STEP_ON = 'two-step-on';
+
+/** Sign-in, for whoever has just made two-step sign-in required and so signed everyone out. */
+export const afterTwoStepOn = (next: string): string =>
+  `${ADMIN_ROUTES.signIn}?${new URLSearchParams({ [NEXT_PARAM]: next, [WHY_PARAM]: TWO_STEP_ON })}`;
+
+export const isAfterTwoStepOn = (
+  params: Record<string, string | string[] | undefined> | undefined,
+): boolean => params?.[WHY_PARAM] === TWO_STEP_ON;
+
 /** The sign-in page, remembering where the staff member was going. */
 export const signInPathFor = (next: string): string => {
   const target = safeAdminNext(next);

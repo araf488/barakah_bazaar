@@ -88,7 +88,8 @@ Opening (`POST /admin/inventory/warehouses`), editing (`PATCH …/warehouses/:id
 out of service (`PATCH …/warehouses/:id/deactivate`) and putting it back
 (`PATCH …/warehouses/:id/reactivate`) are open to **SUPER_ADMIN and WAREHOUSE**, through the
 controller's class-level `@Roles`. The people who run the hubs own their lifecycle. MARKETING,
-OPS and SUPPORT get 403. Every change writes an `admin_audit_log` row (`warehouse.created`,
+OPS and SUPPORT get 403. OPS may read the hub list (`GET …/warehouses`) and nothing else here: they
+set each hub's delivery slots. Every change writes an `admin_audit_log` row (`warehouse.created`,
 `warehouse.updated`, `warehouse.deactivated`, `warehouse.reactivated`) with the actor's id,
 email and role, in the same transaction as the change.
 

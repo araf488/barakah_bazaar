@@ -766,7 +766,7 @@ These are deliberately not done by the merge itself:
 | 2 / 2B | Storefront and Admin portal (`web/` in this repo)                                                |               |
 | 3      | Flutter app                                                                                      |               |
 | 4      | Perishable logistics: slot cutoffs, cold chain, hub radius, own-fleet dispatch                   |               |
-| 5      | Remaining gateways (Nagad, Rocket, SSLCommerz), couriers (Pathao/RedX/Steadfast), SMS end to end |               |
+| 5      | SSLCommerz as the payment service provider, couriers (Pathao/RedX/Steadfast), and SMS end to end |               |
 | 6      | Search upgrade, reviews, promotions, subscriptions, multi-vendor, loyalty                        |               |
 | 7      | Load testing, security audit, Digital Commerce Guideline compliance, soft launch                 |               |
 

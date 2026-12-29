@@ -89,6 +89,24 @@ describe('AdminSelect', () => {
     ]);
   });
 
+  it('keeps grouped options under their heading, next to those with none', () => {
+    render(
+      <AdminSelect
+        label="What"
+        name="what"
+        defaultValue="product.updated"
+        options={[
+          { value: 'all', label: 'All' },
+          { label: 'Products', options: [{ value: 'product.updated', label: 'Edited a product' }] },
+        ]}
+      />,
+    );
+
+    expect(screen.getByLabelText('What')).toHaveValue('product.updated');
+    expect(screen.getByRole('group', { name: 'Products' })).toHaveTextContent('Edited a product');
+    expect(screen.getByRole('option', { name: 'All' }).parentElement?.tagName).toBe('SELECT');
+  });
+
   it('starts on the default value', () => {
     render(
       <AdminSelect

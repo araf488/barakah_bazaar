@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AdminModule } from '../admin/admin.module';
 import { AuthModule } from '../auth/auth.module';
 import { PaymentModule } from '../payment/payment.module';
 import { BusinessController } from './business/business.controller';
@@ -26,10 +27,11 @@ import { TodayService } from './today/today.service';
  * The staff portal's Overview page: one read-only GET route per section, each with its own
  * `@Roles`. Read `README.md` here before adding a number to it.
  *
- * PaymentModule is imported for the count of stuck refunds, whose definition it owns.
+ * PaymentModule is imported for the count of stuck refunds, whose definition it owns, and AdminModule
+ * for the names of what the activity feed points at.
  */
 @Module({
-  imports: [AuthModule, PaymentModule],
+  imports: [AdminModule, AuthModule, PaymentModule],
   controllers: [TodayController, BusinessController, TeamController],
   providers: [
     TodayService,

@@ -19,8 +19,13 @@ import { UserRole } from '../../infra/prisma/prisma-client';
 import { AdminDeliveryService } from './admin-delivery.service';
 import { DeliveryConstants } from './delivery.constants';
 import { DeliveryService } from './delivery.service';
-import { DeliveryQuoteDto, DeliveryZoneDto, UpsertZoneDto } from './dto/delivery.dto';
-import { DeliverySlotDto, UpsertSlotDto } from './dto/slot.dto';
+import {
+  CreateZoneDto,
+  DeliveryQuoteDto,
+  DeliveryZoneDto,
+  UpdateZoneDto,
+} from './dto/delivery.dto';
+import { CreateSlotDto, DeliverySlotDto, UpdateSlotDto } from './dto/slot.dto';
 import { QuoteDeliveryDto } from './dto/quote-delivery.dto';
 
 /**
@@ -88,9 +93,13 @@ export class AdminDeliveryController {
   @Post()
   @ApiOperation({ summary: 'Create a delivery zone' })
   @ApiResponse({ status: HttpStatus.CREATED, type: DeliveryZoneDto })
+  @ApiResponse({
+    status: HttpStatus.CONFLICT,
+    description: 'Another zone already covers one of the places',
+  })
   async create(
     @CurrentUser() actor: AuthenticatedUser,
-    @Body() dto: UpsertZoneDto,
+    @Body() dto: CreateZoneDto,
   ): Promise<DeliveryZoneDto> {
     try {
       return unwrapOrThrow(await this.zones.create(actor, dto));
@@ -101,12 +110,17 @@ export class AdminDeliveryController {
   }
 
   @Patch(':id')
-  @ApiOperation({ summary: 'Update a delivery zone, replacing its whole rule set' })
+  @ApiOperation({ summary: 'Change a delivery zone. A field left out stays as it is' })
   @ApiResponse({ status: HttpStatus.OK, type: DeliveryZoneDto })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'No such zone' })
+  @ApiResponse({
+    status: HttpStatus.CONFLICT,
+    description: 'Another zone covers one of the places, or no default zone would be left',
+  })
   async update(
     @CurrentUser() actor: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: UpsertZoneDto,
+    @Body() dto: UpdateZoneDto,
   ): Promise<DeliveryZoneDto> {
     try {
       return unwrapOrThrow(await this.zones.update(actor, id, dto));
@@ -134,9 +148,10 @@ export class AdminDeliveryController {
   @Post('slots')
   @ApiOperation({ summary: 'Create a delivery window' })
   @ApiResponse({ status: HttpStatus.CREATED, type: DeliverySlotDto })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'No such hub' })
   async createSlot(
     @CurrentUser() actor: AuthenticatedUser,
-    @Body() dto: UpsertSlotDto,
+    @Body() dto: CreateSlotDto,
   ): Promise<DeliverySlotDto> {
     try {
       return unwrapOrThrow(await this.zones.createSlot(actor, dto));
@@ -147,12 +162,17 @@ export class AdminDeliveryController {
   }
 
   @Patch('slots/:id')
-  @ApiOperation({ summary: 'Update a delivery window' })
+  @ApiOperation({ summary: 'Change a delivery window. A field left out stays as it is' })
   @ApiResponse({ status: HttpStatus.OK, type: DeliverySlotDto })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'No such window or hub' })
+  @ApiResponse({
+    status: HttpStatus.CONFLICT,
+    description: 'Open orders were promised the time, days, hub or cold transport this changes',
+  })
   async updateSlot(
     @CurrentUser() actor: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: UpsertSlotDto,
+    @Body() dto: UpdateSlotDto,
   ): Promise<DeliverySlotDto> {
     try {
       return unwrapOrThrow(await this.zones.updateSlot(actor, id, dto));

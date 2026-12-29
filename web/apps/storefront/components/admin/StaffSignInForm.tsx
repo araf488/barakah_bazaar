@@ -7,6 +7,7 @@ import { SIGN_IN_COPY, SIGN_IN_ERRORS } from '../../lib/admin/copy';
 import { NEXT_PARAM, SHOP_ROUTES } from '../../lib/admin/routes';
 import { FORM_ERROR_ID_SUFFIX, PasswordField, SubmitButton, TextField } from '../auth/fields';
 import { submitKeepingChoices } from '../checkout/submitKeepingChoices';
+import { ArrivalNotice } from './AccountParts';
 import { FormAlert } from './FormAlert';
 
 const IDLE: SignInState = { status: 'idle' };
@@ -14,7 +15,14 @@ const TEXT_LINK =
   'inline-flex min-h-11 items-center text-sm font-semibold text-brand underline-offset-4 hover:underline';
 
 /** The password step. MFA and first-time authenticator setup follow on their own pages. */
-export function StaffSignInForm({ next }: { next: string }) {
+export function StaffSignInForm({
+  next,
+  notice,
+}: {
+  next: string;
+  /** Why they are here, when it was not their own doing. */
+  notice?: string | undefined;
+}) {
   const [state, action, pending] = useActionState(staffSignInAction, IDLE);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -32,6 +40,7 @@ export function StaffSignInForm({ next }: { next: string }) {
         <h1 className="font-display text-2xl font-semibold text-ink">{SIGN_IN_COPY.title}</h1>
         <p className="mt-1 text-sm text-subtle">{SIGN_IN_COPY.intro}</p>
       </div>
+      {notice ? <ArrivalNotice tone="good">{notice}</ArrivalNotice> : null}
       <input type="hidden" name={NEXT_PARAM} value={next} />
       <TextField
         name="email"

@@ -4,6 +4,7 @@ import {
   IsBoolean,
   IsEmail,
   IsEnum,
+  IsIn,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -11,9 +12,9 @@ import {
 } from 'class-validator';
 import { TrimString } from '../../../common/dto/trim.decorator';
 import { PaginationQueryDto } from '../../../common/dto/pagination.dto';
-import { Language, UserRole } from '../../../infra/prisma/prisma-client';
+import { Language, OrderStatus, UserRole } from '../../../infra/prisma/prisma-client';
 import { AuthConstants } from '../../auth/auth.constants';
-import { AdminConstants } from '../admin.constants';
+import { AccountGroup, AccountGroups, AdminConstants } from '../admin.constants';
 
 /** A user as staff see them — more than the customer's own profile exposes. */
 export class AdminUserDto {
@@ -23,8 +24,29 @@ export class AdminUserDto {
   @ApiPropertyOptional({ nullable: true }) fullName!: string | null;
   @ApiProperty({ enum: UserRole }) role!: UserRole;
   @ApiProperty() isActive!: boolean;
-  @ApiPropertyOptional({ nullable: true }) lastSeenAt!: Date | null;
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'Filled in for one account only; in a list and in the audit log it is null.',
+  })
+  lastSeenAt!: Date | null;
   @ApiProperty() createdAt!: Date;
+}
+
+/** One account, with what staff need to know about how its owner can sign in. */
+export class AdminUserDetailDto extends AdminUserDto {
+  @ApiProperty({ description: 'Whether the owner has proved the email address is theirs' })
+  emailVerified!: boolean;
+
+  @ApiProperty({ description: 'Whether two-step sign-in is set up' })
+  twoStepOn!: boolean;
+}
+
+/** One of a customer's orders, as SUPPORT may see it: no address, no items, no payment. */
+export class CustomerOrderDto {
+  @ApiProperty({ example: 'BB-20260830-000042' }) orderNumber!: string;
+  @ApiProperty({ enum: OrderStatus }) status!: OrderStatus;
+  @ApiProperty({ description: 'Integer poysha' }) totalPoysha!: number;
+  @ApiProperty() placedAt!: Date;
 }
 
 export class AdminUserQueryDto extends PaginationQueryDto {
@@ -39,6 +61,14 @@ export class AdminUserQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsEnum(UserRole)
   role?: UserRole;
+
+  @ApiPropertyOptional({
+    enum: AccountGroups,
+    description: 'Customers, or everyone who is staff. SUPPORT sees customers only.',
+  })
+  @IsOptional()
+  @IsIn(Object.values(AccountGroups))
+  group?: AccountGroup;
 
   @ApiPropertyOptional({ description: 'Restrict to enabled or disabled accounts' })
   @IsOptional()
@@ -75,8 +105,12 @@ export class CreateCustomerDto {
   preferredLanguage?: Language;
 }
 
-/** The created account, and whether the set-your-password email was handed off. */
+/** The created account, and whether a set-your-password email is on its way. */
 export class CustomerCreatedDto {
   @ApiProperty({ type: AdminUserDto }) user!: AdminUserDto;
-  @ApiProperty() passwordSetupEmailQueued!: boolean;
+  @ApiProperty({
+    description:
+      'False while email is off: the customer has been sent nothing to set a password with.',
+  })
+  passwordSetupEmailQueued!: boolean;
 }

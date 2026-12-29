@@ -2,9 +2,10 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { ErrorMessages } from '../../../common/constants/error-messages.constants';
 import { ServiceResponse, serviceFail, serviceOk } from '../../../common/types/service-response';
+import { RecordNames, RecordNamesRepository } from '../../admin/record-names.repository';
 import { DashboardMessages } from '../dashboard.constants';
 import { decodeCursor, encodeCursor } from './activity-cursor';
-import { ActivityRepository, ActivityRow, ActivityTargets } from './activity.repository';
+import { ActivityRepository, ActivityRow } from './activity.repository';
 import { TeamMessages } from './team.constants';
 import { ActivityDto, ActivityPageDto, ActivityQueryDto } from './team.dto';
 
@@ -13,6 +14,7 @@ import { ActivityDto, ActivityPageDto, ActivityQueryDto } from './team.dto';
 export class ActivityService {
   constructor(
     private readonly repository: ActivityRepository,
+    private readonly recordNames: RecordNamesRepository,
     @InjectPinoLogger(ActivityService.name) private readonly logger: PinoLogger,
   ) {}
 
@@ -29,14 +31,14 @@ export class ActivityService {
         query.limit + 1,
       );
       const shown = rows?.slice(0, query.limit) ?? [];
-      const targets = rows === null ? null : await this.repository.findTargets(shown);
+      const names = rows === null ? null : await this.recordNames.findNames(shown);
 
-      if (rows === null || targets === null) {
+      if (rows === null || names === null) {
         return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, DashboardMessages.Unavailable);
       }
 
       return serviceOk({
-        items: shown.map((row) => ActivityService.toActivity(row, targets)),
+        items: shown.map((row) => ActivityService.toActivity(row, names)),
         nextCursor: rows.length > shown.length ? encodeCursor(shown[shown.length - 1]) : null,
       });
     } catch (error) {
@@ -45,8 +47,8 @@ export class ActivityService {
     }
   }
 
-  private static toActivity(row: ActivityRow, targets: ActivityTargets): ActivityDto {
-    const target = row.targetId === null ? undefined : targets.get(row.targetId);
+  private static toActivity(row: ActivityRow, names: RecordNames): ActivityDto {
+    const target = row.targetId === null ? undefined : names.get(row.targetId);
     return {
       id: row.id,
       source: row.source,

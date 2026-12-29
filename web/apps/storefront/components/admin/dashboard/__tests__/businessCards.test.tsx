@@ -214,6 +214,10 @@ describe('newest customers', () => {
       expect.stringMatching(/^Nusrat JahanEmail verified, phone not verifiedJoined .*2/),
       expect.stringMatching(/^No name givenEmail not verified, phone verifiedJoined /),
     ]);
+    expect(screen.getByRole('link', { name: 'No name given' })).toHaveAttribute(
+      'href',
+      '/admin/customers/u-8',
+    );
   });
 
   it('says when there are none', () => {

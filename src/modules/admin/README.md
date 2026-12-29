@@ -9,23 +9,50 @@ Order management, catalog and inventory CRUD, promotions, dispatch, reports, sta
 - `admin_audit_log` ✅ — append-only; the application has no update or delete. The one exception is the one-time scrub migration `20261014120000_scrub_user_credentials_from_audit`, which stripped password hashes and TOTP fields from existing `User` rows. `AdminMapper.toAdminUser` is an allowlist, so none are written now
 - `staff_invitations` ✅ — pending permission grants; no RLS policy at all, which is a deny
 
-## Changing a role is one write
+## Changing an account
 
-The `users.role` column is where a role lives, and the only place. `SessionAuthGuard` reads it
-from the session's joined user row on every request, and no token carries a role claim, so
-there is no second system to keep in step and no ordering question to get wrong.
+Role changes, enabling, disabling, signing out and resetting two-step sign-in all go through
+`AdminUserRepository.changeAccount`: one transaction that locks the account, asks the service to
+decide, writes the row, **ends every session the account has**, and appends the audit row. A
+failure changes nothing, so the caller simply retries.
 
-The column and its audit row commit in one transaction, so a failure changes nothing and there
-is no partial state to reconcile — the caller simply retries. The repository invalidates that
-user's cached session after the commit, so a demotion takes effect on their very next request
-rather than whenever a token would have expired.
+The `users.role` column is where a role lives, and the only place. `SessionAuthGuard` reads it on
+every request and no token carries a role claim, so a change applies from the very next request.
 
-A role change does NOT take effect until the user's token refreshes — a JWT already issued
-cannot be edited. To revoke access immediately, disable the account: `isActive` is checked
-against the database on every request.
+Ending the sessions is what makes the rules hold. A session opened as a customer never passed the
+second factor staff need, and one that outlived a disabled account would work again once the account
+was enabled. A sign-in racing the change cannot slip through: inserting a session needs a lock on its
+user's row, so it either commits first and is ended, or waits and is refused by the re-read in
+`SessionService.issue`.
 
-Two guards exist to prevent lockout rather than to enforce policy: nobody may act on their own
-account, and the last enabled super admin may not be demoted or disabled.
+| Rule                                                                                                                              | Answer                            |
+| --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| Nobody may act on their own account                                                                                               | 403 `CannotActOnSelf`             |
+| SUPPORT may enable and disable customers only                                                                                     | 403 `StaffAccountNeedsSuperAdmin` |
+| The last enabled super admin stays. Counted with every super admin locked, so two of them removing each other cannot both succeed | 409 `LastSuperAdmin`              |
+| `POST /admin/users/:id/sign-out` and `/two-step/reset` are for staff accounts (SUPER_ADMIN only)                                  | 409 `NotStaffAccount`             |
+
+**A two-step reset** is for someone who lost both their phone and their recovery codes. It clears the
+secret, the lockout and the codes. Until they set it up again the password alone gets them to
+enrolment, so be sure who is asking.
+
+## Reading accounts
+
+`GET /admin/users` lists accounts, newest first; `group=customer|staff` narrows it. `GET
+/admin/users/:id` adds whether the email is proved and two-step sign-in is on, and
+`GET /admin/users/:id/orders` gives the last 10 orders as number, date, status and total, and nothing
+else: no address, items or payment.
+
+SUPPORT sees customers only. Its list is always narrowed to them, and asking for staff, by group, by
+role or by id, is a 403 (`StaffAccountHidden`).
+
+`lastSeenAt` is worked out from the account's sessions, for one account only. Nothing writes
+`users.last_seen_at`, so lists and audit rows carry null. Sessions are deleted once their ceiling
+passes, so null means "not lately", not "never".
+
+A search matches the email and the name, and the phone on the account when the text is one
+(`BangladeshPhone.searchDigits`). That is the phone the customer confirmed, not the ones on their
+addresses or orders.
 
 ## Staff invitations
 
@@ -38,8 +65,12 @@ role-change route.
 bytes of entropy, only its SHA-256 stored, never logged, and never returned by any read
 endpoint — a compromised staff account must not be able to list pending invitations and accept
 one. The raw value exists once, in the email. While `EMAIL_PROVIDER=noop` the create response
-echoes it so the flow can be completed without a mailbox; with a real provider that field is
-null.
+echoes it so the super admin can hand the link over, and `emailSent` is false; with a real
+provider the token field is null, even when the send fails: send a new link instead. The role must
+be a staff role: `CUSTOMER` is a 400.
+
+The list names who sent each invitation (`invitedByName`: their name, or their email), and is at
+most 50 to a page. Only the operator's start-up invitation has no inviter.
 
 `POST /staff/invitations/accept` is **public**: the invitee has no account yet, so the emailed
 token is the credential, and the route sits in the per-IP auth throttle bucket. It carries no
@@ -79,7 +110,8 @@ The address is checked case-insensitively before hashing (409 `CustomerAlreadyEx
 index on `users.email` decides a lost race to the same 409. The create and its
 `customer.created_by_staff` audit row are one transaction. A failed reset request is logged at warn
 and never fails the committed create, so `passwordSetupEmailQueued: true` means "handed off", not
-"sent". The response never carries the password, token or code. A pending staff invitation for the
+"sent". It is false while `EMAIL_PROVIDER=noop`: the customer has been sent nothing, and needs the
+forgot-password email once email is on. The response never carries the password, token or code. A pending staff invitation for the
 same address is not checked, so a later accept of it answers 409.
 
 ## Resending an invitation
@@ -122,7 +154,7 @@ bound is wider: a SQL-set window above `SettingsMinutesMax` (10 years) is enforc
 re-submitted.
 
 - **Fallbacks and healing.** GET returns the effective settings plus `fallbacks`, the fields whose stored value was invalid and is served as its default. PATCH merges over the effective settings, so an unrelated change never fails on a bad stored field, and writing heals it. The audit row keeps the evidence: `after.healedFallbacks` and `before.healedFrom` (the raw stored values).
-- **Compare-and-set.** The write is guarded on the `updatedAt` it read. A lost race answers 409 `SettingsChangedConcurrently`; reload and retry. Without it, a stale `staffMfaRequired: false` could re-disable staff MFA with no confirmation.
+- **Compare-and-set.** The write is guarded on the `updatedAt` it read. A lost race answers 409 `SettingsChangedConcurrently`; reload and retry. Without it, a stale `staffMfaRequired: false` could re-disable staff MFA with no confirmation. A form should also send the `updatedAt` it was filled from as `expectedUpdatedAt` (null when there was no row): anything written since is the same 409. Left out, only the write itself is guarded.
 - **Turning staff MFA off** needs `confirmDisableStaffMfa: true` (400 otherwise) and is audited as `auth.staff_mfa_disabled`.
 - **Turning staff MFA back on** revokes every active non-CUSTOMER session in the same transaction as the write and its audit row (`auth.staff_mfa_enabled`, `after.revokedStaffSessions`) and returns `staffSessionsRevoked`. The acting admin's own session ends too: the guard checks `revokedAt` per request, so their next call is a 401. After the commit each affected user's Redis session cache is bumped; a failed bump is logged at warn and the cache TTL (300 s) is the backstop.
 - **Propagation.** `propagatesWithinSeconds` (`AUTH_SETTINGS_CACHE_SECONDS`) covers new sign-ins and refreshes on other instances. Existing sessions keep their absolute deadline.
@@ -162,7 +194,19 @@ domain write and its audit row in ONE transaction, so a price that changed witho
 who changed it cannot exist. A `null` from any write means both rolled back, and the service
 surfaces `AdminMessages.AuditTrailUnavailable`.
 
-Actions are a closed set (`AdminAuditActions`), not free text — the trail is queried by
+`GET /admin/audit-log` (SUPER_ADMIN) reads it back, newest first, and by id within one moment, so no
+row is repeated or skipped between pages. It filters by person, action, kind of record, one record
+and a time window (`from` included, `until` not). An id or a moment the database could not compare is
+a 400. Each entry carries `actorName` as it is now beside the email and role as they were, and
+`targetType`, `targetId`, `targetLabel`: the record a reader would open. A pack leads to its product,
+a payment to its order, an image to its product, and an account that shops now is a `Customer`, not a
+`User`, since the portal shows the two on different pages. `RecordNamesRepository` finds the names, for this
+list and the dashboard's feed. If it fails, the log is still shown, without names.
+
+Order status changes, stock received and stock counts are not here. They have their own append-only
+histories: `order_events` and `stock_movements`.
+
+Actions are a closed set (`AdminAuditActions`, and the inventory module's own), not free text — the trail is queried by
 action, and a typo'd verb makes a write invisible to the search that would have found it.
 
 `before`/`after` are serialised with an explicit BigInt replacer rather than relying on the

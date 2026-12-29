@@ -4,6 +4,7 @@ import { STAFF_ROLES } from '../../roles';
 import {
   canOpenOrders,
   canOpenProducts,
+  canOpenSlots,
   canSee,
   DASHBOARD_SECTIONS,
   type DashboardSectionKey,
@@ -33,8 +34,9 @@ describe('dashboard sections', () => {
     expect(seenBy('SUPPORT')).toEqual(['problems', 'newCustomers']);
   });
 
-  it('links orders and products only for the roles whose pages those are', () => {
+  it('links orders, products and slots only for the roles whose pages those are', () => {
     expect(STAFF_ROLES.filter(canOpenOrders)).toEqual(['SUPER_ADMIN', 'OPS']);
     expect(STAFF_ROLES.filter(canOpenProducts)).toEqual(['SUPER_ADMIN', 'MARKETING']);
+    expect(STAFF_ROLES.filter(canOpenSlots)).toEqual(['SUPER_ADMIN', 'OPS']);
   });
 });

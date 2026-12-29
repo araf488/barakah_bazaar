@@ -19,8 +19,10 @@ import { AuditLogService } from './audit-log.service';
 import { AuthSettingsAdminController } from './auth-settings-admin.controller';
 import { AuthSettingsAdminRepository } from './auth-settings-admin.repository';
 import { AuthSettingsAdminService } from './auth-settings-admin.service';
+import { CustomerAccountDependencies } from './customer-account.dependencies';
 import { createEmailSender } from '../notification/gateways/email-sender.factory';
 import { AdminTokens } from './admin.constants';
+import { RecordNamesRepository } from './record-names.repository';
 import {
   StaffInvitationAcceptController,
   StaffInvitationController,
@@ -55,6 +57,7 @@ import { StaffInvitationService } from './staff-invitation.service';
   providers: [
     AuditLogService,
     AuditLogRepository,
+    RecordNamesRepository,
     AdminCatalogService,
     AdminCatalogRepository,
     AdminCatalogQueryService,
@@ -63,6 +66,7 @@ import { StaffInvitationService } from './staff-invitation.service';
     AdminImageService,
     AdminUserService,
     AdminUserRepository,
+    CustomerAccountDependencies,
     StaffInvitationService,
     StaffInvitationAcceptService,
     StaffInvitationRepository,
@@ -78,6 +82,6 @@ import { StaffInvitationService } from './staff-invitation.service';
       useFactory: createEmailSender,
     },
   ],
-  exports: [AuditLogService, AuditLogRepository, AdminCatalogRepository],
+  exports: [AuditLogService, AuditLogRepository, RecordNamesRepository, AdminCatalogRepository],
 })
 export class AdminModule {}

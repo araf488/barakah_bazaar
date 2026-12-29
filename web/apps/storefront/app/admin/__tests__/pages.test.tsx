@@ -72,6 +72,17 @@ describe('sign-in page', () => {
 
     expect(page.type).toBe(StaffSignInForm);
     expect(page.props.next).toBe('/admin/orders');
+    expect(page.props.notice).toBeUndefined();
+  });
+
+  it('says why everyone was signed out when two-step sign-in became required', async () => {
+    vi.mocked(getStaffUser).mockResolvedValue(null);
+
+    const page = (await SignInPage(query({ why: 'two-step-on' }))) as AnyElement;
+
+    expect(page.props.notice).toBe(
+      'Two-step sign-in is now required for all staff, and everyone was signed out. Sign in again.',
+    );
   });
 
   it('sends a signed-in staff member straight on', async () => {

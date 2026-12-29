@@ -14,9 +14,20 @@ import { AuditLogWriteData } from '../admin/audit-log.repository';
 import { GeoService } from '../geo/geo.service';
 import { DeliveryConstants, DeliveryMessages } from './delivery.constants';
 import { DeliveryMapper } from './delivery.mapper';
-import { DeliveryRepository, RuleSpec, ZoneWithRules } from './delivery.repository';
-import { DeliveryZoneDto, UpsertZoneDto, ZoneRuleDto } from './dto/delivery.dto';
-import { DeliverySlotDto, UpsertSlotDto } from './dto/slot.dto';
+import {
+  AuditBuilder,
+  DeliveryRepository,
+  SlotSaveResult,
+  SlotWithOrders,
+  SlotWriteData,
+  ZoneSaveResult,
+  ZoneWithRules,
+  ZoneWriteData,
+} from './delivery.repository';
+import { CreateZoneDto, DeliveryZoneDto, UpdateZoneDto, ZoneRuleDto } from './dto/delivery.dto';
+import { CreateSlotDto, DeliverySlotDto, UpdateSlotDto } from './dto/slot.dto';
+import { refuseBrokenPromise, refuseIncoherentSlot } from './slot-rules';
+import { refuseLosingDefault, refuseMalformedRules, RuleSpec } from './zone-rules';
 
 /**
  * Managing delivery pricing.
@@ -26,6 +37,9 @@ import { DeliverySlotDto, UpsertSlotDto } from './dto/slot.dto';
  * match and would quietly bill everyone there the default rate. And a zone claiming a place
  * another zone already holds is refused, because two matching rules of equal specificity make
  * the price depend on row order.
+ *
+ * What depends on the stored record is decided in the repository's transaction, by the rules in
+ * `zone-rules.ts` and `slot-rules.ts`, so nothing can change between the check and the write.
  */
 @Injectable()
 export class AdminDeliveryService {
@@ -53,7 +67,7 @@ export class AdminDeliveryService {
 
   async create(
     actor: AuthenticatedUser,
-    dto: UpsertZoneDto,
+    dto: CreateZoneDto,
   ): Promise<ServiceResponse<DeliveryZoneDto>> {
     try {
       const staff = await this.authService.resolveActiveUserId(actor);
@@ -61,25 +75,24 @@ export class AdminDeliveryService {
         return staff;
       }
 
+      const data = AdminDeliveryService.toNewZone(dto);
+      if (data.isDefault && !data.isActive) {
+        return serviceFail(HttpStatus.BAD_REQUEST, DeliveryMessages.DefaultZoneMustBeOn);
+      }
+
       const rules = AdminDeliveryService.toRules(dto.rules ?? []);
-
-      const guard = await this.validate(rules, dto.isDefault ?? false, null);
-      if (guard) {
-        return guard;
+      const refusal = this.refuseRules(rules);
+      if (refusal) {
+        return refusal;
       }
 
-      const created = await this.repository.createAudited(
-        AdminDeliveryService.toWriteData(dto),
-        rules,
-        (zone) =>
-          AdminDeliveryService.audit(staff.data, actor, AdminAuditActions.ZoneCreated, zone, null),
+      return AdminDeliveryService.toZoneResponse(
+        await this.repository.createZone(
+          data,
+          rules,
+          AdminDeliveryService.zoneAudit(staff.data, actor),
+        ),
       );
-
-      if (!created) {
-        return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, DeliveryMessages.AuditTrailUnavailable);
-      }
-
-      return serviceOk(DeliveryMapper.toZoneDto(created));
     } catch (error) {
       this.logger.error({ err: error }, 'Exception occurred in AdminDeliveryService.create');
       return serviceFail(HttpStatus.INTERNAL_SERVER_ERROR, ErrorMessages.UnexpectedError);
@@ -89,7 +102,7 @@ export class AdminDeliveryService {
   async update(
     actor: AuthenticatedUser,
     id: string,
-    dto: UpsertZoneDto,
+    dto: UpdateZoneDto,
   ): Promise<ServiceResponse<DeliveryZoneDto>> {
     try {
       const staff = await this.authService.resolveActiveUserId(actor);
@@ -97,45 +110,24 @@ export class AdminDeliveryService {
         return staff;
       }
 
-      const existing = await this.repository.findById(id);
-
-      if (existing === null) {
-        return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, DeliveryMessages.Unavailable);
-      }
-
-      if (existing === undefined) {
-        return serviceFail(
-          HttpStatus.NOT_FOUND,
-          formatMessage(ErrorMessageTemplates.NotFound, DeliveryConstants.ZoneResourceName),
-        );
-      }
-
       const rules = dto.rules ? AdminDeliveryService.toRules(dto.rules) : null;
-
-      const guard = await this.validate(rules ?? [], dto.isDefault ?? false, id);
-      if (guard) {
-        return guard;
+      const refusal = this.refuseRules(rules ?? []);
+      if (refusal) {
+        return refusal;
       }
 
-      const updated = await this.repository.updateAudited(
-        id,
-        AdminDeliveryService.toWriteData(dto),
-        rules,
-        (zone) =>
-          AdminDeliveryService.audit(
-            staff.data,
-            actor,
-            AdminAuditActions.ZoneUpdated,
-            zone,
-            existing,
-          ),
+      return AdminDeliveryService.toZoneResponse(
+        await this.repository.updateZone(
+          id,
+          { data: AdminDeliveryService.toZoneChange(dto), rules },
+          (current) =>
+            refuseLosingDefault(current, {
+              isDefault: dto.isDefault ?? current.isDefault,
+              isActive: dto.isActive ?? current.isActive,
+            }),
+          AdminDeliveryService.zoneAudit(staff.data, actor),
+        ),
       );
-
-      if (!updated) {
-        return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, DeliveryMessages.AuditTrailUnavailable);
-      }
-
-      return serviceOk(DeliveryMapper.toZoneDto(updated));
     } catch (error) {
       this.logger.error(
         { err: error, zoneId: id },
@@ -145,47 +137,14 @@ export class AdminDeliveryService {
     }
   }
 
-  /** Every reason a zone's rules cannot be accepted, checked before anything is written. */
-  private async validate(
-    rules: RuleSpec[],
-    isDefault: boolean,
-    excludeZoneId: string | null,
-  ): Promise<ServiceResponse<never> | null> {
-    const shape = AdminDeliveryService.assertWellFormed(rules);
-    if (shape) {
-      return shape;
+  /** Every reason a zone's places cannot be accepted that needs no database to see. */
+  private refuseRules(rules: RuleSpec[]): ServiceResponse<never> | null {
+    const malformed = refuseMalformedRules(rules);
+    if (malformed) {
+      return malformed;
     }
 
-    const known = this.assertPlacesExist(rules);
-    if (known) {
-      return known;
-    }
-
-    const overlap = await this.assertNoOverlap(rules, excludeZoneId);
-    if (overlap) {
-      return overlap;
-    }
-
-    return isDefault ? await this.assertNoOtherDefault(excludeZoneId) : null;
-  }
-
-  /** A rule must name its parents: a unit without a district cannot be resolved. */
-  private static assertWellFormed(rules: RuleSpec[]): ServiceResponse<never> | null {
-    if (rules.some((rule) => rule.unit && !rule.district)) {
-      return serviceFail(HttpStatus.BAD_REQUEST, DeliveryMessages.UnitNeedsDistrict);
-    }
-
-    if (rules.some((rule) => rule.district && !rule.division)) {
-      return serviceFail(HttpStatus.BAD_REQUEST, DeliveryMessages.DistrictNeedsDivision);
-    }
-
-    return null;
-  }
-
-  /** Every named place must exist in the geography dataset. */
-  private assertPlacesExist(rules: RuleSpec[]): ServiceResponse<never> | null {
     const unknown = rules.find((rule) => !this.placeExists(rule));
-
     if (!unknown) {
       return null;
     }
@@ -206,37 +165,6 @@ export class AdminDeliveryService {
     return this.geo.validateDivision(rule.division).ok;
   }
 
-  /** No place may belong to two zones: equal specificity makes the price row-order dependent. */
-  private async assertNoOverlap(
-    rules: RuleSpec[],
-    excludeZoneId: string | null,
-  ): Promise<ServiceResponse<never> | null> {
-    const conflicts = await this.repository.findConflictingRules(rules);
-
-    if (conflicts === null) {
-      return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, DeliveryMessages.Unavailable);
-    }
-
-    const foreign = conflicts.find((rule) => rule.zoneId !== excludeZoneId);
-
-    return foreign ? serviceFail(HttpStatus.CONFLICT, DeliveryMessages.PlaceAlreadyZoned) : null;
-  }
-
-  /** Exactly one default, so an unmatched address has one unambiguous fee. */
-  private async assertNoOtherDefault(
-    excludeZoneId: string | null,
-  ): Promise<ServiceResponse<never> | null> {
-    const current = await this.repository.findDefault();
-
-    if (current === null) {
-      return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, DeliveryMessages.Unavailable);
-    }
-
-    return current && current.id !== excludeZoneId
-      ? serviceFail(HttpStatus.CONFLICT, DeliveryMessages.DefaultZoneExists)
-      : null;
-  }
-
   private static toRules(rules: ZoneRuleDto[]): RuleSpec[] {
     return rules.map((rule) => ({
       division: rule.division,
@@ -245,52 +173,90 @@ export class AdminDeliveryService {
     }));
   }
 
-  private static toWriteData(dto: UpsertZoneDto) {
+  private static toNewZone(dto: CreateZoneDto): ZoneWriteData {
     return {
       nameEn: dto.nameEn,
       nameBn: dto.nameBn ?? null,
       feePoysha: BigInt(dto.feePoysha),
-      freeAbovePoysha:
-        dto.freeAbovePoysha === undefined || dto.freeAbovePoysha === null
-          ? null
-          : BigInt(dto.freeAbovePoysha),
+      freeAbovePoysha: AdminDeliveryService.toAmount(dto.freeAbovePoysha) ?? null,
       isDefault: dto.isDefault ?? false,
       isActive: dto.isActive ?? true,
       sortOrder: dto.sortOrder ?? 0,
     };
   }
 
-  private static audit(
-    actorId: string,
-    actor: AuthenticatedUser,
-    action: string,
-    after: ZoneWithRules,
-    before: ZoneWithRules | null,
-  ): AuditLogWriteData {
+  /** What was sent, and nothing else: an undefined field is left as it is. */
+  private static toZoneChange(dto: UpdateZoneDto): Partial<ZoneWriteData> {
     return {
-      actorId,
-      actorEmail: actor.email ?? null,
-      actorRole: actor.role,
-      action,
+      nameEn: dto.nameEn,
+      nameBn: dto.nameBn,
+      feePoysha: dto.feePoysha === undefined ? undefined : BigInt(dto.feePoysha),
+      freeAbovePoysha: AdminDeliveryService.toAmount(dto.freeAbovePoysha),
+      isDefault: dto.isDefault ?? undefined,
+      isActive: dto.isActive ?? undefined,
+      sortOrder: dto.sortOrder ?? undefined,
+    };
+  }
+
+  /** Null, which clears the amount, stays null; undefined, which leaves it, stays undefined. */
+  private static toAmount(poysha: number | null | undefined): bigint | null | undefined {
+    return typeof poysha === 'number' ? BigInt(poysha) : poysha;
+  }
+
+  private static toZoneResponse(result: ZoneSaveResult): ServiceResponse<DeliveryZoneDto> {
+    if (result === null) {
+      return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, DeliveryMessages.AuditTrailUnavailable);
+    }
+
+    switch (result.kind) {
+      case 'saved':
+        return serviceOk(DeliveryMapper.toZoneDto(result.zone));
+      case 'refused':
+        return result.refusal;
+      case 'place-taken':
+        return serviceFail(HttpStatus.CONFLICT, DeliveryMessages.PlaceAlreadyZoned);
+      case 'no-zone':
+        return AdminDeliveryService.notFound(DeliveryConstants.ZoneResourceName);
+    }
+  }
+
+  private static zoneAudit(actorId: string, actor: AuthenticatedUser): AuditBuilder<ZoneWithRules> {
+    return (before, after) => ({
+      ...AdminDeliveryService.auditActor(actorId, actor),
+      action: before ? AdminAuditActions.ZoneUpdated : AdminAuditActions.ZoneCreated,
       entityType: AdminAuditEntities.DeliveryZone,
       entityId: after.id,
       before: AdminDeliveryService.toJson(before),
       after: AdminDeliveryService.toJson(after),
       requestId: null,
-    };
+    });
+  }
+
+  private static auditActor(
+    actorId: string,
+    actor: AuthenticatedUser,
+  ): Pick<AuditLogWriteData, 'actorId' | 'actorEmail' | 'actorRole'> {
+    return { actorId, actorEmail: actor.email ?? null, actorRole: actor.role };
   }
 
   /** Explicit BigInt replacer rather than the global hook main.ts installs. */
-  private static toJson(zone: ZoneWithRules | null): AuditLogWriteData['before'] {
-    if (!zone) {
+  private static toJson(record: ZoneWithRules | DeliverySlot | null): AuditLogWriteData['before'] {
+    if (!record) {
       return undefined;
     }
 
     return JSON.parse(
-      JSON.stringify(zone, (_key, item: unknown) =>
+      JSON.stringify(record, (_key, item: unknown) =>
         typeof item === 'bigint' ? Number(item) : item,
       ),
     ) as AuditLogWriteData['before'];
+  }
+
+  private static notFound(resource: string): ServiceResponse<never> {
+    return serviceFail(
+      HttpStatus.NOT_FOUND,
+      formatMessage(ErrorMessageTemplates.NotFound, resource),
+    );
   }
 
   async listSlots(): Promise<ServiceResponse<DeliverySlotDto[]>> {
@@ -310,7 +276,7 @@ export class AdminDeliveryService {
 
   async createSlot(
     actor: AuthenticatedUser,
-    dto: UpsertSlotDto,
+    dto: CreateSlotDto,
   ): Promise<ServiceResponse<DeliverySlotDto>> {
     try {
       const staff = await this.authService.resolveActiveUserId(actor);
@@ -318,22 +284,15 @@ export class AdminDeliveryService {
         return staff;
       }
 
-      const invalid = AdminDeliveryService.assertSlotCoherent(dto);
-      if (invalid) {
-        return invalid;
+      const data = AdminDeliveryService.toNewSlot(dto);
+      const refusal = refuseIncoherentSlot(data);
+      if (refusal) {
+        return refusal;
       }
 
-      const created = await this.repository.createSlotAudited(
-        AdminDeliveryService.toSlotWriteData(dto),
-        (slot) =>
-          AdminDeliveryService.auditSlot(staff.data, actor, AdminAuditActions.SlotCreated, slot),
+      return AdminDeliveryService.toSlotResponse(
+        await this.repository.createSlot(data, AdminDeliveryService.slotAudit(staff.data, actor)),
       );
-
-      if (!created) {
-        return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, DeliveryMessages.AuditTrailUnavailable);
-      }
-
-      return serviceOk(AdminDeliveryService.toSlotDto(created));
     } catch (error) {
       this.logger.error({ err: error }, 'Exception occurred in AdminDeliveryService.createSlot');
       return serviceFail(HttpStatus.INTERNAL_SERVER_ERROR, ErrorMessages.UnexpectedError);
@@ -343,7 +302,7 @@ export class AdminDeliveryService {
   async updateSlot(
     actor: AuthenticatedUser,
     id: string,
-    dto: UpsertSlotDto,
+    dto: UpdateSlotDto,
   ): Promise<ServiceResponse<DeliverySlotDto>> {
     try {
       const staff = await this.authService.resolveActiveUserId(actor);
@@ -351,23 +310,16 @@ export class AdminDeliveryService {
         return staff;
       }
 
-      const invalid = AdminDeliveryService.assertSlotCoherent(dto);
-      if (invalid) {
-        return invalid;
-      }
+      const change = AdminDeliveryService.toSlotChange(dto);
 
-      const updated = await this.repository.updateSlotAudited(
-        id,
-        AdminDeliveryService.toSlotWriteData(dto),
-        (slot) =>
-          AdminDeliveryService.auditSlot(staff.data, actor, AdminAuditActions.SlotUpdated, slot),
+      return AdminDeliveryService.toSlotResponse(
+        await this.repository.updateSlot(
+          id,
+          change,
+          (current) => AdminDeliveryService.refuseSlotChange(current, change),
+          AdminDeliveryService.slotAudit(staff.data, actor),
+        ),
       );
-
-      if (!updated) {
-        return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, DeliveryMessages.AuditTrailUnavailable);
-      }
-
-      return serviceOk(AdminDeliveryService.toSlotDto(updated));
     } catch (error) {
       this.logger.error(
         { err: error, slotId: id },
@@ -377,27 +329,24 @@ export class AdminDeliveryService {
     }
   }
 
-  /**
-   * A window that cannot be delivered.
-   *
-   * The database enforces the same things, but a 400 naming the problem beats a 500 from a
-   * constraint violation the operator cannot read.
-   */
-  private static assertSlotCoherent(dto: UpsertSlotDto): ServiceResponse<never> | null {
-    if (dto.endMinute <= dto.startMinute) {
-      return serviceFail(HttpStatus.BAD_REQUEST, DeliveryMessages.SlotWindowInverted);
-    }
+  /** Judges the window as it would be saved, since an edit may send one end of it only. */
+  private static refuseSlotChange(
+    current: SlotWithOrders,
+    change: Partial<SlotWriteData>,
+  ): ServiceResponse<never> | null {
+    const next = {
+      warehouseId: change.warehouseId ?? current.warehouseId,
+      startMinute: change.startMinute ?? current.startMinute,
+      endMinute: change.endMinute ?? current.endMinute,
+      cutoffMinutes: change.cutoffMinutes ?? current.cutoffMinutes,
+      daysOfWeek: change.daysOfWeek ?? current.daysOfWeek,
+      supportsPerishable: change.supportsPerishable ?? current.supportsPerishable,
+    };
 
-    // A cutoff longer than the window's own start means orders close before the previous day
-    // ends, which is a same-day window nobody can ever book.
-    if ((dto.cutoffMinutes ?? 0) > dto.startMinute) {
-      return serviceFail(HttpStatus.BAD_REQUEST, DeliveryMessages.SlotCutoffTooEarly);
-    }
-
-    return null;
+    return refuseIncoherentSlot(next) ?? refuseBrokenPromise(current, next, current.openOrders);
   }
 
-  private static toSlotWriteData(dto: UpsertSlotDto) {
+  private static toNewSlot(dto: CreateSlotDto): SlotWriteData {
     return {
       warehouseId: dto.warehouseId,
       labelEn: dto.labelEn,
@@ -413,7 +362,41 @@ export class AdminDeliveryService {
     };
   }
 
-  private static toSlotDto(slot: DeliverySlot): DeliverySlotDto {
+  /** What was sent, and nothing else: an undefined field is left as it is. */
+  private static toSlotChange(dto: UpdateSlotDto): Partial<SlotWriteData> {
+    return {
+      warehouseId: dto.warehouseId,
+      labelEn: dto.labelEn,
+      labelBn: dto.labelBn,
+      startMinute: dto.startMinute,
+      endMinute: dto.endMinute,
+      daysOfWeek: dto.daysOfWeek,
+      capacity: dto.capacity,
+      cutoffMinutes: dto.cutoffMinutes ?? undefined,
+      supportsPerishable: dto.supportsPerishable ?? undefined,
+      isActive: dto.isActive ?? undefined,
+      sortOrder: dto.sortOrder ?? undefined,
+    };
+  }
+
+  private static toSlotResponse(result: SlotSaveResult): ServiceResponse<DeliverySlotDto> {
+    if (result === null) {
+      return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, DeliveryMessages.AuditTrailUnavailable);
+    }
+
+    switch (result.kind) {
+      case 'saved':
+        return serviceOk(AdminDeliveryService.toSlotDto(result.slot));
+      case 'refused':
+        return result.refusal;
+      case 'no-slot':
+        return AdminDeliveryService.notFound(DeliveryConstants.SlotResourceName);
+      case 'no-hub':
+        return AdminDeliveryService.notFound(DeliveryConstants.HubResourceName);
+    }
+  }
+
+  private static toSlotDto(slot: SlotWithOrders): DeliverySlotDto {
     return {
       id: slot.id,
       warehouseId: slot.warehouseId,
@@ -427,25 +410,19 @@ export class AdminDeliveryService {
       supportsPerishable: slot.supportsPerishable,
       isActive: slot.isActive,
       sortOrder: slot.sortOrder,
+      openOrders: slot.openOrders,
     };
   }
 
-  private static auditSlot(
-    actorId: string,
-    actor: AuthenticatedUser,
-    action: string,
-    slot: DeliverySlot,
-  ): AuditLogWriteData {
-    return {
-      actorId,
-      actorEmail: actor.email ?? null,
-      actorRole: actor.role,
-      action,
+  private static slotAudit(actorId: string, actor: AuthenticatedUser): AuditBuilder<DeliverySlot> {
+    return (before, after) => ({
+      ...AdminDeliveryService.auditActor(actorId, actor),
+      action: before ? AdminAuditActions.SlotUpdated : AdminAuditActions.SlotCreated,
       entityType: AdminAuditEntities.DeliverySlot,
-      entityId: slot.id,
-      before: undefined,
-      after: JSON.parse(JSON.stringify(slot)) as AuditLogWriteData['after'],
+      entityId: after.id,
+      before: AdminDeliveryService.toJson(before),
+      after: AdminDeliveryService.toJson(after),
       requestId: null,
-    };
+    });
   }
 }

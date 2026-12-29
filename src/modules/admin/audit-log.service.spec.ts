@@ -3,11 +3,12 @@ import { PinoLogger } from 'nestjs-pino';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { UserRole } from '../../infra/prisma/prisma-client';
 import { createMockLogger } from '../../../test/support/mocks';
-import { auditEntryFixture } from '../../../test/support/admin-fixtures';
+import { auditRowFixture } from '../../../test/support/admin-fixtures';
 import { AdminAuditActions, AdminAuditEntities } from './admin.constants';
 import { AuditContext, AuditLogService } from './audit-log.service';
 import { AuditLogRepository } from './audit-log.repository';
 import { AuditLogQueryDto } from './dto/audit-log.dto';
+import { RecordNamesRepository } from './record-names.repository';
 
 const actor: AuthenticatedUser = {
   userId: 'user-1',
@@ -28,13 +29,19 @@ const context = (overrides: Partial<AuditContext> = {}): AuditContext => ({
 
 describe('AuditLogService', () => {
   let repository: { append: jest.Mock; findPage: jest.Mock };
+  let recordNames: { findNames: jest.Mock };
   let logger: jest.Mocked<PinoLogger>;
   let service: AuditLogService;
 
   beforeEach(() => {
     repository = { append: jest.fn().mockResolvedValue(true), findPage: jest.fn() };
     logger = createMockLogger();
-    service = new AuditLogService(repository as unknown as AuditLogRepository, logger);
+    recordNames = { findNames: jest.fn().mockResolvedValue(new Map()) };
+    service = new AuditLogService(
+      repository as unknown as AuditLogRepository,
+      recordNames as unknown as RecordNamesRepository,
+      logger,
+    );
   });
 
   describe('record', () => {
@@ -115,13 +122,104 @@ describe('AuditLogService', () => {
   });
 
   describe('listEntries', () => {
-    it('returns the mapped page', async () => {
-      repository.findPage.mockResolvedValue({ items: [auditEntryFixture()], total: 1 });
-
+    /** The one entry of a page holding just this row. */
+    const entryOf = async (row = auditRowFixture()) => {
+      repository.findPage.mockResolvedValue({ items: [row], total: 1 });
       const result = await service.listEntries(new AuditLogQueryDto());
+      return result.ok ? result.data.items[0] : result;
+    };
 
-      expect(result.ok && result.data.items[0].action).toBe('product.published');
-      expect(result.ok && result.data.meta.totalItems).toBe(1);
+    it('returns the mapped page', async () => {
+      repository.findPage.mockResolvedValue({ items: [auditRowFixture()], total: 1 });
+      recordNames.findNames.mockResolvedValue(
+        new Map([['product-1', { type: 'Product', id: 'product-1', label: 'Miniket Rice' }]]),
+      );
+
+      await expect(service.listEntries(new AuditLogQueryDto())).resolves.toEqual({
+        ok: true,
+        data: {
+          items: [
+            {
+              id: 'audit-1',
+              actorId: 'user-1',
+              actorName: 'Rahim Uddin',
+              actorEmail: 'ops@barakahbazaar.com.bd',
+              actorRole: 'SUPER_ADMIN',
+              action: 'product.published',
+              entityType: 'Product',
+              entityId: 'product-1',
+              targetType: 'Product',
+              targetId: 'product-1',
+              targetLabel: 'Miniket Rice',
+              before: null,
+              after: null,
+              requestId: 'trace-1',
+              createdAt: new Date('2026-08-30T00:00:00.000Z'),
+            },
+          ],
+          meta: { page: 1, limit: 20, totalItems: 1, totalPages: 1, hasNextPage: false },
+        },
+      });
+    });
+
+    it('calls an actor with no name by their email', async () => {
+      const row = auditRowFixture({
+        actor: { fullName: null, email: 'rahim@barakahbazaar.com.bd' },
+      });
+
+      await expect(entryOf(row)).resolves.toMatchObject({
+        actorName: 'rahim@barakahbazaar.com.bd',
+      });
+    });
+
+    it('leads a pack to its product', async () => {
+      recordNames.findNames.mockResolvedValue(
+        new Map([['variant-1', { type: 'Product', id: 'product-1', label: 'Rice, 5 kg' }]]),
+      );
+
+      await expect(
+        entryOf(auditRowFixture({ entityType: 'ProductVariant', entityId: 'variant-1' })),
+      ).resolves.toMatchObject({
+        entityType: 'ProductVariant',
+        entityId: 'variant-1',
+        targetType: 'Product',
+        targetId: 'product-1',
+        targetLabel: 'Rice, 5 kg',
+      });
+    });
+
+    it.each([
+      ['a payment', 'PaymentTransaction', { after: { orderId: 'order-1' } }, 'Order', 'order-1'],
+      ['a new image', 'ProductImage', { after: { productId: 'p-1' } }, 'Product', 'p-1'],
+      ['a removed image', 'ProductImage', { before: { productId: 'p-1' } }, 'Product', 'p-1'],
+      ['a payment with no order kept', 'PaymentTransaction', { after: ['x'] }, 'Order', null],
+      [
+        'an image whose id is no text',
+        'ProductImage',
+        { after: { productId: 7 } },
+        'Product',
+        null,
+      ],
+    ])('names what %s belongs to', async (_what, entityType, sides, targetType, targetId) => {
+      const row = auditRowFixture({ entityType, entityId: 'own-id', ...sides });
+
+      await expect(entryOf(row)).resolves.toMatchObject({
+        entityId: 'own-id',
+        targetType,
+        targetId,
+        targetLabel: null,
+      });
+      expect(recordNames.findNames).toHaveBeenCalledWith([{ targetType, targetId }]);
+    });
+
+    it('still shows the log, without names, when the names could not be read', async () => {
+      recordNames.findNames.mockResolvedValue(null);
+
+      await expect(entryOf()).resolves.toMatchObject({
+        action: 'product.published',
+        targetId: 'product-1',
+        targetLabel: null,
+      });
     });
 
     it('returns an empty page rather than a 404 when nothing matches', async () => {

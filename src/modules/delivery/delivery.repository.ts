@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
+import { ServiceResponse } from '../../common/types/service-response';
 import {
   DeliverySlot,
   DeliveryZone,
@@ -9,10 +10,37 @@ import {
 } from '../../infra/prisma/prisma-client';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { AuditLogRepository, AuditLogWriteData } from '../admin/audit-log.repository';
+import { DeliveryConstants } from './delivery.constants';
 import { occurrenceKey } from './slot-availability';
+import { OPEN_ORDER } from './slot-rules';
+import { RuleSpec } from './zone-rules';
 
 export type ZoneWithRules = Prisma.DeliveryZoneGetPayload<{ include: { rules: true } }>;
-export type ZoneResult = ZoneWithRules | null | undefined;
+
+/** Builds the audit row for one record. `before` is null when it was just made. */
+export type AuditBuilder<TRecord> = (before: TRecord | null, after: TRecord) => AuditLogWriteData;
+
+/** Asked while the record is locked, so what it was told still holds when the write lands. */
+export type RefuseChange<TRecord> = (current: TRecord) => ServiceResponse<never> | null;
+
+/** `null` = the database failed. Every kind but `saved` means nothing was written. */
+export type ZoneSaveResult =
+  | { readonly kind: 'saved'; readonly zone: ZoneWithRules }
+  | { readonly kind: 'refused'; readonly refusal: ServiceResponse<never> }
+  | { readonly kind: 'place-taken' }
+  | { readonly kind: 'no-zone' }
+  | null;
+
+/** A window with the number of orders still to be delivered in it. */
+export type SlotWithOrders = DeliverySlot & { readonly openOrders: number };
+
+/** `null` = the database failed. Every kind but `saved` means nothing was written. */
+export type SlotSaveResult =
+  | { readonly kind: 'saved'; readonly slot: SlotWithOrders }
+  | { readonly kind: 'refused'; readonly refusal: ServiceResponse<never> }
+  | { readonly kind: 'no-slot' }
+  | { readonly kind: 'no-hub' }
+  | null;
 
 export interface ZoneWriteData {
   nameEn: string;
@@ -24,10 +52,24 @@ export interface ZoneWriteData {
   sortOrder: number;
 }
 
-export interface RuleSpec {
-  division: string;
-  district: string | null;
-  unit: string | null;
+/** What an edit changes. A field left undefined stays as it is; `rules: null` keeps the places. */
+export interface ZoneChange {
+  data: Partial<ZoneWriteData>;
+  rules: RuleSpec[] | null;
+}
+
+export interface SlotWriteData {
+  warehouseId: string;
+  labelEn: string;
+  labelBn: string | null;
+  startMinute: number;
+  endMinute: number;
+  daysOfWeek: number[];
+  capacity: number;
+  cutoffMinutes: number;
+  supportsPerishable: boolean;
+  isActive: boolean;
+  sortOrder: number;
 }
 
 @Injectable()
@@ -81,116 +123,154 @@ export class DeliveryRepository {
   }
 
   /** Creates a zone with its rules and its audit row, all or nothing. */
-  async createAudited(
+  async createZone(
     data: ZoneWriteData,
     rules: RuleSpec[],
-    audit: (created: ZoneWithRules) => AuditLogWriteData,
-  ): Promise<ZoneWithRules | null> {
+    audit: AuditBuilder<ZoneWithRules>,
+  ): Promise<ZoneSaveResult> {
     try {
-      return await this.prisma.$transaction(async (tx) => {
-        const created = await tx.deliveryZone.create({
+      return await this.prisma.$transaction(async (tx): Promise<ZoneSaveResult> => {
+        await DeliveryRepository.lockZones(tx);
+        if (await DeliveryRepository.isPlaceTaken(tx, rules, null)) {
+          return { kind: 'place-taken' };
+        }
+        if (data.isDefault) {
+          await this.releaseDefault(tx, audit);
+        }
+
+        const zone = await tx.deliveryZone.create({
           data: { ...data, rules: { create: rules } },
           include: { rules: true },
         });
-
-        await this.auditLog.appendWithin(tx, audit(created));
-        return created;
+        await this.auditLog.appendWithin(tx, audit(null, zone));
+        return { kind: 'saved', zone };
       });
     } catch (error) {
-      // A place already claimed by another zone lands here on the unique index, which is what
-      // makes overlapping pricing impossible rather than merely discouraged.
       this.logger.error(
         { err: error, nameEn: data.nameEn },
-        'Exception occurred in DeliveryRepository.createAudited',
+        'Exception occurred in DeliveryRepository.createZone',
       );
       return null;
     }
   }
 
   /**
-   * Replaces a zone's fields and its whole rule set, with its audit row, in one transaction.
+   * Changes a zone, with its audit row, in one transaction.
    *
    * Rules are replaced rather than diffed: a partial rule update is how a place ends up in two
    * zones or none, and the set is small enough that rewriting it is cheaper than reasoning
    * about which half applied.
    */
-  async updateAudited(
+  async updateZone(
     id: string,
-    data: Partial<ZoneWriteData>,
-    rules: RuleSpec[] | null,
-    audit: (updated: ZoneWithRules) => AuditLogWriteData,
-  ): Promise<ZoneWithRules | null> {
+    change: ZoneChange,
+    refuse: RefuseChange<ZoneWithRules>,
+    audit: AuditBuilder<ZoneWithRules>,
+  ): Promise<ZoneSaveResult> {
     try {
-      return await this.prisma.$transaction(async (tx) => {
-        if (rules) {
-          await tx.deliveryZoneRule.deleteMany({ where: { zoneId: id } });
-        }
-
-        const updated = await tx.deliveryZone.update({
+      return await this.prisma.$transaction(async (tx): Promise<ZoneSaveResult> => {
+        await DeliveryRepository.lockZones(tx);
+        const current = await tx.deliveryZone.findUnique({
           where: { id },
-          data: { ...data, ...(rules ? { rules: { create: rules } } : {}) },
           include: { rules: true },
         });
+        if (!current) {
+          return { kind: 'no-zone' };
+        }
+        const refusal = refuse(current);
+        if (refusal) {
+          return { kind: 'refused', refusal };
+        }
+        if (await DeliveryRepository.isPlaceTaken(tx, change.rules ?? [], id)) {
+          return { kind: 'place-taken' };
+        }
 
-        await this.auditLog.appendWithin(tx, audit(updated));
-        return updated;
+        const zone = await this.writeZone(tx, current, change, audit);
+        return { kind: 'saved', zone };
       });
     } catch (error) {
       this.logger.error(
         { err: error, zoneId: id },
-        'Exception occurred in DeliveryRepository.updateAudited',
+        'Exception occurred in DeliveryRepository.updateZone',
       );
       return null;
     }
   }
 
-  async findById(id: string): Promise<ZoneResult> {
-    try {
-      return (
-        (await this.prisma.deliveryZone.findUnique({ where: { id }, include: { rules: true } })) ??
-        undefined
-      );
-    } catch (error) {
-      this.logger.error(
-        { err: error, zoneId: id },
-        'Exception occurred in DeliveryRepository.findById',
-      );
-      return null;
+  private async writeZone(
+    tx: Prisma.TransactionClient,
+    current: ZoneWithRules,
+    { data, rules }: ZoneChange,
+    audit: AuditBuilder<ZoneWithRules>,
+  ): Promise<ZoneWithRules> {
+    if (data.isDefault && !current.isDefault) {
+      await this.releaseDefault(tx, audit);
     }
+    if (rules) {
+      await tx.deliveryZoneRule.deleteMany({ where: { zoneId: current.id } });
+    }
+
+    const updated = await tx.deliveryZone.update({
+      where: { id: current.id },
+      data: { ...data, ...(rules ? { rules: { create: rules } } : {}) },
+      include: { rules: true },
+    });
+    await this.auditLog.appendWithin(tx, audit(current, updated));
+    return updated;
   }
 
-  /** The zone currently marked default, if any. */
-  async findDefault(): Promise<ZoneResult> {
-    try {
-      return (
-        (await this.prisma.deliveryZone.findFirst({
-          where: { isDefault: true },
-          include: { rules: true },
-        })) ?? undefined
-      );
-    } catch (error) {
-      this.logger.error({ err: error }, 'Exception occurred in DeliveryRepository.findDefault');
-      return null;
+  /**
+   * Unmarks the current default, with its own audit row, so another zone can be marked in the same
+   * transaction. It comes first because the unique index is checked row by row. A checkout reading
+   * meanwhile sees the old default until the commit and the new one after, never neither.
+   */
+  private async releaseDefault(
+    tx: Prisma.TransactionClient,
+    audit: AuditBuilder<ZoneWithRules>,
+  ): Promise<void> {
+    const previous = await tx.deliveryZone.findFirst({
+      where: { isDefault: true },
+      include: { rules: true },
+    });
+    if (!previous) {
+      return;
     }
+
+    const released = await tx.deliveryZone.update({
+      where: { id: previous.id },
+      data: { isDefault: false },
+      include: { rules: true },
+    });
+    await this.auditLog.appendWithin(tx, audit(previous, released));
   }
 
-  /** Which zone, if any, already claims each of these places. */
-  async findConflictingRules(rules: RuleSpec[]): Promise<DeliveryZoneRule[] | null> {
+  /**
+   * Makes zone changes take turns: two people moving the default at once, or claiming one place,
+   * would each find it free. `$executeRaw` because the function returns `void`, which `$queryRaw`
+   * cannot map.
+   */
+  private static async lockZones(tx: Prisma.TransactionClient): Promise<void> {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${DeliveryConstants.ZoneLockKey}::bigint)`;
+  }
+
+  /** Whether a zone other than this one claims any of these places. */
+  private static async isPlaceTaken(
+    tx: Prisma.TransactionClient,
+    rules: RuleSpec[],
+    zoneId: string | null,
+  ): Promise<boolean> {
     if (rules.length === 0) {
-      return [];
+      return false;
     }
 
-    try {
-      return await this.prisma.deliveryZoneRule.findMany({
-        where: { OR: rules.map((rule) => ({ ...rule })) },
-      });
-    } catch (error) {
-      this.logger.error(
-        { err: error },
-        'Exception occurred in DeliveryRepository.findConflictingRules',
-      );
-      return null;
-    }
+    const taken = await tx.deliveryZoneRule.findFirst({
+      where: {
+        OR: rules.map((rule) => ({ ...rule })),
+        ...(zoneId ? { zoneId: { not: zoneId } } : {}),
+      },
+      select: { id: true },
+    });
+    return taken !== null;
   }
 
   async findAll(activeOnly: boolean): Promise<ZoneWithRules[] | null> {
@@ -275,54 +355,86 @@ export class DeliveryRepository {
     }
   }
 
-  /** Every window, for the admin list. */
-  async findAllSlots(): Promise<DeliverySlot[] | null> {
+  /** Every window with its open orders, for the admin list. */
+  async findAllSlots(): Promise<SlotWithOrders[] | null> {
     try {
-      return await this.prisma.deliverySlot.findMany({
+      const slots = await this.prisma.deliverySlot.findMany({
         orderBy: [{ warehouseId: 'asc' }, { sortOrder: 'asc' }, { startMinute: 'asc' }],
+        include: { _count: { select: { orders: { where: OPEN_ORDER } } } },
       });
+
+      return slots.map(({ _count: count, ...slot }) => ({ ...slot, openOrders: count.orders }));
     } catch (error) {
       this.logger.error({ err: error }, 'Exception occurred in DeliveryRepository.findAllSlots');
       return null;
     }
   }
 
-  async createSlotAudited(
-    data: Prisma.DeliverySlotUncheckedCreateInput,
-    audit: (created: DeliverySlot) => AuditLogWriteData,
-  ): Promise<DeliverySlot | null> {
+  async createSlot(
+    data: SlotWriteData,
+    audit: AuditBuilder<DeliverySlot>,
+  ): Promise<SlotSaveResult> {
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      return await this.prisma.$transaction(async (tx): Promise<SlotSaveResult> => {
+        if (!(await DeliveryRepository.hubExists(tx, data.warehouseId))) {
+          return { kind: 'no-hub' };
+        }
+
         const created = await tx.deliverySlot.create({ data });
-        await this.auditLog.appendWithin(tx, audit(created));
-        return created;
+        await this.auditLog.appendWithin(tx, audit(null, created));
+        return { kind: 'saved', slot: { ...created, openOrders: 0 } };
       });
     } catch (error) {
       this.logger.error(
-        { err: error },
-        'Exception occurred in DeliveryRepository.createSlotAudited',
+        { err: error, warehouseId: data.warehouseId },
+        'Exception occurred in DeliveryRepository.createSlot',
       );
       return null;
     }
   }
 
-  async updateSlotAudited(
+  /**
+   * Changes a window, with its audit row, in one transaction.
+   *
+   * The row is locked before its orders are counted. An order being written holds a key lock on its
+   * slot until it commits, so it is either counted here or waits for this change.
+   */
+  async updateSlot(
     id: string,
-    data: Prisma.DeliverySlotUncheckedUpdateInput,
-    audit: (updated: DeliverySlot) => AuditLogWriteData,
-  ): Promise<DeliverySlot | null> {
+    data: Partial<SlotWriteData>,
+    refuse: RefuseChange<SlotWithOrders>,
+    audit: AuditBuilder<DeliverySlot>,
+  ): Promise<SlotSaveResult> {
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      return await this.prisma.$transaction(async (tx): Promise<SlotSaveResult> => {
+        await tx.$queryRaw`SELECT id FROM delivery_slots WHERE id = ${id}::uuid FOR UPDATE`;
+        const current = await tx.deliverySlot.findUnique({ where: { id } });
+        if (!current) {
+          return { kind: 'no-slot' };
+        }
+        const openOrders = await tx.order.count({ where: { deliverySlotId: id, ...OPEN_ORDER } });
+        const refusal = refuse({ ...current, openOrders });
+        if (refusal) {
+          return { kind: 'refused', refusal };
+        }
+        if (data.warehouseId && !(await DeliveryRepository.hubExists(tx, data.warehouseId))) {
+          return { kind: 'no-hub' };
+        }
+
         const updated = await tx.deliverySlot.update({ where: { id }, data });
-        await this.auditLog.appendWithin(tx, audit(updated));
-        return updated;
+        await this.auditLog.appendWithin(tx, audit(current, updated));
+        return { kind: 'saved', slot: { ...updated, openOrders } };
       });
     } catch (error) {
       this.logger.error(
         { err: error, slotId: id },
-        'Exception occurred in DeliveryRepository.updateSlotAudited',
+        'Exception occurred in DeliveryRepository.updateSlot',
       );
       return null;
     }
+  }
+
+  private static async hubExists(tx: Prisma.TransactionClient, id: string): Promise<boolean> {
+    return (await tx.warehouse.findUnique({ where: { id }, select: { id: true } })) !== null;
   }
 }

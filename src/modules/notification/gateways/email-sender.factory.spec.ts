@@ -1,6 +1,6 @@
 import { PinoLogger } from 'nestjs-pino';
 import { createMockConfig, createMockLogger } from '../../../../test/support/mocks';
-import { createEmailSender } from './email-sender.factory';
+import { createEmailSender, isEmailOn } from './email-sender.factory';
 import { NoopEmailSender } from './noop-email.sender';
 import { SmtpEmailSender } from './smtp-email.sender';
 
@@ -58,5 +58,16 @@ describe('createEmailSender', () => {
     await expect(sender.send({ to: 'a@example.com', subject: 's', body: 'b' })).resolves.toBe(
       false,
     );
+  });
+});
+
+describe('isEmailOn', () => {
+  it.each([
+    ['noop', false],
+    ['smtp', true],
+    // No adapter yet, but the operator did ask for real email: a token must stay out of responses.
+    ['resend', true],
+  ])('with EMAIL_PROVIDER=%s is %s', (provider, expected) => {
+    expect(isEmailOn(createMockConfig({ EMAIL_PROVIDER: provider }))).toBe(expected);
   });
 });

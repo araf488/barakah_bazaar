@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 
 import { StaffSignInForm } from '../../../../components/admin/StaffSignInForm';
 import { SIGN_IN_COPY } from '../../../../lib/admin/copy';
-import { NEXT_PARAM, safeAdminNext } from '../../../../lib/admin/routes';
+import { isAfterTwoStepOn, NEXT_PARAM, safeAdminNext } from '../../../../lib/admin/routes';
 import { getStaffUser } from '../../../../lib/admin/session';
 
 export const dynamic = 'force-dynamic';
@@ -16,9 +16,15 @@ interface Props {
 
 /** The password step. A staff member who is already signed in goes straight on. */
 export default async function StaffSignInPage({ searchParams }: Props) {
-  const next = safeAdminNext((await searchParams)?.[NEXT_PARAM]);
+  const params = await searchParams;
+  const next = safeAdminNext(params?.[NEXT_PARAM]);
   if (await getStaffUser()) {
     redirect(next);
   }
-  return <StaffSignInForm next={next} />;
+  return (
+    <StaffSignInForm
+      next={next}
+      notice={isAfterTwoStepOn(params) ? SIGN_IN_COPY.twoStepOn : undefined}
+    />
+  );
 }

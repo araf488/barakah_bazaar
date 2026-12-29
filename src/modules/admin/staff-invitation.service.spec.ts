@@ -37,6 +37,13 @@ const invitation = (overrides = {}) => ({
   ...overrides,
 });
 
+/** A row of the list, which also carries who sent it. */
+const listed = (overrides = {}) =>
+  invitation({
+    inviter: { fullName: 'Nadia Islam', email: 'boss@barakahbazaar.com.bd' },
+    ...overrides,
+  });
+
 /** A stand-in that is NOT NoopEmailSender, so the token-echo branch stays off. */
 class RealEmailSender implements EmailSender {
   send = jest.fn<Promise<boolean>, [unknown]>().mockResolvedValue(true);
@@ -177,6 +184,14 @@ describe('StaffInvitationService', () => {
       });
 
       expect(result.ok && result.data.token).toEqual(expect.any(String));
+      // The sender that stands in while email is off answers "sent". Nothing was.
+      expect(result.ok && result.data.emailSent).toBe(false);
+    });
+
+    it('reports the email as sent when a provider took it', async () => {
+      const result = await service.invite(superAdmin, { email: 'a@b.com', role: UserRole.OPS });
+
+      expect(result.ok && result.data.emailSent).toBe(true);
     });
 
     it('withholds the token whenever a provider is configured, even if the send fails', async () => {
@@ -214,7 +229,8 @@ describe('StaffInvitationService', () => {
       expect(result).toEqual({
         ok: false,
         status: HttpStatus.CONFLICT,
-        message: 'That email already has an open invitation. Revoke it before sending another.',
+        message:
+          'That email already has an open invitation. Send it a new link, or withdraw it before inviting again.',
       });
     });
 
@@ -473,7 +489,7 @@ describe('StaffInvitationService', () => {
     });
 
     it('never returns a token hash', async () => {
-      repository.findPage.mockResolvedValue({ items: [invitation()], total: 1 });
+      repository.findPage.mockResolvedValue({ items: [listed()], total: 1 });
 
       const result = await service.list({});
 
@@ -482,7 +498,7 @@ describe('StaffInvitationService', () => {
 
     it('marks an expired row expired without changing its status', async () => {
       repository.findPage.mockResolvedValue({
-        items: [invitation({ expiresAt: hourAgo() })],
+        items: [listed({ expiresAt: hourAgo() })],
         total: 1,
       });
 
@@ -491,6 +507,29 @@ describe('StaffInvitationService', () => {
       expect(result.ok && result.data.items[0]).toMatchObject({
         status: StaffInvitationStatus.PENDING,
         isExpired: true,
+      });
+    });
+
+    it('names who sent each invitation, and nobody for the operator start-up one', async () => {
+      repository.findPage.mockResolvedValue({
+        items: [listed(), listed({ invitedBy: null, inviter: null })],
+        total: 2,
+      });
+
+      const result = await service.list({});
+
+      expect(result.ok && result.data.items.map((item) => item.invitedByName)).toEqual([
+        'Nadia Islam',
+        null,
+      ]);
+    });
+
+    it('reports 503 when the page cannot be read', async () => {
+      repository.findPage.mockResolvedValue(null);
+
+      await expect(service.list({})).resolves.toMatchObject({
+        ok: false,
+        status: HttpStatus.SERVICE_UNAVAILABLE,
       });
     });
   });

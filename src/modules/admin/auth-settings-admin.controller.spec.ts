@@ -209,4 +209,18 @@ describe('UpdateAuthSettingsDto validation', () => {
       failedFields({ staffMfaRequired: 'false', confirmDisableStaffMfa: 'yes' }),
     ).resolves.toEqual(['staffMfaRequired', 'confirmDisableStaffMfa']);
   });
+
+  it.each(['2026-10-01T00:00:00.000Z', null])(
+    'accepts %s for when the settings were read',
+    async (expectedUpdatedAt) => {
+      await expect(failedFields({ expectedUpdatedAt })).resolves.toEqual([]);
+    },
+  );
+
+  it.each(['', 'yesterday', '2026-W40', '2026-02-31T00:00:00.000Z', 1_790_812_800])(
+    'rejects %j for when the settings were read',
+    async (expectedUpdatedAt) => {
+      await expect(failedFields({ expectedUpdatedAt })).resolves.toEqual(['expectedUpdatedAt']);
+    },
+  );
 });

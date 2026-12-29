@@ -170,6 +170,10 @@ export class SessionService {
    * and this insert would otherwise leave a session authenticated by the old password alive —
    * the very thing the reset was performed to end.
    *
+   * The same goes for an administrator's change to the account. A customer promoted to staff in
+   * that gap would hold a staff session that skipped the second factor, so a different role,
+   * second factor or enabled state refuses the sign-in too.
+   *
    * Re-read after the insert, never before: a reset whose write lands after this read has its
    * second revoke still to run, and that revoke ends this row. Returns the refusal, or `null`.
    */
@@ -193,12 +197,18 @@ export class SessionService {
     return null;
   }
 
-  /** Same `passwordChangedAt`, both absent counting as the same. */
+  /** Everything the sign-in was decided on. Two absent dates count as the same. */
   private static sameCredential(snapshot: User, current: User): boolean {
     return (
-      (snapshot.passwordChangedAt?.getTime() ?? null) ===
-      (current.passwordChangedAt?.getTime() ?? null)
+      snapshot.role === current.role &&
+      snapshot.isActive === current.isActive &&
+      SessionService.sameMoment(snapshot.passwordChangedAt, current.passwordChangedAt) &&
+      SessionService.sameMoment(snapshot.totpEnabledAt, current.totpEnabledAt)
     );
+  }
+
+  private static sameMoment(a: Date | null, b: Date | null): boolean {
+    return (a?.getTime() ?? null) === (b?.getTime() ?? null);
   }
 
   /**

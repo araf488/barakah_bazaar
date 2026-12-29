@@ -27,14 +27,17 @@ const SELECT =
   'min-h-12 w-full rounded-xl border border-border bg-white px-3 text-base text-ink transition focus:border-brand focus:outline-2 focus:outline-brand/30 disabled:bg-warm disabled:text-subtle aria-invalid:border-red-600';
 
 interface SelectProps {
-  name: string;
+  /** Left out where the choice is not sent as it stands. */
+  name?: string | undefined;
   label: string;
   value: string;
   onChange: (value: string) => void;
   places: PlacesState<GeoPlace> & { retry: () => void };
   disabled: boolean;
-  invalid: boolean;
+  invalid?: boolean | undefined;
   errorId?: string;
+  /** What choosing nothing means here, when it means something. */
+  noChoice?: string | undefined;
 }
 
 /**
@@ -42,15 +45,16 @@ interface SelectProps {
  * Until its list is in, a value already chosen stands in for it, so that saving early, or when the
  * list cannot be loaded, does not drop what was saved before.
  */
-function PlaceSelect({
+export function PlaceSelect({
   name,
   label,
   value,
   onChange,
   places,
   disabled,
-  invalid,
+  invalid = false,
   errorId,
+  noChoice,
 }: SelectProps) {
   const t = useTranslations('address');
   const locale = useLocale();
@@ -76,7 +80,7 @@ function PlaceSelect({
         aria-busy={loading || undefined}
         className={SELECT}
       >
-        <option value="">{loading ? t('places.loading') : t('fields.choose')}</option>
+        <option value="">{loading ? t('places.loading') : (noChoice ?? t('fields.choose'))}</option>
         {standIn ? <option value={value}>{value}</option> : null}
         {places.items.map((place) => (
           <option key={place.nameEn} value={place.nameEn}>

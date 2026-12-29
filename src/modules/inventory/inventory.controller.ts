@@ -104,7 +104,9 @@ export class InventoryController {
 
   // ── Warehouses ────────────────────────────────────────────────────────────
 
+  /** OPS too, reading only: they set each hub's delivery slots, and must see which hub is which. */
   @Get('warehouses')
+  @Roles(UserRole.SUPER_ADMIN, UserRole.WAREHOUSE, UserRole.OPS)
   @ApiOperation({ summary: 'Hubs stock can sit in' })
   @ApiResponse({ status: HttpStatus.OK, type: [WarehouseDto] })
   async listWarehouses(@Query() query: WarehouseQueryDto): Promise<WarehouseDto[]> {

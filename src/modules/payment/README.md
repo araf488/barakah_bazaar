@@ -3,8 +3,8 @@
 **Status:** cash on delivery is live. bKash Tokenized Checkout is **built but gated** behind
 `PAYMENT_PROVIDER=bkash`; the default `noop` refuses every online payment. The bKash wire shapes
 are unverified (ruling R7: developer.bka.sh was unreachable), so the sandbox run in
-[The sandbox gate](#the-sandbox-gate) is mandatory before `bkash` is set anywhere real. Phase 5
-adds Nagad, Rocket and SSLCommerz.
+[The sandbox gate](#the-sandbox-gate) is mandatory before `bkash` is set anywhere real. The
+payment provider chosen for launch is **SSLCommerz** (decided 2026-12-29); it is planned, not built.
 
 The record of money moving, in both directions.
 
@@ -380,7 +380,7 @@ through the order endpoints. The wire format withholds `collectedBy`.
 
 - bKash IPN (server-to-server notification) and agreement (saved-wallet) payments.
 - A report of mismatched captures beyond the error log (R19 refunds them automatically).
-- Nagad, Rocket and SSLCommerz.
+- SSLCommerz, the chosen payment provider.
 
 ## Conventions this module follows
 

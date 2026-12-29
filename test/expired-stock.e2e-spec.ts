@@ -248,7 +248,7 @@ describe('Expired stock is not sold (end to end)', () => {
       while (Date.now() < deadline) {
         const [{ waiting }] = await prisma.$queryRaw<{ waiting: number }[]>`
           SELECT COUNT(*)::int AS waiting FROM pg_stat_activity
-          WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+          WHERE datname = current_database() AND wait_event IN ('transactionid', 'tuple')`;
         if (waiting >= count) {
           return;
         }

@@ -7,6 +7,7 @@ import {
 } from '../../common/constants/error-messages.constants';
 import { PaginatedResponseDto } from '../../common/dto/pagination.dto';
 import { Money } from '../../common/money/money';
+import { BangladeshPhone } from '../../common/phone/bangladesh-phone';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { calendarDay } from '../../common/time/dhaka-clock';
 import { ServiceResponse, serviceFail, serviceOk } from '../../common/types/service-response';
@@ -67,9 +68,6 @@ interface DeliveryDestinationAddress {
  * PLACED to DELIVERED skipped the dispatch that decrements stock, and nothing downstream
  * would notice until a count came up short.
  */
-
-/** Text a phone number can be written in: digits, spaces, plus, dashes and brackets. */
-const PHONE_SHAPED = /^[\d\s+()-]+$/;
 
 @Injectable()
 export class OrderService {
@@ -375,17 +373,15 @@ export class OrderService {
 
   /**
    * What a staff search matches: the order number and the recipient's name, case ignored, and
-   * the phone when the text is shaped like one (digits, spaces, +, - and brackets only, so
-   * "BB-2026" does not match every phone holding 2026) with enough digits. Phones are stored
-   * as +8801…, so leading zeros are dropped: "01712 345678" finds "+8801712345678".
+   * the phone when the text is one (see `BangladeshPhone.searchDigits`).
    */
   private static searchFilter(search: string): Prisma.OrderWhereInput[] {
     const filters: Prisma.OrderWhereInput[] = [
       { orderNumber: { contains: search, mode: 'insensitive' } },
       { recipientName: { contains: search, mode: 'insensitive' } },
     ];
-    const digits = search.replace(/\D/g, '').replace(/^0+/, '');
-    if (PHONE_SHAPED.test(search) && digits.length >= OrderConstants.MinPhoneSearchDigits) {
+    const digits = BangladeshPhone.searchDigits(search);
+    if (digits !== null) {
       filters.push({ phone: { contains: digits } });
     }
     return filters;
