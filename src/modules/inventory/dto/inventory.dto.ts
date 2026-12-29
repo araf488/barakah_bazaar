@@ -1,36 +1,59 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Transform, Type } from 'class-transformer';
+import { Type } from 'class-transformer';
 import {
-  IsBoolean,
-  IsEnum,
   IsISO8601,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsOptional,
   IsString,
+  IsUUID,
   Max,
   MaxLength,
   Min,
+  NotEquals,
 } from 'class-validator';
 import { TrimString } from '../../../common/dto/trim.decorator';
 import { PaginationQueryDto } from '../../../common/dto/pagination.dto';
 import { StockMovementReason } from '../../../infra/prisma/prisma-client';
 import { InventoryConstants } from '../inventory.constants';
 
+export const StockLevelFilters = ['out', 'low'] as const;
+export type StockLevelFilter = (typeof StockLevelFilters)[number];
+
+/** Why staff may correct a count. The other reasons belong to receipts, orders and transfers. */
+export const AdjustmentReasons = [
+  StockMovementReason.ADJUSTMENT,
+  StockMovementReason.DAMAGE,
+  StockMovementReason.EXPIRY,
+  StockMovementReason.RETURN,
+] as const;
+export type AdjustmentReason = (typeof AdjustmentReasons)[number];
+
 /** One stock line, as the warehouse sees it. */
 export class StockLineDto {
+  @ApiProperty({ format: 'uuid' }) productId!: string;
   @ApiProperty({ format: 'uuid' }) variantId!: string;
   @ApiProperty({ example: 'ALM-500' }) sku!: string;
   @ApiProperty({ example: 'Premium Almonds' }) productNameEn!: string;
   @ApiProperty({ example: '500g' }) variantNameEn!: string;
   @ApiProperty({ format: 'uuid' }) warehouseId!: string;
   @ApiProperty({ example: 'DHK-GUL' }) warehouseCode!: string;
+  @ApiProperty({ example: 'Gulshan hub' }) warehouseNameEn!: string;
+  @ApiProperty({ description: 'False for a draft, or a pack or product switched off' })
+  isOnSale!: boolean;
   @ApiProperty() quantityOnHand!: number;
-  @ApiProperty({ description: 'Held for checkouts in progress' }) quantityReserved!: number;
-  @ApiProperty({ description: 'onHand minus reserved — what can still be sold' })
+  @ApiProperty({ description: 'Held for open orders' }) quantityReserved!: number;
+  @ApiProperty({ description: 'On the shelf but past expiry, so not for sale' })
+  quantityExpired!: number;
+  @ApiProperty({ description: 'onHand minus expired minus reserved: what can still be sold' })
   quantityAvailable!: number;
-  @ApiPropertyOptional({ nullable: true }) reorderLevel!: number | null;
-  @ApiProperty({ description: 'True when available has fallen to or below the reorder level' })
+  @ApiPropertyOptional({
+    nullable: true,
+    description: `Null: the default, ${InventoryConstants.DefaultLowStockLevel}. 0: no alert.`,
+  })
+  reorderLevel!: number | null;
+  @ApiProperty({ description: 'Some left, but no more than the level. False when none are left.' })
   isLow!: boolean;
   @ApiPropertyOptional({ nullable: true, description: 'Earliest expiry still in stock' })
   nextExpiryAt!: Date | null;
@@ -39,16 +62,27 @@ export class StockLineDto {
 export class StockQueryDto extends PaginationQueryDto {
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()
-  @IsString()
+  @IsUUID()
   warehouseId?: string;
 
-  @ApiPropertyOptional({ description: 'Only lines at or below their reorder level' })
+  @ApiPropertyOptional({ description: 'Words from the product, the pack or the SKU' })
   @IsOptional()
-  @Transform(({ value }) => value === true || value === 'true')
-  @IsBoolean()
-  lowStockOnly?: boolean;
+  @TrimString()
+  @IsString()
+  @MaxLength(InventoryConstants.MaxSearchLength)
+  search?: string;
 
-  @ApiPropertyOptional({ description: 'Only lines with a batch expiring within N days' })
+  @ApiPropertyOptional({
+    enum: StockLevelFilters,
+    description: 'Only what is on sale and has run out, or is running low, in an open hub',
+  })
+  @IsOptional()
+  @IsIn(StockLevelFilters)
+  level?: StockLevelFilter;
+
+  @ApiPropertyOptional({
+    description: 'Only lines with a batch expiring within N days, expired ones included',
+  })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
@@ -60,13 +94,11 @@ export class StockQueryDto extends PaginationQueryDto {
 /** Booking a delivery of stock into a warehouse. */
 export class ReceiveStockDto {
   @ApiProperty({ format: 'uuid' })
-  @IsString()
-  @IsNotEmpty()
+  @IsUUID()
   warehouseId!: string;
 
   @ApiProperty({ format: 'uuid' })
-  @IsString()
-  @IsNotEmpty()
+  @IsUUID()
   variantId!: string;
 
   @ApiProperty({ example: 120, minimum: 1 })
@@ -93,6 +125,7 @@ export class ReceiveStockDto {
   @Type(() => Number)
   @IsInt()
   @Min(0)
+  @Max(InventoryConstants.MaxUnitCostPoysha)
   unitCostPoysha?: number | null;
 
   @ApiPropertyOptional({ maxLength: InventoryConstants.MaxNoteLength })
@@ -111,13 +144,11 @@ export class ReceiveStockDto {
  */
 export class AdjustStockDto {
   @ApiProperty({ format: 'uuid' })
-  @IsString()
-  @IsNotEmpty()
+  @IsUUID()
   warehouseId!: string;
 
   @ApiProperty({ format: 'uuid' })
-  @IsString()
-  @IsNotEmpty()
+  @IsUUID()
   variantId!: string;
 
   @ApiProperty({ example: -3, description: 'Signed. Positive adds, negative removes.' })
@@ -125,18 +156,12 @@ export class AdjustStockDto {
   @IsInt()
   @Min(-InventoryConstants.MaxMovementQuantity)
   @Max(InventoryConstants.MaxMovementQuantity)
+  @NotEquals(0)
   delta!: number;
 
-  @ApiProperty({
-    enum: [
-      StockMovementReason.ADJUSTMENT,
-      StockMovementReason.DAMAGE,
-      StockMovementReason.EXPIRY,
-      StockMovementReason.RETURN,
-    ],
-  })
-  @IsEnum(StockMovementReason)
-  reason!: StockMovementReason;
+  @ApiProperty({ enum: AdjustmentReasons })
+  @IsIn(AdjustmentReasons)
+  reason!: AdjustmentReason;
 
   @ApiProperty({ maxLength: InventoryConstants.MaxNoteLength, description: 'Why. Required.' })
   @TrimString()

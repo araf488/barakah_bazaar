@@ -52,7 +52,14 @@ describe('describeActivity', () => {
     ['Review', 'review.published', '/admin/reviews?status=PUBLISHED'],
     ['Review', 'review.rejected', '/admin/reviews?status=REJECTED'],
     ['User', 'staff.role_changed', undefined],
-    ['Warehouse', 'warehouse.created', undefined],
+    ['Product', 'variant.updated', '/admin/catalog/t-1'],
+    ['Product', 'stock.receipt', '/admin/stock/t-1'],
+    ['Product', 'stock.expiry', '/admin/stock/t-1'],
+    ['Product', 'stock.low_level_changed', '/admin/stock/t-1'],
+    ['Product', 'stock.cost_changed', '/admin/stock/t-1'],
+    ['Warehouse', 'warehouse.created', '/admin/stock/hubs/t-1'],
+    ['Warehouse', 'warehouse.deactivated', '/admin/stock/hubs/t-1'],
+    ['DeliveryZone', 'zone.updated', undefined],
   ])('opens a %s of %s at %s', (targetType, action, href) => {
     const described = describeActivity(
       activity({ targetType, action, targetId: 't-1', targetLabel: 'x' }),

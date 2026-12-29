@@ -2,7 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { Prisma, ReviewStatus } from '../../../infra/prisma/prisma-client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
-import { availableUnits, Counted, countedOrder, splitTotal, within } from '../dashboard.sql';
+import { availableUnits, joinExpiredUnits } from '../../inventory/stock.sql';
+import { Counted, countedOrder, splitTotal, within } from '../dashboard.sql';
 import { Period } from '../period';
 
 export interface TopProductRow {
@@ -115,8 +116,7 @@ export class CatalogReportRepository {
     take: number,
   ): Promise<Counted<NotSellingRow> | null> {
     try {
-      // A hub that has promised more than it holds must not cancel out another hub's stock.
-      const available = Prisma.sql`SUM(GREATEST(${availableUnits()}, 0))::int`;
+      const available = Prisma.sql`SUM(${availableUnits()})::int`;
       const rows = await this.prisma.$queryRaw<(NotSellingRow & { total: number })[]>(Prisma.sql`
         SELECT s.id::text AS "productId", s.name_en AS name, ${available} AS available,
           (COUNT(*) OVER ())::int AS total
@@ -124,6 +124,7 @@ export class CatalogReportRepository {
         JOIN product_variants sv ON sv.product_id = s.id AND sv.is_active
         JOIN inventory i ON i.variant_id = sv.id
         JOIN warehouses w ON w.id = i.warehouse_id AND w.is_active
+        ${joinExpiredUnits(now)}
         WHERE s.is_active AND s.published_at <= ${now} AND s.id NOT IN (
           SELECT v.product_id
           FROM orders o

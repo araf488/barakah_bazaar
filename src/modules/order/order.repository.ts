@@ -12,6 +12,7 @@ import {
 } from '../../infra/prisma/prisma-client';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { consumeFefo } from '../inventory/batch-consumption';
+import { lockStockLevels, sellableUnits, StockLevels } from '../inventory/sellable-stock';
 import { OrderConstants } from './order.constants';
 
 export type OrderResult = Order | null | undefined;
@@ -26,6 +27,24 @@ export type OrderWithDetail = Prisma.OrderGetPayload<{ include: typeof orderIncl
 
 /** What `transition` returns when the order was no longer in the status the caller expected. */
 export const TRANSITION_STALE = 'stale' as const;
+
+/** An item the hub no longer has enough of. Nothing was written. */
+export class StockShortfall {
+  constructor(
+    readonly itemName: string,
+    /** What the hub does have. */
+    readonly units: number,
+  ) {}
+}
+
+/** Rolls the transition back. Caught in `transition`, never seen outside this file. */
+class ShortfallError extends Error {
+  constructor(readonly shortfall: StockShortfall) {
+    super('Not enough stock in date');
+  }
+}
+
+const NO_STOCK: StockLevels = { onHand: 0, reserved: 0, expired: 0 };
 
 export interface OrderPage {
   items: OrderWithDetail[];
@@ -86,9 +105,25 @@ export class OrderRepository {
     @InjectPinoLogger(OrderRepository.name) private readonly logger: PinoLogger,
   ) {}
 
-  async place(data: PlaceOrderData): Promise<OrderWithDetail | null> {
+  /**
+   * Writes the order, or answers a {@link StockShortfall} when an item sold out or expired after
+   * checkout looked. The stock is locked first, so two customers cannot both get the last unit.
+   */
+  async place(data: PlaceOrderData): Promise<OrderWithDetail | StockShortfall | null> {
     try {
       return await this.prisma.$transaction(async (tx) => {
+        const shortfall = await OrderRepository.findShortfall(
+          tx,
+          data.warehouseId,
+          data.items,
+          sellableUnits,
+          new Date(),
+        );
+
+        if (shortfall) {
+          return shortfall;
+        }
+
         const orderNumber = await OrderRepository.nextOrderNumber(tx);
 
         const order = await tx.order.create({
@@ -187,6 +222,26 @@ export class OrderRepository {
     }
   }
 
+  /**
+   * Locks the stock of every line and answers the first one the hub is short of. `countUnits` is
+   * what may be drawn on: an order being placed cannot touch what others have reserved, while
+   * one being dispatched is taking its own reservation.
+   */
+  private static async findShortfall(
+    tx: Prisma.TransactionClient,
+    warehouseId: string,
+    items: readonly { variantId: string; quantity: number; productNameEn: string }[],
+    countUnits: (levels: StockLevels) => number,
+    now: Date,
+  ): Promise<StockShortfall | undefined> {
+    const variantIds = items.map((item) => item.variantId);
+    const levels = await lockStockLevels(tx, warehouseId, variantIds, now);
+    const unitsOf = (variantId: string): number => countUnits(levels.get(variantId) ?? NO_STOCK);
+    const short = items.find((item) => unitsOf(item.variantId) < item.quantity);
+
+    return short && new StockShortfall(short.productNameEn, unitsOf(short.variantId));
+  }
+
   /** How long this order's stock stays held, by what the order is waiting for. */
   private static holdExpiry(paymentMethod: PlaceOrderData['paymentMethod']): Date {
     const minutes =
@@ -276,6 +331,9 @@ export class OrderRepository {
    * DISPATCHED is where reserved stock actually leaves the shelf: the hold is released and
    * the on-hand count drops. CANCELLED and REFUNDED release the hold without a sale. Doing
    * this anywhere but inside the status transition is how stock and orders drift apart.
+   *
+   * A dispatch the hub has too few in-date units for is undone whole, and answers a
+   * {@link StockShortfall}.
    */
   async transition(
     orderId: string,
@@ -283,7 +341,7 @@ export class OrderRepository {
     to: OrderStatus,
     actorId: string | null,
     note: string | null,
-  ): Promise<OrderWithDetail | typeof TRANSITION_STALE | null> {
+  ): Promise<OrderWithDetail | StockShortfall | typeof TRANSITION_STALE | null> {
     try {
       return await this.prisma.$transaction(async (tx) => {
         const swapped = await tx.order.updateMany({
@@ -308,17 +366,15 @@ export class OrderRepository {
           include: orderInclude,
         });
 
-        if (to === OrderStatus.DISPATCHED) {
-          await OrderRepository.commitStock(tx, order);
-        }
-
-        if (to === OrderStatus.CANCELLED || to === OrderStatus.REFUNDED) {
-          await OrderRepository.releaseStock(tx, order, from);
-        }
+        await OrderRepository.settleStock(tx, order, from, to);
 
         return order;
       });
     } catch (error) {
+      if (error instanceof ShortfallError) {
+        return error.shortfall;
+      }
+
       this.logger.error(
         { err: error, orderId, from, to },
         'Exception occurred in OrderRepository.transition',
@@ -327,11 +383,42 @@ export class OrderRepository {
     }
   }
 
-  /** Reserved stock becomes sold: the hold clears and on-hand falls. */
+  /** The stock work a move implies, if any. */
+  private static async settleStock(
+    tx: Prisma.TransactionClient,
+    order: OrderWithDetail,
+    from: OrderStatus,
+    to: OrderStatus,
+  ): Promise<void> {
+    if (to === OrderStatus.DISPATCHED) {
+      await OrderRepository.commitStock(tx, order);
+    }
+
+    if (to === OrderStatus.CANCELLED || to === OrderStatus.REFUNDED) {
+      await OrderRepository.releaseStock(tx, order, from);
+    }
+  }
+
+  /** Reserved stock becomes sold: the hold clears and on-hand falls. In-date batches only. */
   private static async commitStock(
     tx: Prisma.TransactionClient,
     order: OrderWithDetail,
   ): Promise<void> {
+    // One moment for the count and the batches, or a batch expiring in between would be counted
+    // as in date and then not be there to draw from.
+    const now = new Date();
+    const shortfall = await OrderRepository.findShortfall(
+      tx,
+      order.warehouseId,
+      order.items,
+      ({ onHand, expired }) => Math.max(0, onHand - expired),
+      now,
+    );
+
+    if (shortfall) {
+      throw new ShortfallError(shortfall);
+    }
+
     for (const item of order.items) {
       await tx.inventory.update({
         where: {
@@ -349,7 +436,9 @@ export class OrderRepository {
       // The batches must fall with the aggregate. Decrementing only quantity_on_hand leaves
       // inventory_batches claiming stock that has been sold, and expiry picking then keeps
       // choosing batches that are already empty.
-      const takes = await consumeFefo(tx, order.warehouseId, item.variantId, item.quantity);
+      const takes = await consumeFefo(tx, order.warehouseId, item.variantId, item.quantity, {
+        inDateAt: now,
+      });
 
       // One movement per batch, so a recall can answer which orders received a given batch.
       for (const take of takes) {

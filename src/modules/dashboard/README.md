@@ -30,6 +30,8 @@ All `GET`, under `/admin/dashboard`. A failing section answers 503 on its own; t
   are counted once, under `unpaidBkash`, until they are paid or cancelled.
 - **SUPPORT gets no payment counts.** `unpaidBkash` and `stuckRefunds` are absent, not zero.
 - **Already expired batches** are in `expiring`, marked `urgent`, along with those due within 3 days.
+  Their units count as gone in `outOfStock`, `low` and `notSelling`, because the shop will not sell them:
+  see "What can be sold" in the inventory README.
 - **Sales** is the value of the orders placed, delivery included, less refunds, on the day the order
   was placed. It is not cash collected: an undelivered cash order is in it.
 - **OPS gets no money.** Every field ending in `Poysha`, and `newCustomers`, is absent, not zero.

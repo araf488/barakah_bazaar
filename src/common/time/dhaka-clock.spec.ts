@@ -1,4 +1,11 @@
-import { calendarDay, dhakaDate, dhakaMidnight, dhakaMinuteOfDay, dhakaToday } from './dhaka-clock';
+import {
+  calendarDay,
+  dhakaDate,
+  dhakaMidnight,
+  dhakaMinuteOfDay,
+  dhakaToday,
+  endOfDhakaDay,
+} from './dhaka-clock';
 
 /** The first instant of 28 December in Dhaka: the evening of the 27th in UTC. */
 const MIDNIGHT = new Date('2026-12-27T18:00:00.000Z');
@@ -38,6 +45,13 @@ describe('dhaka clock', () => {
   describe('dhakaMidnight', () => {
     it('is the instant a calendar date begins in Dhaka', () => {
       expect(dhakaMidnight(new Date('2026-12-28T00:00:00.000Z'))).toEqual(MIDNIGHT);
+    });
+  });
+
+  describe('endOfDhakaDay', () => {
+    it('is the last millisecond of the same day in Dhaka', () => {
+      expect(endOfDhakaDay(MIDNIGHT).toISOString()).toBe('2026-12-28T17:59:59.999Z');
+      expect(endOfDhakaDay(JUST_BEFORE)).toEqual(JUST_BEFORE);
     });
   });
 

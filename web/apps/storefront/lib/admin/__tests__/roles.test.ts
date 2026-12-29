@@ -26,13 +26,14 @@ describe('sections', () => {
       'overview',
       'orders',
       'payments',
+      'stock',
       'catalog',
       'promotions',
       'reviews',
     ]);
     expect(keys('OPS')).toEqual(['overview', 'orders', 'payments']);
     expect(keys('MARKETING')).toEqual(['overview', 'catalog', 'promotions', 'reviews']);
-    expect(keys('WAREHOUSE')).toEqual(['overview']);
+    expect(keys('WAREHOUSE')).toEqual(['overview', 'stock']);
     expect(keys('SUPPORT')).toEqual(['overview']);
   });
 

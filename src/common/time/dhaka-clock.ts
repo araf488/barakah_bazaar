@@ -46,3 +46,7 @@ export const dhakaToday = (now: Date): Date => calendarDay(dhakaDate(now));
 
 /** The instant a calendar day begins in Dhaka. */
 export const dhakaMidnight = (day: Date): Date => new Date(day.getTime() - DHAKA_OFFSET_MS);
+
+/** The last instant of the Dhaka day that `instant` falls in. */
+export const endOfDhakaDay = (instant: Date): Date =>
+  new Date(dhakaMidnight(dhakaToday(instant)).getTime() + DAY_MS - 1);

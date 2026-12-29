@@ -5,6 +5,12 @@ import { GeoModule } from '../geo/geo.module';
 import { InventoryController } from './inventory.controller';
 import { InventoryRepository } from './inventory.repository';
 import { InventoryService } from './inventory.service';
+import { StockCorrectionController } from './stock-correction.controller';
+import { StockCorrectionRepository } from './stock-correction.repository';
+import { StockCorrectionService } from './stock-correction.service';
+import { StockReadController } from './stock-read.controller';
+import { StockReadRepository } from './stock-read.repository';
+import { StockReadService } from './stock-read.service';
 import { WarehouseService } from './warehouse.service';
 
 /**
@@ -15,8 +21,16 @@ import { WarehouseService } from './warehouse.service';
  */
 @Module({
   imports: [AuthModule, AdminModule, GeoModule],
-  controllers: [InventoryController],
-  providers: [InventoryService, WarehouseService, InventoryRepository],
+  controllers: [InventoryController, StockReadController, StockCorrectionController],
+  providers: [
+    InventoryService,
+    WarehouseService,
+    InventoryRepository,
+    StockReadService,
+    StockReadRepository,
+    StockCorrectionService,
+    StockCorrectionRepository,
+  ],
   exports: [InventoryService, WarehouseService, InventoryRepository],
 })
 export class InventoryModule {}

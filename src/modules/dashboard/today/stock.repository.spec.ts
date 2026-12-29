@@ -13,7 +13,7 @@ describe('StockRepository', () => {
 
   const reads: [string, () => Promise<unknown>][] = [
     ['findOutOfStock', () => repository.findOutOfStock(NOW, 10)],
-    ['findLow', () => repository.findLow(NOW, 5, 10)],
+    ['findLow', () => repository.findLow(NOW, 10)],
     ['findExpiring', () => repository.findExpiring(NOW, 10)],
   ];
 

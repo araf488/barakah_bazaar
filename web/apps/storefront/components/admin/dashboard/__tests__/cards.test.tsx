@@ -155,8 +155,8 @@ describe('StockCard', () => {
     },
   });
 
-  it('lists what is out, low and expiring, linking the owner to each product', () => {
-    render(<StockCard stock={full} role="SUPER_ADMIN" now={NOW} />);
+  it('lists what is out, low and expiring, each leading to the product’s stock', () => {
+    render(<StockCard stock={full} now={NOW} />);
 
     const out = within(screen.getByRole('list', { name: 'Out of stock 12' }));
     expect(out.getByText('0 left')).toBeInTheDocument();
@@ -174,25 +174,18 @@ describe('StockCard', () => {
 
     const links = screen.getAllByRole('link');
     expect(links).toHaveLength(6);
-    expect(links[0]).toHaveAttribute('href', '/admin/catalog/p-ajwa');
+    expect(links[0]).toHaveAttribute('href', '/admin/stock/p-ajwa');
     expect(links[0]).toHaveTextContent('Ajwa Dates, 500g');
   });
 
-  it('gives the warehouse the same rows without a single link', () => {
-    render(<StockCard stock={full} role="WAREHOUSE" now={NOW} />);
-
-    expect(screen.getAllByRole('listitem')).toHaveLength(6);
-    expect(screen.queryByRole('link')).not.toBeInTheDocument();
-  });
-
   it('says what each empty list means, and what counts as low', () => {
-    render(<StockCard stock={stock()} role="WAREHOUSE" now={NOW} />);
+    render(<StockCard stock={stock()} now={NOW} />);
 
     expect(screen.getByText('Nothing is out of stock.')).toBeInTheDocument();
     expect(screen.getByText('Nothing is running low.')).toBeInTheDocument();
     expect(screen.getByText('Nothing expires in the next 7 days.')).toBeInTheDocument();
     expect(
-      screen.getByText('Low means 5 or fewer left, unless the product has its own limit.'),
+      screen.getByText('Low means 5 or fewer left, unless the hub has its own level.'),
     ).toBeInTheDocument();
   });
 });

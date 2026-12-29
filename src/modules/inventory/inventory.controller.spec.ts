@@ -1,4 +1,4 @@
-import { HttpException, HttpStatus, RequestMethod, UnauthorizedException } from '@nestjs/common';
+import { HttpStatus, RequestMethod, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
@@ -6,7 +6,7 @@ import { MetadataKeys } from '../../common/constants/app.constants';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { StockMovementReason, UserRole } from '../../infra/prisma/prisma-client';
 import { createMockLogger } from '../../../test/support/mocks';
-import { AdjustStockDto, ReceiveStockDto, StockQueryDto } from './dto/inventory.dto';
+import { AdjustStockDto, ReceiveStockDto } from './dto/inventory.dto';
 import { InventoryController } from './inventory.controller';
 import { InventoryService } from './inventory.service';
 import { WarehouseService } from './warehouse.service';
@@ -18,10 +18,12 @@ const staff: AuthenticatedUser = {
   role: UserRole.WAREHOUSE,
 };
 
-const validReceipt = { warehouseId: 'wh-1', variantId: 'var-1', quantity: 100 };
+const HUB_ID = '6a1f0c0e-3f0b-4c59-9d57-0d5a3b1c2e4f';
+const VARIANT_ID = 'c0a8012e-7b1d-4e6a-8f3c-5d2b9a7e1f60';
+const validReceipt = { warehouseId: HUB_ID, variantId: VARIANT_ID, quantity: 100 };
 const validAdjust = {
-  warehouseId: 'wh-1',
-  variantId: 'var-1',
+  warehouseId: HUB_ID,
+  variantId: VARIANT_ID,
   delta: -3,
   reason: StockMovementReason.DAMAGE,
   note: 'Crushed in transit',
@@ -34,10 +36,8 @@ describe('InventoryController', () => {
 
   beforeEach(() => {
     inventoryService = {
-      listStock: jest.fn().mockResolvedValue({ ok: true, data: { items: [], meta: {} } }),
       receiveStock: jest.fn().mockResolvedValue({ ok: true, data: { id: 'mv-1' } }),
       adjustStock: jest.fn().mockResolvedValue({ ok: true, data: { variantId: 'var-1' } }),
-      listMovements: jest.fn().mockResolvedValue({ ok: true, data: [] }),
     };
     warehouseService = {
       listWarehouses: jest.fn().mockResolvedValue({ ok: true, data: [] }),
@@ -148,14 +148,6 @@ describe('InventoryController', () => {
   });
 
   describe('routing', () => {
-    it('passes the query through to the service', async () => {
-      const query = Object.assign(new StockQueryDto(), { lowStockOnly: true });
-
-      await controller.list(query);
-
-      expect(inventoryService.listStock).toHaveBeenCalledWith(query);
-    });
-
     it('books a receipt for the verified caller', async () => {
       const dto = Object.assign(new ReceiveStockDto(), validReceipt);
 
@@ -176,24 +168,14 @@ describe('InventoryController', () => {
         ok: false,
         status: HttpStatus.CONFLICT,
         message:
-          '5 of the 20 units on hand are reserved for checkouts in progress and cannot be removed.',
+          '5 of the 20 units on hand are reserved for open orders and cannot be removed until those are sent or cancelled.',
       });
 
       await expect(
         controller.adjust(staff, Object.assign(new AdjustStockDto(), validAdjust)),
       ).rejects.toThrow(
-        '5 of the 20 units on hand are reserved for checkouts in progress and cannot be removed.',
+        '5 of the 20 units on hand are reserved for open orders and cannot be removed until those are sent or cancelled.',
       );
-    });
-
-    it('translates a read failure into an HTTP error', async () => {
-      inventoryService.listMovements.mockResolvedValue({
-        ok: false,
-        status: HttpStatus.SERVICE_UNAVAILABLE,
-        message: 'The service is temporarily unavailable. Please try again shortly.',
-      });
-
-      await expect(controller.movements('wh-1', 'var-1')).rejects.toThrow(HttpException);
     });
   });
 
@@ -229,6 +211,19 @@ describe('InventoryController', () => {
       expect(errors).not.toEqual([]);
     });
 
+    it.each([
+      ['warehouseId', 'wh-1'],
+      ['variantId', 'var-1'],
+      ['unitCostPoysha', -1],
+      ['unitCostPoysha', 100_000_001],
+    ])('refuses a %s of %s', async (property, value) => {
+      const errors = await validate(
+        plainToInstance(ReceiveStockDto, { ...validReceipt, [property]: value }),
+      );
+
+      expect(errors.map((error) => error.property)).toEqual([property]);
+    });
+
     it('rejects a non-ISO expiry', async () => {
       const errors = await validate(
         plainToInstance(ReceiveStockDto, { ...validReceipt, expiresAt: '31-12-2026' }),
@@ -260,12 +255,30 @@ describe('InventoryController', () => {
       expect(errors).not.toEqual([]);
     });
 
-    it('requires a reason from the closed set', async () => {
+    it.each(['ADJUSTMENT', 'DAMAGE', 'EXPIRY', 'RETURN'])(
+      'accepts the reason %s',
+      async (reason) => {
+        await expect(
+          validate(plainToInstance(AdjustStockDto, { ...validAdjust, reason })),
+        ).resolves.toEqual([]);
+      },
+    );
+
+    it.each([
+      ['reason', 'BECAUSE'],
+      ['reason', 'SALE'],
+      ['reason', 'RECEIPT'],
+      ['reason', 'RESERVATION'],
+      ['delta', 0],
+      ['delta', 1.5],
+      ['warehouseId', 'wh-1'],
+      ['variantId', 'var-1'],
+    ])('refuses a %s of %s', async (property, value) => {
       const errors = await validate(
-        plainToInstance(AdjustStockDto, { ...validAdjust, reason: 'BECAUSE' }),
+        plainToInstance(AdjustStockDto, { ...validAdjust, [property]: value }),
       );
 
-      expect(errors).not.toEqual([]);
+      expect(errors.map((error) => error.property)).toEqual([property]);
     });
 
     it('allows a negative delta, which is the common case', async () => {

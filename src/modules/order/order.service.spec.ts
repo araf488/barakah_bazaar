@@ -18,7 +18,7 @@ import { DeliveryService } from '../delivery/delivery.service';
 import { PromotionService } from '../promotion/promotion.service';
 import { NotificationService } from '../notification/notification.service';
 import { CheckoutSources } from './checkout-sources';
-import { OrderRepository } from './order.repository';
+import { OrderRepository, StockShortfall } from './order.repository';
 import { OrderService } from './order.service';
 
 const customer: AuthenticatedUser = {
@@ -87,6 +87,12 @@ const order = (overrides = {}) => ({
 const placeDto = (overrides: Partial<PlaceOrderDto> = {}): PlaceOrderDto =>
   Object.assign(new PlaceOrderDto(), { addressId: 'address-1', ...overrides });
 
+const sellable = (warehouseId: string, units: number, variantId = 'var-1') => ({
+  warehouseId,
+  variantId,
+  units,
+});
+
 describe('OrderService', () => {
   let repository: Record<string, jest.Mock>;
   let cartRepository: Record<string, jest.Mock>;
@@ -125,7 +131,11 @@ describe('OrderService', () => {
           storageTypes: [StorageType.AMBIENT, StorageType.CHILLED, StorageType.FROZEN],
         },
       ]),
-      findStock: jest.fn().mockResolvedValue({ quantityOnHand: 50, quantityReserved: 0 }),
+      // Fifty of everything at every hub the test has opened.
+      findSellable: jest.fn(async (variantIds: string[]) => {
+        const hubs = (await inventoryRepository.listWarehouses()) as { id: string }[];
+        return hubs.flatMap(({ id }) => variantIds.map((variantId) => sellable(id, 50, variantId)));
+      }),
     };
     authService = {
       resolveActiveUserId: jest.fn().mockResolvedValue({ ok: true, data: 'user-1' }),
@@ -248,13 +258,10 @@ describe('OrderService', () => {
         { id: 'wh-short', storageTypes: [StorageType.AMBIENT] },
         { id: 'wh-1', storageTypes: [StorageType.AMBIENT] },
       ]);
-      inventoryRepository.findStock.mockImplementation((warehouseId: string) =>
-        Promise.resolve(
-          warehouseId === 'wh-short'
-            ? { quantityOnHand: 1, quantityReserved: 0 }
-            : { quantityOnHand: 50, quantityReserved: 0 },
-        ),
-      );
+      inventoryRepository.findSellable.mockResolvedValue([
+        sellable('wh-short', 1),
+        sellable('wh-1', 50),
+      ]);
 
       await service.placeOrder(customer, placeDto());
 
@@ -264,19 +271,52 @@ describe('OrderService', () => {
     });
 
     it('refuses rather than splitting an order no single hub can fill', async () => {
-      inventoryRepository.findStock.mockResolvedValue({ quantityOnHand: 1, quantityReserved: 0 });
+      inventoryRepository.listWarehouses.mockResolvedValue([
+        { id: 'wh-1', storageTypes: [StorageType.AMBIENT] },
+        { id: 'wh-2', storageTypes: [StorageType.AMBIENT] },
+      ]);
+      inventoryRepository.findSellable.mockResolvedValue([
+        sellable('wh-1', 1),
+        sellable('wh-2', 1),
+      ]);
 
       const result = await service.placeOrder(customer, placeDto());
 
       expect(!result.ok && result.message).toBe('We cannot deliver to that address right now.');
     });
 
-    it('counts reserved stock as unavailable when choosing a hub', async () => {
-      inventoryRepository.findStock.mockResolvedValue({ quantityOnHand: 2, quantityReserved: 1 });
+    it('says the item ran out, not that the address is out of reach', async () => {
+      inventoryRepository.findSellable.mockResolvedValue([sellable('wh-1', 1)]);
 
       const result = await service.placeOrder(customer, placeDto());
 
-      expect(!result.ok).toBe(true);
+      expect(result).toEqual({
+        ok: false,
+        status: HttpStatus.CONFLICT,
+        message: 'Only 1 of "Almonds" left in stock. Adjust your basket and try again.',
+      });
+      expect(repository.place).not.toHaveBeenCalled();
+    });
+
+    it('answers 503, not sold out, when the stock cannot be read', async () => {
+      inventoryRepository.findSellable.mockResolvedValue(null);
+
+      const result = await service.placeOrder(customer, placeDto());
+
+      expect(!result.ok && result.status).toBe(HttpStatus.SERVICE_UNAVAILABLE);
+    });
+
+    it('answers 409 when the last units went while the order was being placed', async () => {
+      repository.place.mockResolvedValue(new StockShortfall('Almonds', 0));
+
+      const result = await service.placeOrder(customer, placeDto());
+
+      expect(result).toEqual({
+        ok: false,
+        status: HttpStatus.CONFLICT,
+        message: 'Only 0 of "Almonds" left in stock. Adjust your basket and try again.',
+      });
+      expect(notifications.notifyOrderStatus).not.toHaveBeenCalled();
     });
 
     it('defaults to cash on delivery', async () => {
@@ -418,6 +458,23 @@ describe('OrderService', () => {
         status: HttpStatus.CONFLICT,
         message: 'This order changed while you were working on it. Reload it and try again.',
       });
+    });
+
+    it('refuses a dispatch the hub has too few in-date units for', async () => {
+      repository.findById.mockResolvedValue(order({ status: OrderStatus.PICKING }));
+      repository.transition.mockResolvedValue(new StockShortfall('Almonds', 1));
+
+      const result = await service.transitionOrder(staff, 'ord-1', {
+        status: OrderStatus.DISPATCHED,
+      });
+
+      expect(result).toEqual({
+        ok: false,
+        status: HttpStatus.CONFLICT,
+        message:
+          'Only 1 of "Almonds" at this hub are in date, too few for this order. Receive fresh stock, or cancel the order.',
+      });
+      expect(notifications.notifyOrderStatus).not.toHaveBeenCalled();
     });
 
     it('announces nothing when the swap went stale', async () => {

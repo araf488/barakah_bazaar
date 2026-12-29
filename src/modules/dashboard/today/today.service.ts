@@ -85,7 +85,7 @@ export class TodayService {
       const take = DashboardConstants.StockRowLimit;
       const [outOfStock, low, expiring] = await Promise.all([
         this.stock.findOutOfStock(now, take),
-        this.stock.findLow(now, DashboardThresholds.LowStockUnits, take),
+        this.stock.findLow(now, take),
         this.stock.findExpiring(
           new Date(now.getTime() + DashboardThresholds.ExpiringDays * DAY_MS),
           take,

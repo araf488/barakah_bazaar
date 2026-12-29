@@ -18,6 +18,7 @@ import {
   Warehouse,
 } from '../../infra/prisma/prisma-client';
 import { AuthService } from '../auth/auth.service';
+import { SellableStock, stockKey } from '../inventory/sellable-stock';
 import { CartLine, CartWithItems } from '../cart/cart.repository';
 import {
   AdminOrderQueryDto,
@@ -43,6 +44,7 @@ import {
   OrderRepository,
   OrderWithDetail,
   PlaceOrderData,
+  StockShortfall,
   TRANSITION_STALE,
 } from './order.repository';
 
@@ -165,6 +167,10 @@ export class OrderService {
 
       if (order === null) {
         return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, ErrorMessages.ServiceUnavailable);
+      }
+
+      if (order instanceof StockShortfall) {
+        return OrderService.refuseShortfall(OrderMessages.InsufficientStockTemplate, order);
       }
 
       // Outside the transaction, and deliberately not awaited for its result: the order is
@@ -465,9 +471,20 @@ export class OrderService {
       return serviceFail(HttpStatus.CONFLICT, OrderMessages.OrderChangedConcurrently);
     }
 
+    if (moved instanceof StockShortfall) {
+      return OrderService.refuseShortfall(OrderMessages.NotEnoughInDateTemplate, moved);
+    }
+
     await this.announce(moved);
 
     return serviceOk(OrderService.toDto(moved, true));
+  }
+
+  private static refuseShortfall(
+    template: string,
+    { units, itemName }: StockShortfall,
+  ): ServiceResponse<never> {
+    return serviceFail(HttpStatus.CONFLICT, formatMessage(template, String(units), itemName));
   }
 
   /**
@@ -561,28 +578,36 @@ export class OrderService {
     cart: CartWithItems,
     destination: DeliveryDestinationAddress,
   ): Promise<ServiceResponse<string>> {
-    const warehouses = await this.sources.inventory.listWarehouses(false);
+    const [warehouses, stock] = await Promise.all([
+      this.sources.inventory.listWarehouses(false),
+      this.sources.inventory.findSellable(cart.items.map((item) => item.variantId)),
+    ]);
 
-    if (warehouses === null) {
+    if (warehouses === null || stock === null) {
       return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, ErrorMessages.ServiceUnavailable);
     }
+
+    // Told apart from an address nobody reaches: another address will not bring the item back.
+    const soldOut = OrderService.findSoldOut(cart, stock);
+
+    if (soldOut) {
+      return OrderService.refuseShortfall(OrderMessages.InsufficientStockTemplate, soldOut);
+    }
+
+    const unitsAt = new Map(
+      stock.map((line) => [stockKey(line.warehouseId, line.variantId), line.units]),
+    );
 
     // Remembered so the refusal can name the item that blocked every hub, rather than saying
     // only "we cannot deliver there" and leaving the customer to guess which line is at fault.
     let blockedBy: string | null = null;
 
     for (const warehouse of warehouses) {
-      const shortfall = await this.findShortfall(warehouse.id, cart);
+      const coversBasket = cart.items.every(
+        (item) => (unitsAt.get(stockKey(warehouse.id, item.variantId)) ?? 0) >= item.quantity,
+      );
 
-      if (shortfall === null) {
-        return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, ErrorMessages.ServiceUnavailable);
-      }
-
-      if (shortfall !== undefined) {
-        continue;
-      }
-
-      if (!OrderService.servesAddress(warehouse, destination)) {
+      if (!coversBasket || !OrderService.servesAddress(warehouse, destination)) {
         continue;
       }
 
@@ -668,26 +693,18 @@ export class OrderService {
     return reach === 'too-far';
   }
 
-  /** The first line this hub cannot cover, or undefined when it can cover them all. */
-  private async findShortfall(
-    warehouseId: string,
+  /** The first line all the hubs together have too little of, with what they do have. */
+  private static findSoldOut(
     cart: CartWithItems,
-  ): Promise<string | null | undefined> {
-    for (const item of cart.items) {
-      const stock = await this.sources.inventory.findStock(warehouseId, item.variantId);
+    stock: readonly SellableStock[],
+  ): StockShortfall | undefined {
+    const unitsOf = (variantId: string): number =>
+      stock
+        .filter((line) => line.variantId === variantId)
+        .reduce((total, line) => total + line.units, 0);
+    const short = cart.items.find((item) => unitsOf(item.variantId) < item.quantity);
 
-      if (stock === null) {
-        return null;
-      }
-
-      const available = stock ? stock.quantityOnHand - stock.quantityReserved : 0;
-
-      if (available < item.quantity) {
-        return item.variantId;
-      }
-    }
-
-    return undefined;
+    return short && new StockShortfall(short.variant.product.nameEn, unitsOf(short.variantId));
   }
 
   /**

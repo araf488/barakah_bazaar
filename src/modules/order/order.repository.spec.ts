@@ -2,7 +2,7 @@ import { PinoLogger } from 'nestjs-pino';
 import { OrderStatus, PaymentMethod, PaymentStatus } from '../../infra/prisma/prisma-client';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { createMockLogger } from '../../../test/support/mocks';
-import { OrderRepository, PlaceOrderData } from './order.repository';
+import { OrderRepository, PlaceOrderData, StockShortfall } from './order.repository';
 
 const placement = (overrides: Partial<PlaceOrderData> = {}): PlaceOrderData => ({
   userId: 'user-1',
@@ -54,7 +54,7 @@ describe('OrderRepository', () => {
     paymentTransaction: { create: jest.Mock; update: jest.Mock; updateMany: jest.Mock };
     stockReservation: { create: jest.Mock; findMany: jest.Mock; updateMany: jest.Mock };
     promotionRedemption: { create: jest.Mock };
-    inventoryBatch: { findMany: jest.Mock; update: jest.Mock };
+    inventoryBatch: { findMany: jest.Mock; update: jest.Mock; groupBy: jest.Mock };
     inventory: { update: jest.Mock };
     stockMovement: { create: jest.Mock };
     cartItem: { deleteMany: jest.Mock };
@@ -71,7 +71,14 @@ describe('OrderRepository', () => {
   let logger: jest.Mocked<PinoLogger>;
   let repository: OrderRepository;
 
+  /** What the locked stock rows say. */
+  let shelf: { variantId: string; onHand: number; reserved: number }[];
+
   beforeEach(() => {
+    shelf = [
+      { variantId: 'var-1', onHand: 10, reserved: 5 },
+      { variantId: 'var-2', onHand: 10, reserved: 5 },
+    ];
     tx = {
       order: {
         create: jest.fn().mockResolvedValue({ id: 'ord-1' }),
@@ -82,11 +89,17 @@ describe('OrderRepository', () => {
       paymentTransaction: { create: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
       stockReservation: { create: jest.fn(), findMany: jest.fn(), updateMany: jest.fn() },
       promotionRedemption: { create: jest.fn() },
-      inventoryBatch: { findMany: jest.fn().mockResolvedValue([]), update: jest.fn() },
+      inventoryBatch: {
+        findMany: jest.fn().mockResolvedValue([]),
+        update: jest.fn(),
+        groupBy: jest.fn().mockResolvedValue([]),
+      },
       inventory: { update: jest.fn() },
       stockMovement: { create: jest.fn() },
       cartItem: { deleteMany: jest.fn() },
-      $queryRaw: jest.fn().mockResolvedValue([{ nextval: 1n }]),
+      $queryRaw: jest.fn((parts: readonly string[]) =>
+        Promise.resolve(parts.join('').includes('nextval') ? [{ nextval: 1n }] : shelf),
+      ),
       $queryRawUnsafe: jest.fn().mockResolvedValue([{ nextval: 1n }]),
     };
     prisma = {
@@ -167,8 +180,59 @@ describe('OrderRepository', () => {
     });
   });
 
+  describe('place — the last look at the stock', () => {
+    it.each([
+      ['someone else took the units', { onHand: 10, reserved: 9 }, 0, 1],
+      ['the units expired', { onHand: 10, reserved: 0 }, 10, 0],
+    ])('writes nothing when %s', async (_name, levels, expired, left) => {
+      shelf = [{ variantId: 'var-1', ...levels }];
+      tx.inventoryBatch.groupBy.mockResolvedValue([
+        { warehouseId: 'wh-1', variantId: 'var-1', _sum: { quantity: expired } },
+      ]);
+
+      const result = await repository.place(placement());
+
+      expect(result).toBeInstanceOf(StockShortfall);
+      expect(result).toEqual({ itemName: 'Almonds', units: left });
+      expect(tx.order.create).not.toHaveBeenCalled();
+      expect(tx.inventory.update).not.toHaveBeenCalled();
+      expect(tx.cartItem.deleteMany).not.toHaveBeenCalled();
+      expect(logger.error).not.toHaveBeenCalled();
+    });
+
+    it('sells the very last units', async () => {
+      shelf = [{ variantId: 'var-1', onHand: 10, reserved: 8 }];
+
+      await expect(repository.place(placement())).resolves.toEqual({ id: 'ord-1' });
+    });
+
+    it('names the short item, not the first one', async () => {
+      shelf = [
+        { variantId: 'var-1', onHand: 10, reserved: 0 },
+        { variantId: 'var-2', onHand: 1, reserved: 0 },
+      ];
+      const [item] = placement().items;
+
+      const result = await repository.place(
+        placement({ items: [item, { ...item, variantId: 'var-2', productNameEn: 'Cashews' }] }),
+      );
+
+      expect(result).toEqual({ itemName: 'Cashews', units: 1 });
+    });
+
+    it('treats an item the hub never stocked as sold out', async () => {
+      shelf = [];
+
+      const result = await repository.place(placement());
+
+      expect(result).toEqual({ itemName: 'Almonds', units: 0 });
+    });
+  });
+
   describe('transition to DISPATCHED — settling stock', () => {
-    const dispatched = (items = [{ variantId: 'var-1', quantity: 5 }]) => ({
+    const dispatched = (
+      items = [{ variantId: 'var-1', quantity: 5, productNameEn: 'Almonds' }],
+    ) => ({
       id: 'ord-1',
       orderNumber: 'BB-20260831-000001',
       warehouseId: 'wh-1',
@@ -177,6 +241,50 @@ describe('OrderRepository', () => {
 
     beforeEach(() => {
       tx.order.findUniqueOrThrow.mockResolvedValue(dispatched());
+    });
+
+    it('draws on in-date batches only', async () => {
+      await repository.transition('ord-1', OrderStatus.PICKING, OrderStatus.DISPATCHED, null, null);
+
+      expect(tx.inventoryBatch.findMany.mock.calls[0][0].where).toMatchObject({
+        OR: [{ expiresAt: null }, { expiresAt: { gt: expect.any(Date) } }],
+      });
+    });
+
+    it('takes its own reservation, so a fully reserved shelf still ships', async () => {
+      shelf = [{ variantId: 'var-1', onHand: 5, reserved: 5 }];
+
+      const result = await repository.transition(
+        'ord-1',
+        OrderStatus.PICKING,
+        OrderStatus.DISPATCHED,
+        null,
+        null,
+      );
+
+      expect(result).toEqual(dispatched());
+    });
+
+    it('undoes the move and says what is in date when too much has expired', async () => {
+      tx.inventoryBatch.groupBy.mockResolvedValue([
+        { warehouseId: 'wh-1', variantId: 'var-1', _sum: { quantity: 6 } },
+      ]);
+
+      const result = await repository.transition(
+        'ord-1',
+        OrderStatus.PICKING,
+        OrderStatus.DISPATCHED,
+        null,
+        null,
+      );
+
+      expect(result).toBeInstanceOf(StockShortfall);
+      expect(result).toEqual({ itemName: 'Almonds', units: 4 });
+      // Thrown inside the transaction, which is what rolls the status change back.
+      await expect(prisma.$transaction.mock.results[0].value).rejects.toThrow();
+      expect(tx.inventory.update).not.toHaveBeenCalled();
+      expect(tx.stockMovement.create).not.toHaveBeenCalled();
+      expect(logger.error).not.toHaveBeenCalled();
     });
 
     it('decrements the batches, not only the aggregate on-hand', async () => {
@@ -254,8 +362,8 @@ describe('OrderRepository', () => {
     it('settles every line of a multi-line order', async () => {
       tx.order.findUniqueOrThrow.mockResolvedValue(
         dispatched([
-          { variantId: 'var-1', quantity: 2 },
-          { variantId: 'var-2', quantity: 3 },
+          { variantId: 'var-1', quantity: 2, productNameEn: 'Almonds' },
+          { variantId: 'var-2', quantity: 3, productNameEn: 'Cashews' },
         ]),
       );
 

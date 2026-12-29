@@ -6,13 +6,23 @@ export const InventoryConstants = {
   WarehouseResourceName: 'Warehouse',
   StockResourceName: 'Stock line',
   VariantResourceName: 'Product variant',
+  ProductResourceName: 'Product',
+  BatchResourceName: 'Batch',
   MaxWarehouseCodeLength: 20,
   MaxNoteLength: 500,
   MaxBatchCodeLength: 60,
   /** A single receipt or adjustment above this is almost certainly a typo. */
   MaxMovementQuantity: 1_000_000,
-  /** How far ahead "expiring soon" looks by default. */
-  DefaultExpiryHorizonDays: 7,
+  /** Highest purchase cost per unit, in poysha: 10 lakh taka, the ceiling on a selling price. */
+  MaxUnitCostPoysha: 100_000_000,
+  /** Units left that count as low where a hub has set no level of its own. */
+  DefaultLowStockLevel: 5,
+  /** Longest text the stock and pack searches accept. */
+  MaxSearchLength: 80,
+  /** Packs one search answers. A longer list means the search needs another word. */
+  VariantSearchLimit: 20,
+  /** Pack and hub lines one product can show. Far above any real catalogue. */
+  MaxProductLines: 500,
   /**
    * Postgres advisory-lock key serialising hub activation changes. Arbitrary but fixed; it must
    * never be reused by another lock.
@@ -33,6 +43,8 @@ export const InventoryAuditActions = {
   WarehouseReactivated: 'warehouse.reactivated',
   StockReceived: 'stock.received',
   StockAdjusted: 'stock.adjusted',
+  LowLevelChanged: 'stock.low_level_changed',
+  BatchCostChanged: 'stock.cost_changed',
 } as const;
 
 export const InventoryMessages = {
@@ -43,9 +55,9 @@ export const InventoryMessages = {
   /** Refusing an adjustment that would drive stock below zero. */
   InsufficientStockTemplate:
     'Only {0} units are on hand. An adjustment cannot take stock below zero.',
-  /** Refusing to remove stock that is promised to a checkout. */
+  /** Refusing to remove stock that is promised to an open order. */
   ReservedStockTemplate:
-    '{0} of the {1} units on hand are reserved for checkouts in progress and cannot be removed.',
+    '{0} of the {1} units on hand are reserved for open orders and cannot be removed until those are sent or cancelled.',
   /** A receipt must say when the goods expire, for anything perishable. */
   ExpiryRequired: 'This product is perishable, so a receipt must include the batch expiry date.',
   /** An expiry already in the past cannot be received as sellable stock. */
@@ -63,7 +75,7 @@ export const InventoryMessages = {
   StorageNotSupportedTemplate: 'This hub cannot store {0} items. Receive them into a hub that can.',
   /** Refusing to deactivate a warehouse that still holds stock. */
   WarehouseHoldsStock:
-    'This warehouse still holds stock. Transfer or write it off before deactivating.',
+    'This warehouse still holds stock. Sell it, write it off or correct the count to zero first.',
   /** Refusing to deactivate the only active hub. */
   LastActiveWarehouse:
     'This is the only active warehouse. Open or reactivate another hub before taking this one out of service.',
@@ -76,6 +88,8 @@ export const InventoryMessages = {
   /** Refusing a positive adjustment into a hub that is out of service. */
   WarehouseInactiveForAdjustment:
     'This warehouse is out of service. Reactivate it before adding stock to it.',
+  /** Returned (409) when a write-off asks for more than the batch holds. {0} = units left in it. */
+  BatchShortTemplate: 'This batch has {0} units left. Reload the page and try again.',
   /** No stock line exists yet for this warehouse and variant. */
   NoStockLine: 'No stock has ever been received for this variant at this warehouse.',
 } as const;

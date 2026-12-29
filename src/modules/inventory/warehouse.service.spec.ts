@@ -263,7 +263,8 @@ describe('WarehouseService', () => {
       expect(result).toEqual({
         ok: false,
         status: HttpStatus.CONFLICT,
-        message: 'This warehouse still holds stock. Transfer or write it off before deactivating.',
+        message:
+          'This warehouse still holds stock. Sell it, write it off or correct the count to zero first.',
       });
     });
 

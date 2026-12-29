@@ -21,11 +21,15 @@ and settles them but never redefines them.
 - **Checkout is one transaction.** The order, its lines, the stock holds, the mirrored
   `quantity_reserved` counters, the `RESERVED` movements, the opening event and the cart
   clear all commit together or not at all.
+- **Stock is checked under a lock as the order is written.** Two customers after the last unit:
+  one gets the order, the other a 409 naming the item. See "What can be sold" in the inventory
+  README for what counts as stock.
 - **Prices and addresses are snapshotted** onto the order at placement. A later catalog edit
   or a deleted address cannot rewrite what the customer agreed to.
 - **Stock settles inside the transition**, never alongside it: `DISPATCHED` commits the held
   units, `CANCELLED` and `REFUNDED` give them back — the latter only when the order had not
-  already dispatched, since those units are gone.
+  already dispatched, since those units are gone. A dispatch with too few units in date is refused
+  with a 409 and rolled back whole; staff receive fresh stock or cancel.
 
 ## How long stock stays held
 

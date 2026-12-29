@@ -3,6 +3,7 @@ import { orderDetailPath } from '../orders/query';
 import { countLabel, fill } from '../plural';
 import { promotionPath } from '../promotions/query';
 import { reviewsHref } from '../reviews/query';
+import { hubPath, productStockPath } from '../stock/query';
 import type { Activity } from './api';
 import {
   ACTIVITY_LABELS,
@@ -13,6 +14,8 @@ import {
 } from './copy';
 
 const TARGET = '{target}';
+/** Every action on a count, a level or a purchase cost, whatever table it was recorded in. */
+const STOCK_ACTION = 'stock.';
 
 /** What was done, cut where the target goes, so the target alone can be a link. */
 export interface ActivityText {
@@ -22,7 +25,7 @@ export interface ActivityText {
   after: string;
 }
 
-/** The page where a target can be seen. The portal has none for people, hubs, zones and slots. */
+/** The page where what was done can be seen. The portal has none for people, zones and slots. */
 const targetHref = ({ action, targetType, targetId, targetLabel }: Activity) => {
   if (targetId === null || targetLabel === null) {
     return undefined;
@@ -31,7 +34,9 @@ const targetHref = ({ action, targetType, targetId, targetLabel }: Activity) => 
     case 'Order':
       return orderDetailPath(targetId);
     case 'Product':
-      return productPath(targetId);
+      return action.startsWith(STOCK_ACTION) ? productStockPath(targetId) : productPath(targetId);
+    case 'Warehouse':
+      return hubPath(targetId);
     case 'Promotion':
       return promotionPath(targetId);
     case 'Category':

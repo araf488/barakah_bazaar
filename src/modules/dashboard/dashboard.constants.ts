@@ -52,8 +52,6 @@ export const DashboardThresholds = {
   FailedMessages: 24 * 60,
   /** A slot starting sooner than this with orders still in the hub is flagged. */
   SlotAlert: 60,
-  /** Units left that count as low where no reorder level is set. */
-  LowStockUnits: 5,
   ExpiringDays: 7,
   ExpiringUrgentDays: 3,
   /** Stars, and fewer, that make a rating a low one. */

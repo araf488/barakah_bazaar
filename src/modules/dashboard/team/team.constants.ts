@@ -77,6 +77,8 @@ export const ActivityKindByAction: Readonly<Record<AuditAction, ActivityKind>> =
   [InventoryAuditActions.WarehouseReactivated]: 'stock',
   [InventoryAuditActions.StockReceived]: 'stock',
   [InventoryAuditActions.StockAdjusted]: 'stock',
+  [InventoryAuditActions.LowLevelChanged]: 'stock',
+  [InventoryAuditActions.BatchCostChanged]: 'stock',
 };
 
 export const TeamConstants = {

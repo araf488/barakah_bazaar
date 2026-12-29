@@ -254,7 +254,7 @@ describe('TodayService', () => {
       await service.getStock();
 
       expect(stock.findOutOfStock).toHaveBeenCalledWith(NOW, 10);
-      expect(stock.findLow).toHaveBeenCalledWith(NOW, 5, 10);
+      expect(stock.findLow).toHaveBeenCalledWith(NOW, 10);
       expect(stock.findExpiring).toHaveBeenCalledWith(new Date('2027-01-04T02:30:00.000Z'), 10);
     });
 

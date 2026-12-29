@@ -19,8 +19,57 @@ has to be answerable in one indexed read on every product page, which summing ba
 do. `stock_movements` is the ledger that makes the two reconcilable — without it a
 discrepancy is visible but unexplainable.
 
-Available to sell = `quantityOnHand - quantityReserved`. Reserved stock is physically present
-but promised to a checkout in progress.
+## What can be sold
+
+Available to sell = `quantityOnHand - expired - quantityReserved`, never below zero, per hub and
+variant. Reserved stock is physically present but promised to an order. Expired stock is on the
+shelf too, in batches whose `expires_at` has passed, and is waiting to be written off.
+
+`sellable-stock.ts` is the one definition. The cart, checkout, dispatch and the stock list all use
+it; `availableUnits` in `stock.sql.ts` is the same rule in SQL, so change the two together. Never
+compute `onHand - reserved` anywhere else.
+
+- **Units in no batch are sellable.** A positive adjustment, or a variant received without batches,
+  has no expiry to judge.
+- **A printed expiry date means the end of that day in Dhaka.** The portal sends 23:59:59.999, and the
+  shelf-life ceiling on a receipt runs to the end of its Dhaka day, so the last good day is accepted.
+- **Checkout looks twice.** The second look, `lockStockLevels`, locks the stock rows inside the
+  order's transaction. The CHECK constraints cannot do this job: they know what is reserved, not
+  what has expired.
+- **Dispatch draws in-date batches only,** and is refused with a 409 when too few are left.
+  Expiry is compared with now, so an order whose stock expired while it waited is caught here.
+- **Adjustments still take expired batches first.** Writing off a named batch is the exact way.
+
+## Routes for stock
+
+All under `/admin/inventory`, for **SUPER_ADMIN and WAREHOUSE**.
+
+| Route                                                          | What it does                                                        |
+| -------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `GET /`                                                        | stock lines: `warehouseId`, `search`, `level`, `expiringWithinDays` |
+| `GET /variants?search=`                                        | packs a delivery can be booked for, drafts included, 20 at most     |
+| `GET /products/:productId`                                     | one product: its packs, and a line per hub                          |
+| `GET /products/:productId/batches`                             | `state=live` (default), in the order they sell, or `state=empty`    |
+| `GET /products/:productId/movements`                           | what changed the count, and who did it                              |
+| `POST /receipts`, `POST /adjustments`                          | book a delivery; correct a count                                    |
+| `POST /batches/:batchId/write-off`                             | throw away a batch, or `quantity` of it, for EXPIRY or DAMAGE       |
+| `PATCH /warehouses/:warehouseId/variants/:variantId/low-level` | how few units count as low at that hub                              |
+| `PATCH /batches/:batchId/cost`                                 | **SUPER_ADMIN only**: set or correct a purchase cost                |
+
+- **Filters run in the database** (`stock.sql.ts`), so `totalItems` counts every match. The
+  dashboard uses the same fragments, so its stock numbers and this list agree.
+- **`level=low` means some are left, but no more than the level.** A hub with no level of its own
+  uses `DefaultLowStockLevel` (5); 0 turns the alert off. `level` looks only at what is on sale in
+  an open hub: a draft that has run out is not a shortage.
+- **Only SUPER_ADMIN sees a purchase cost.** WAREHOUSE may enter one with a delivery, but no
+  response to them carries it, not even as `null`.
+- **Lock the `inventory` row before any of its batches.** Dispatch, adjustments and write-offs all
+  do (`lockStockLevels`), so they queue instead of deadlocking, and a write-off sent twice takes
+  the units once.
+- **The changed line is read inside the transaction.** Read after the commit, a failed read would
+  report a change that did happen as one to try again.
+- A new level or cost writes an `admin_audit_log` row (`stock.low_level_changed`,
+  `stock.cost_changed`) under the pack. Saving the value it already has writes nothing.
 
 ## Constraints live in Postgres, not only in code
 
@@ -103,7 +152,9 @@ warehouse/variant must move together. `consumeFefo` in `batch-consumption.ts` is
 that draws stock off batches, and **both** callers use it: manual adjustments and order
 dispatch.
 
-They did not always. Dispatch used to decrement only the aggregate, so every sale widened a
+They differ in one way: dispatch passes `inDateAt`, which leaves expired batches out.
+
+They did not always agree. Dispatch used to decrement only the aggregate, so every sale widened a
 gap between the two, and expiry picking kept selecting batches that had already been sold.
 `prisma/sql/local/check-batch-drift.sql` is a read-only diagnostic for that damage.
 

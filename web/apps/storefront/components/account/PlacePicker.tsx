@@ -20,6 +20,9 @@ export interface PlaceValue {
   area: string;
 }
 
+/** Longest place name the API accepts (UserConstants.MaxGeoNameLength). */
+const MAX_PLACE_LENGTH = 80;
+
 const SELECT =
   'min-h-12 w-full rounded-xl border border-border bg-white px-3 text-base text-ink transition focus:border-brand focus:outline-2 focus:outline-brand/30 disabled:bg-warm disabled:text-subtle aria-invalid:border-red-600';
 
@@ -34,7 +37,11 @@ interface SelectProps {
   errorId?: string;
 }
 
-/** A labelled native select: on phones it opens the system picker, which handles long lists well. */
+/**
+ * A labelled native select: on phones it opens the system picker, which handles long lists well.
+ * Until its list is in, a value already chosen stands in for it, so that saving early, or when the
+ * list cannot be loaded, does not drop what was saved before.
+ */
 function PlaceSelect({
   name,
   label,
@@ -48,26 +55,29 @@ function PlaceSelect({
   const t = useTranslations('address');
   const locale = useLocale();
   const id = useId();
+  const loading = places.status === 'loading';
+  const standIn = places.status !== 'ready' && value !== '';
 
   return (
     <div>
       <label htmlFor={id} className="mb-1.5 block text-sm font-semibold text-ink">
         {label}
       </label>
+      {/* A disabled select is left out of the form. */}
+      {loading && standIn ? <input type="hidden" name={name} value={value} /> : null}
       <select
         id={id}
         name={name}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        disabled={disabled || places.status === 'loading'}
+        disabled={disabled || loading}
         aria-invalid={invalid || undefined}
         aria-describedby={invalid && errorId ? errorId : undefined}
-        aria-busy={places.status === 'loading' || undefined}
+        aria-busy={loading || undefined}
         className={SELECT}
       >
-        <option value="">
-          {places.status === 'loading' ? t('places.loading') : t('fields.choose')}
-        </option>
+        <option value="">{loading ? t('places.loading') : t('fields.choose')}</option>
+        {standIn ? <option value={value}>{value}</option> : null}
         {places.items.map((place) => (
           <option key={place.nameEn} value={place.nameEn}>
             {locale === 'bn' && place.nameBn ? place.nameBn : place.nameEn}
@@ -160,6 +170,35 @@ function ListedLower({ value, units, areas, choose, unitInvalid, errorId }: List
   );
 }
 
+/** The two lower levels as free text, for a place the list does not have. */
+function UnlistedLower({
+  value,
+  setText,
+}: {
+  value: PlaceValue;
+  setText: (key: 'unit' | 'area') => (next: string) => void;
+}) {
+  const t = useTranslations('address');
+  return (
+    <>
+      <FreeText
+        name="unit"
+        label={t('fields.unitText')}
+        value={value.unit}
+        onChange={setText('unit')}
+        maxLength={MAX_PLACE_LENGTH}
+      />
+      <FreeText
+        name="area"
+        label={t('fields.areaText')}
+        value={value.area}
+        onChange={setText('area')}
+        maxLength={MAX_PLACE_LENGTH}
+      />
+    </>
+  );
+}
+
 function UnlistedToggle({
   checked,
   onChange,
@@ -182,35 +221,8 @@ function UnlistedToggle({
   );
 }
 
-interface PlacePickerProps {
-  initial: PlaceValue;
-  initialUnlisted: boolean;
-  /** Called with the chosen area, so the form can fill in its post code. */
-  onArea: (area: GeoArea | null) => void;
-  invalid: boolean;
-  errorId: string;
-}
-
-/** Longest place name the API accepts (UserConstants.MaxGeoNameLength). */
-const MAX_PLACE_LENGTH = 80;
-
-/**
- * Division, district, upazila or thana, then area: each list loads once the level above is
- * chosen, in the reader's language, and submits the English name the API validates. When the
- * customer's area is missing, "not in the list" keeps division and district (which delivery
- * routing needs) and turns the lower two into free text, as the API allows.
- */
-export function PlacePicker({
-  initial,
-  initialUnlisted,
-  onArea,
-  invalid,
-  errorId,
-}: PlacePickerProps) {
-  const t = useTranslations('address');
-  const [value, setValue] = useState<PlaceValue>(initial);
-  const [unlisted, setUnlisted] = useState(initialUnlisted);
-
+/** The four lists of the place chain, each loaded once the level above it is chosen. */
+const usePlaceLists = (value: PlaceValue, unlisted: boolean) => {
   const divisions = usePlaces(fetchDivisions, 'root');
   const districts = usePlaces(
     value.division ? () => fetchDistricts(value.division) : null,
@@ -224,6 +236,42 @@ export function PlacePicker({
     !unlisted && value.unit ? () => fetchAreas(value.district, value.unit) : null,
     `${value.district}|${value.unit}|${unlisted}`,
   );
+  return { divisions, districts, units, areas };
+};
+
+interface PlacePickerProps {
+  initial: PlaceValue;
+  initialUnlisted: boolean;
+  /** Leaves out "not in the list", where the API takes only a place it knows. */
+  listedOnly?: boolean | undefined;
+  /** How the fields are laid out. */
+  className?: string | undefined;
+  /** Called with the chosen area, so the form can fill in its post code. */
+  onArea: (area: GeoArea | null) => void;
+  invalid: boolean;
+  errorId: string;
+}
+
+/**
+ * Division, district, upazila or thana, then area: each list loads once the level above is
+ * chosen, in the reader's language, and submits the English name the API validates. When the
+ * customer's area is missing, "not in the list" keeps division and district (which delivery
+ * routing needs) and turns the lower two into free text, as the API allows.
+ */
+export function PlacePicker({
+  initial,
+  initialUnlisted,
+  listedOnly = false,
+  className = 'space-y-4',
+  onArea,
+  invalid,
+  errorId,
+}: PlacePickerProps) {
+  const t = useTranslations('address');
+  const [value, setValue] = useState<PlaceValue>(initial);
+  const [unlisted, setUnlisted] = useState(initialUnlisted);
+
+  const { divisions, districts, units, areas } = usePlaceLists(value, unlisted);
 
   const choose = (level: keyof PlaceValue, next: string) => {
     const order: (keyof PlaceValue)[] = ['division', 'district', 'unit', 'area'];
@@ -239,9 +287,14 @@ export function PlacePicker({
   const missing = (key: keyof PlaceValue) => invalid && !value[key];
   const setText = (key: 'unit' | 'area') => (next: string) =>
     setValue((c) => ({ ...c, [key]: next }));
+  const toggleUnlisted = (checked: boolean) => {
+    setUnlisted(checked);
+    setValue((c) => ({ ...c, unit: '', area: '' }));
+    onArea(null);
+  };
 
   return (
-    <fieldset className="space-y-4">
+    <fieldset className={className}>
       <PlaceSelect
         name="division"
         label={t('fields.division')}
@@ -263,22 +316,7 @@ export function PlacePicker({
         errorId={errorId}
       />
       {unlisted ? (
-        <>
-          <FreeText
-            name="unit"
-            label={t('fields.unitText')}
-            value={value.unit}
-            onChange={setText('unit')}
-            maxLength={MAX_PLACE_LENGTH}
-          />
-          <FreeText
-            name="area"
-            label={t('fields.areaText')}
-            value={value.area}
-            onChange={setText('area')}
-            maxLength={MAX_PLACE_LENGTH}
-          />
-        </>
+        <UnlistedLower value={value} setText={setText} />
       ) : (
         <ListedLower
           value={value}
@@ -289,14 +327,7 @@ export function PlacePicker({
           errorId={errorId}
         />
       )}
-      <UnlistedToggle
-        checked={unlisted}
-        onChange={(checked) => {
-          setUnlisted(checked);
-          setValue((c) => ({ ...c, unit: '', area: '' }));
-          onArea(null);
-        }}
-      />
+      {listedOnly ? null : <UnlistedToggle checked={unlisted} onChange={toggleUnlisted} />}
     </fieldset>
   );
 }

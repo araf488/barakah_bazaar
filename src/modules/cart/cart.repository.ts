@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { Cart, CartItem, Prisma } from '../../infra/prisma/prisma-client';
 import { PrismaService } from '../../infra/prisma/prisma.service';
+import { readSellableStock } from '../inventory/sellable-stock';
 
 /** `undefined` = no such row for this owner; `null` = the query failed. */
 export type CartItemResult = CartItem | null | undefined;
@@ -170,25 +171,16 @@ export class CartRepository {
   /**
    * Sellable units per variant, summed across active warehouses.
    *
-   * One query for every line on the basket rather than one per line — a basket is re-read on
-   * every page view, so an N+1 here is felt on the busiest route in the shop.
+   * Two queries whatever the size of the basket: it is re-read on every page view, so one per
+   * line would be felt on the busiest route in the shop.
    */
   async availableByVariant(variantIds: readonly string[]): Promise<Map<string, number> | null> {
     try {
-      if (variantIds.length === 0) {
-        return new Map();
-      }
-
-      const rows = await this.prisma.inventory.findMany({
-        where: { variantId: { in: [...variantIds] }, warehouse: { isActive: true } },
-        select: { variantId: true, quantityOnHand: true, quantityReserved: true },
-      });
-
+      const stock = await readSellableStock(this.prisma, variantIds, new Date());
       const available = new Map<string, number>();
 
-      rows.forEach((row) => {
-        const current = available.get(row.variantId) ?? 0;
-        available.set(row.variantId, current + row.quantityOnHand - row.quantityReserved);
+      stock.forEach(({ variantId, units }) => {
+        available.set(variantId, (available.get(variantId) ?? 0) + units);
       });
 
       return available;

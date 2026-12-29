@@ -46,8 +46,8 @@ export function AdminInput({
   onChange,
   ...common
 }: Common & {
-  /** `datetime-local` for a date and time; anything else is plain text. */
-  type?: 'text' | 'datetime-local' | undefined;
+  /** `date` or `datetime-local` for the browser's own picker; anything else is plain text. */
+  type?: 'text' | 'date' | 'datetime-local' | undefined;
   defaultValue?: string | undefined;
   maxLength?: number | undefined;
   inputMode?: 'decimal' | 'numeric' | 'url' | undefined;
@@ -139,11 +139,14 @@ export function AdminSelect({
 export function AdminCheckbox({
   label,
   name,
+  value,
   defaultChecked,
   onChange,
 }: {
   label: string;
   name: string;
+  /** What it sends when ticked, for one of several under the same name. */
+  value?: string | undefined;
   defaultChecked?: boolean | undefined;
   onChange?: ((checked: boolean) => void) | undefined;
 }) {
@@ -154,6 +157,7 @@ export function AdminCheckbox({
         id={id}
         type="checkbox"
         name={name}
+        value={value}
         defaultChecked={defaultChecked}
         onChange={onChange ? (event) => onChange(event.target.checked) : undefined}
         className="size-5 shrink-0 accent-brand"

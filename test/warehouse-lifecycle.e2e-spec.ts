@@ -64,7 +64,7 @@ const WAREHOUSE_INACTIVE_FOR_ADJUSTMENT =
 const LAST_CHILLED =
   'This is the only active hub that can store CHILLED items. Open or reactivate another CHILLED-capable hub first.';
 const HOLDS_STOCK =
-  'This warehouse still holds stock. Transfer or write it off before deactivating.';
+  'This warehouse still holds stock. Sell it, write it off or correct the count to zero first.';
 
 /**
  * The WAREHOUSE hub lifecycle against a real Postgres.

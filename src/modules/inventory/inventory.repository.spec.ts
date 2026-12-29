@@ -33,6 +33,8 @@ const adjustment: AdjustmentData = {
   actorId: 'user-1',
 };
 
+const LINE = { variantId: 'var-1', quantityOnHand: 15 };
+
 /** The SQL text of a tagged-template `$executeRaw` call, placeholders joined as `?`. */
 const sqlOf = (mock: jest.Mock, call = 0): { sql: string; values: unknown[] } => {
   const [strings, ...values] = mock.mock.calls[call] as [string[], ...unknown[]];
@@ -60,9 +62,10 @@ const countFrom =
 describe('InventoryRepository', () => {
   let tx: {
     $executeRaw: jest.Mock;
+    $queryRaw: jest.Mock;
     warehouse: { findUniqueOrThrow: jest.Mock; count: jest.Mock; update: jest.Mock };
     inventory: { aggregate: jest.Mock; upsert: jest.Mock; update: jest.Mock };
-    inventoryBatch: { create: jest.Mock; findMany: jest.Mock; update: jest.Mock };
+    inventoryBatch: Record<'create' | 'findMany' | 'groupBy' | 'update', jest.Mock>;
     stockMovement: { create: jest.Mock };
   };
   let prisma: { $transaction: jest.Mock };
@@ -75,6 +78,11 @@ describe('InventoryRepository', () => {
   beforeEach(() => {
     tx = {
       $executeRaw: jest.fn().mockResolvedValue(1),
+      // The stock row under its lock, then the line read back.
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValueOnce([{ variantId: 'var-1', onHand: 10, reserved: 2 }])
+        .mockResolvedValueOnce([LINE]),
       warehouse: {
         findUniqueOrThrow: jest.fn().mockResolvedValue(warehouse()),
         count: jest.fn(),
@@ -88,6 +96,7 @@ describe('InventoryRepository', () => {
       inventoryBatch: {
         create: jest.fn().mockResolvedValue({ id: 'batch-1' }),
         findMany: jest.fn().mockResolvedValue([]),
+        groupBy: jest.fn().mockResolvedValue([]),
         update: jest.fn().mockResolvedValue({}),
       },
       stockMovement: { create: jest.fn().mockResolvedValue({}) },
@@ -534,7 +543,7 @@ describe('InventoryRepository', () => {
 
       const result = await repository.adjust({ ...adjustment, delta: -3 });
 
-      expect(result).toEqual({ kind: 'adjusted', inventory: { quantityOnHand: 15 } });
+      expect(result).toEqual({ kind: 'adjusted', line: LINE });
       expect(tx.warehouse.findUniqueOrThrow).not.toHaveBeenCalled();
       expect(tx.inventory.update).toHaveBeenCalledTimes(1);
       expect(tx.stockMovement.create).toHaveBeenCalledTimes(1);
@@ -543,9 +552,45 @@ describe('InventoryRepository', () => {
     it('books a positive adjustment into an active hub', async () => {
       const result = await repository.adjust(adjustment);
 
-      expect(result).toEqual({ kind: 'adjusted', inventory: { quantityOnHand: 15 } });
+      expect(result).toEqual({ kind: 'adjusted', line: LINE });
       expect(tx.inventory.update).toHaveBeenCalledTimes(1);
       expect(tx.stockMovement.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('locks the stock row before it touches a batch, as a dispatch does', async () => {
+      await repository.adjust({ ...adjustment, delta: -3 });
+
+      const [lock, readBack] = tx.$queryRaw.mock.invocationCallOrder;
+      const batches = tx.inventoryBatch.findMany.mock.invocationCallOrder[0];
+      expect(sqlOf(tx.$queryRaw).sql).toContain('FOR UPDATE');
+      expect(lock).toBeLessThan(batches);
+      expect(readBack).toBeGreaterThan(tx.stockMovement.create.mock.invocationCallOrder[0]);
+    });
+
+    it('refuses, writing nothing, to take units reserved by orders', async () => {
+      const result = await repository.adjust({ ...adjustment, delta: -9 });
+
+      expect(result).toEqual({
+        kind: 'refused',
+        refusal: { kind: 'not-enough', onHand: 10, reserved: 2 },
+      });
+      expect(tx.inventory.update).not.toHaveBeenCalled();
+      expect(tx.stockMovement.create).not.toHaveBeenCalled();
+    });
+
+    it('takes everything that is not reserved', async () => {
+      const result = await repository.adjust({ ...adjustment, delta: -8 });
+
+      expect(result).toEqual({ kind: 'adjusted', line: LINE });
+    });
+
+    it.each([5, -5])('refuses %i units where the hub never stocked it', async (delta) => {
+      tx.$queryRaw.mockReset().mockResolvedValue([]);
+
+      const result = await repository.adjust({ ...adjustment, delta });
+
+      expect(result).toEqual({ kind: 'refused', refusal: { kind: 'no-line' } });
+      expect(tx.inventory.update).not.toHaveBeenCalled();
     });
 
     it('reports null on a database fault', async () => {
@@ -558,6 +603,56 @@ describe('InventoryRepository', () => {
         { err: expect.any(Error), warehouseId: 'wh-1', variantId: 'var-1' },
         'Exception occurred in InventoryRepository.adjust',
       );
+    });
+  });
+
+  describe('findSellable', () => {
+    const line = {
+      warehouseId: 'wh-1',
+      variantId: 'var-1',
+      quantityOnHand: 10,
+      quantityReserved: 2,
+    };
+    let reads: {
+      $transaction: jest.Mock;
+      inventory: { findMany: jest.Mock; count: jest.Mock };
+      inventoryBatch: { findMany: jest.Mock; groupBy: jest.Mock };
+    };
+
+    beforeEach(() => {
+      reads = {
+        $transaction: jest.fn((queries: Promise<unknown>[]) => Promise.all(queries)),
+        inventory: {
+          findMany: jest.fn().mockResolvedValue([line]),
+          count: jest.fn().mockResolvedValue(1),
+        },
+        inventoryBatch: {
+          findMany: jest.fn().mockResolvedValue([]),
+          groupBy: jest
+            .fn()
+            .mockResolvedValue([
+              { warehouseId: 'wh-1', variantId: 'var-1', _sum: { quantity: 3 } },
+            ]),
+        },
+      };
+      repository = new InventoryRepository(
+        reads as unknown as PrismaService,
+        auditLog as unknown as AuditLogRepository,
+        logger,
+      );
+    });
+
+    it('answers what can be sold, expired and reserved units left out', async () => {
+      await expect(repository.findSellable(['var-1'])).resolves.toEqual([
+        { warehouseId: 'wh-1', variantId: 'var-1', units: 5 },
+      ]);
+    });
+
+    it('answers null and logs when either read fails', async () => {
+      reads.inventoryBatch.groupBy.mockRejectedValue(new Error('connection reset'));
+
+      await expect(repository.findSellable(['var-1'])).resolves.toBeNull();
+      expect(logger.error).toHaveBeenCalledTimes(1);
     });
   });
 });

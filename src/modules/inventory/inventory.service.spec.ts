@@ -5,7 +5,7 @@ import { StockMovementReason, UserRole, StorageType } from '../../infra/prisma/p
 import { createMockLogger } from '../../../test/support/mocks';
 import { AdminCatalogRepository } from '../admin/admin-catalog.repository';
 import { AuthService } from '../auth/auth.service';
-import { AdjustStockDto, ReceiveStockDto, StockQueryDto } from './dto/inventory.dto';
+import { AdjustStockDto, ReceiveStockDto } from './dto/inventory.dto';
 import { InventoryRepository } from './inventory.repository';
 import { InventoryService } from './inventory.service';
 
@@ -20,16 +20,7 @@ const WAREHOUSE = 'wh-1';
 const VARIANT = 'var-1';
 const TOMORROW = new Date(Date.now() + 86_400_000).toISOString();
 
-const stockRow = (overrides = {}) => ({
-  warehouseId: WAREHOUSE,
-  variantId: VARIANT,
-  quantityOnHand: 20,
-  quantityReserved: 5,
-  reorderLevel: 10,
-  warehouse: { id: WAREHOUSE, code: 'DHK-GUL' },
-  variant: { id: VARIANT, sku: 'ALM-500', nameEn: '500g', product: { nameEn: 'Almonds' } },
-  ...overrides,
-});
+const LINE = { variantId: VARIANT, quantityOnHand: 17 };
 
 const receiveDto = (overrides: Partial<ReceiveStockDto> = {}): ReceiveStockDto =>
   Object.assign(new ReceiveStockDto(), {
@@ -58,16 +49,11 @@ describe('InventoryService', () => {
 
   beforeEach(() => {
     repository = {
-      findStock: jest.fn().mockResolvedValue({ quantityOnHand: 20, quantityReserved: 5 }),
-      findPage: jest
-        .fn()
-        .mockResolvedValue({ items: [stockRow()], total: 1, nextExpiry: new Map() }),
       receive: jest.fn().mockResolvedValue({
         kind: 'received',
         batch: { id: 'batch-1', createdAt: new Date() },
       }),
-      adjust: jest.fn().mockResolvedValue({ kind: 'adjusted', inventory: { quantityOnHand: 17 } }),
-      listMovements: jest.fn().mockResolvedValue([]),
+      adjust: jest.fn().mockResolvedValue({ kind: 'adjusted', line: LINE }),
       findWarehouseById: jest.fn().mockResolvedValue({
         id: 'wh-1',
         isActive: true,
@@ -95,95 +81,6 @@ describe('InventoryService', () => {
       authService as unknown as AuthService,
       logger,
     );
-  });
-
-  describe('listStock', () => {
-    const query = (overrides: Partial<StockQueryDto> = {}) =>
-      Object.assign(new StockQueryDto(), overrides);
-
-    it('computes available as on-hand minus reserved', async () => {
-      const result = await service.listStock(query());
-
-      expect(result.ok && result.data.items[0]).toEqual(
-        expect.objectContaining({ quantityOnHand: 20, quantityReserved: 5, quantityAvailable: 15 }),
-      );
-    });
-
-    it('flags a line as low against AVAILABLE, not on-hand', async () => {
-      // 20 on hand looks healthy against a reorder level of 18, but 5 are already promised.
-      repository.findPage.mockResolvedValue({
-        items: [stockRow({ reorderLevel: 18 })],
-        total: 1,
-        nextExpiry: new Map(),
-      });
-
-      const result = await service.listStock(query());
-
-      expect(result.ok && result.data.items[0].isLow).toBe(true);
-    });
-
-    it('does not flag a line with no reorder level', async () => {
-      repository.findPage.mockResolvedValue({
-        items: [stockRow({ reorderLevel: null })],
-        total: 1,
-        nextExpiry: new Map(),
-      });
-
-      const result = await service.listStock(query());
-
-      expect(result.ok && result.data.items[0].isLow).toBe(false);
-    });
-
-    it('filters to low stock when asked', async () => {
-      repository.findPage.mockResolvedValue({
-        items: [stockRow({ reorderLevel: 1 }), stockRow({ variantId: 'v2', reorderLevel: 99 })],
-        total: 2,
-        nextExpiry: new Map(),
-      });
-
-      const result = await service.listStock(query({ lowStockOnly: true }));
-
-      expect(result.ok && result.data.items).toHaveLength(1);
-    });
-
-    it('surfaces the earliest expiry for a line', async () => {
-      const expiry = new Date('2026-09-05T00:00:00.000Z');
-      repository.findPage.mockResolvedValue({
-        items: [stockRow()],
-        total: 1,
-        nextExpiry: new Map([[`${WAREHOUSE}:${VARIANT}`, expiry]]),
-      });
-
-      const result = await service.listStock(query());
-
-      expect(result.ok && result.data.items[0].nextExpiryAt).toEqual(expiry);
-    });
-
-    it('filters to lines expiring within the horizon', async () => {
-      const soon = new Date(Date.now() + 2 * 86_400_000);
-      const later = new Date(Date.now() + 60 * 86_400_000);
-      repository.findPage.mockResolvedValue({
-        items: [stockRow(), stockRow({ variantId: 'v2' })],
-        total: 2,
-        nextExpiry: new Map([
-          [`${WAREHOUSE}:${VARIANT}`, soon],
-          [`${WAREHOUSE}:v2`, later],
-        ]),
-      });
-
-      const result = await service.listStock(query({ expiringWithinDays: 7 }));
-
-      expect(result.ok && result.data.items).toHaveLength(1);
-      expect(result.ok && result.data.items[0].variantId).toBe(VARIANT);
-    });
-
-    it('answers 503 when the read failed', async () => {
-      repository.findPage.mockResolvedValue(null);
-
-      const result = await service.listStock(query());
-
-      expect(!result.ok && result.status).toBe(HttpStatus.SERVICE_UNAVAILABLE);
-    });
   });
 
   describe('receiveStock', () => {
@@ -299,51 +196,51 @@ describe('InventoryService', () => {
   });
 
   describe('adjustStock', () => {
-    it('applies a correction', async () => {
+    it('answers with the line as the change left it, without a second read', async () => {
       const result = await service.adjustStock(staff, adjustDto());
 
-      expect(result.ok).toBe(true);
-      expect(repository.adjust.mock.calls[0][0].delta).toBe(-3);
-      expect(repository.adjust.mock.calls[0][0].note).toBe('Crushed in transit');
-    });
-
-    it('refuses a removal larger than what is on hand', async () => {
-      const result = await service.adjustStock(staff, adjustDto({ delta: -50 }));
-
-      expect(result).toEqual({
-        ok: false,
-        status: HttpStatus.CONFLICT,
-        message: 'Only 20 units are on hand. An adjustment cannot take stock below zero.',
-      });
-      expect(repository.adjust).not.toHaveBeenCalled();
-    });
-
-    it('refuses a removal that would eat into reserved stock', async () => {
-      // The units are physically there, which is exactly why an adjustment would take them
-      // and oversell a checkout already in progress.
-      const result = await service.adjustStock(staff, adjustDto({ delta: -18 }));
-
-      expect(result).toEqual({
-        ok: false,
-        status: HttpStatus.CONFLICT,
-        message:
-          '5 of the 20 units on hand are reserved for checkouts in progress and cannot be removed.',
+      expect(result).toEqual({ ok: true, data: { variantId: 'var-1', quantityOnHand: 17 } });
+      expect(repository.adjust).toHaveBeenCalledWith({
+        warehouseId: 'wh-1',
+        variantId: 'var-1',
+        delta: -3,
+        reason: 'DAMAGE',
+        note: 'Crushed in transit',
+        actorId: 'user-1',
       });
     });
 
-    it('allows a removal down to exactly the reserved level', async () => {
-      const result = await service.adjustStock(staff, adjustDto({ delta: -15 }));
+    it.each([
+      [
+        'more than is on hand',
+        -50,
+        { kind: 'not-enough', onHand: 20, reserved: 5 },
+        409,
+        'Only 20 units are on hand. An adjustment cannot take stock below zero.',
+      ],
+      [
+        'units reserved by orders',
+        -18,
+        { kind: 'not-enough', onHand: 20, reserved: 5 },
+        409,
+        '5 of the 20 units on hand are reserved for open orders and cannot be removed until those are sent or cancelled.',
+      ],
+      [
+        'from a hub that never had any',
+        -1,
+        { kind: 'no-line' },
+        404,
+        'No stock has ever been received for this variant at this warehouse.',
+      ],
+    ])('says why it did not remove %s', async (_label, delta, refusal, status, message) => {
+      repository.adjust.mockResolvedValue({ kind: 'refused', refusal });
 
-      expect(result.ok).toBe(true);
+      const result = await service.adjustStock(staff, adjustDto({ delta }));
+
+      expect(result).toEqual({ ok: false, status, message });
     });
 
-    it('never blocks a positive adjustment', async () => {
-      const result = await service.adjustStock(staff, adjustDto({ delta: 500 }));
-
-      expect(result.ok).toBe(true);
-    });
-
-    it('answers 409 when the hub went out of service under the locked write', async () => {
+    it('answers 409 when the hub is out of service', async () => {
       repository.adjust.mockResolvedValue({ kind: 'warehouse-inactive' });
 
       const result = await service.adjustStock(staff, adjustDto({ delta: 5 }));
@@ -353,7 +250,6 @@ describe('InventoryService', () => {
         status: HttpStatus.CONFLICT,
         message: 'This warehouse is out of service. Reactivate it before adding stock to it.',
       });
-      expect(repository.findPage).not.toHaveBeenCalled();
     });
 
     it('answers 503 when the adjustment write faults', async () => {
@@ -362,19 +258,15 @@ describe('InventoryService', () => {
       const result = await service.adjustStock(staff, adjustDto());
 
       expect(!result.ok && result.status).toBe(HttpStatus.SERVICE_UNAVAILABLE);
-      expect(repository.findPage).not.toHaveBeenCalled();
     });
 
-    it('answers 404 when no stock line exists yet', async () => {
-      repository.findStock.mockResolvedValue(undefined);
+    it('answers 500 and logs when something throws', async () => {
+      repository.adjust.mockRejectedValue(new Error('boom'));
 
       const result = await service.adjustStock(staff, adjustDto());
 
-      expect(result).toEqual({
-        ok: false,
-        status: HttpStatus.NOT_FOUND,
-        message: 'No stock has ever been received for this variant at this warehouse.',
-      });
+      expect(!result.ok && result.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+      expect(logger.error).toHaveBeenCalledTimes(1);
     });
 
     it('passes a disabled staff account through without writing', async () => {
@@ -388,35 +280,6 @@ describe('InventoryService', () => {
 
       expect(!result.ok && result.status).toBe(HttpStatus.FORBIDDEN);
       expect(repository.adjust).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('listMovements', () => {
-    it('returns the ledger', async () => {
-      repository.listMovements.mockResolvedValue([
-        {
-          id: 'mv-1',
-          delta: -3,
-          reason: StockMovementReason.DAMAGE,
-          note: 'Crushed',
-          actorId: 'user-1',
-          referenceType: null,
-          referenceId: null,
-          createdAt: new Date(),
-        },
-      ]);
-
-      const result = await service.listMovements(WAREHOUSE, VARIANT);
-
-      expect(result.ok && result.data[0].reason).toBe(StockMovementReason.DAMAGE);
-    });
-
-    it('answers 503 when the read failed', async () => {
-      repository.listMovements.mockResolvedValue(null);
-
-      const result = await service.listMovements(WAREHOUSE, VARIANT);
-
-      expect(!result.ok && result.status).toBe(HttpStatus.SERVICE_UNAVAILABLE);
     });
   });
 
@@ -445,6 +308,36 @@ describe('InventoryService', () => {
           'That expiry is more than 72 hours away, which is longer than this product keeps. Check the date on the batch.',
       });
       expect(repository.receive).not.toHaveBeenCalled();
+    });
+
+    describe('when the shelf life runs out part-way through a day', () => {
+      // 10:00 on 29 Dec in Dhaka, so 72 hours ends at 10:00 on 1 Jan.
+      beforeEach(() => {
+        jest.useFakeTimers({ now: new Date('2026-12-29T04:00:00.000Z') });
+        catalog.findProductById.mockResolvedValue(product());
+      });
+      afterEach(() => jest.useRealTimers());
+
+      it('accepts that day, because a printed date means the end of it', async () => {
+        const result = await service.receiveStock(
+          staff,
+          receiveDto({ expiresAt: '2027-01-01T23:59:59.999+06:00' }),
+        );
+
+        expect(result.ok).toBe(true);
+      });
+
+      it('refuses the day after', async () => {
+        const result = await service.receiveStock(
+          staff,
+          receiveDto({ expiresAt: '2027-01-02T00:00:00.000+06:00' }),
+        );
+
+        expect(!result.ok && result.message).toBe(
+          'That expiry is more than 72 hours away, which is longer than this product keeps. Check the date on the batch.',
+        );
+        expect(repository.receive).not.toHaveBeenCalled();
+      });
     });
 
     it('accepts an expiry inside the shelf life', async () => {

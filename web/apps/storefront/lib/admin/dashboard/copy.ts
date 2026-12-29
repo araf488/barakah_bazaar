@@ -75,7 +75,7 @@ export const PROBLEM_LABELS: Readonly<Record<keyof Problems, CountForms>> = {
 export const STOCK_COPY = {
   title: 'Stock',
   what: 'the stock alerts',
-  caption: 'Low means 5 or fewer left, unless the product has its own limit.',
+  caption: 'Low means 5 or fewer left, unless the hub has its own level.',
   outOfStock: 'Out of stock',
   low: 'Low',
   expiring: 'Expiring within 7 days',
@@ -428,6 +428,8 @@ export const ACTIVITY_LABELS: Readonly<Record<string, string>> = {
   'delivery_zone.updated': 'edited {target}',
   'delivery_slot.created': 'added {target}',
   'delivery_slot.updated': 'edited {target}',
+  'stock.low_level_changed': 'changed the low-stock level of {target}',
+  'stock.cost_changed': 'changed what {target} cost to buy',
   'warehouse.created': 'added {target}',
   'warehouse.updated': 'edited {target}',
   'warehouse.deactivated': 'switched off {target}',

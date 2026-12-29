@@ -305,6 +305,17 @@ describe('Dashboard products, promotions and customers (end to end)', () => {
       const soldLately = await seedProduct('Sold lately');
       await seedOrder({ placedAt: ago(20) }, { of: soldLately });
       await seedProduct('All reserved', { stock: 5, reserved: 5 });
+      const partlyExpired = await seedProduct('Partly expired', { stock: 6 });
+      const allExpired = await seedProduct('All expired', { stock: 5 });
+      await prisma.inventoryBatch.createMany({
+        data: [partlyExpired, allExpired].map(({ id }) => ({
+          warehouseId: hub.id,
+          variantId: id,
+          quantity: 5,
+          receivedAt: ago(60),
+          expiresAt: ago(1),
+        })),
+      });
       await seedProduct('Draft', { publishedAt: null });
       await seedProduct('Withdrawn', { isActive: false });
       const { id: dropped } = await seedProduct('Size dropped');
@@ -329,10 +340,11 @@ describe('Dashboard products, promotions and customers (end to end)', () => {
 
       const { notSelling } = await read<CatalogBody>('catalog?range=today');
 
-      expect(notSelling.total).toBe(2);
+      expect(notSelling.total).toBe(3);
       expect(notSelling.items).toEqual([
         { productId: cancelledOnly.productId, name: 'Cancelled only', available: 9 },
         { productId: soldLongAgo.productId, name: 'Sold long ago', available: 7 },
+        { productId: partlyExpired.productId, name: 'Partly expired', available: 1 },
       ]);
     });
 

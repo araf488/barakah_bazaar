@@ -496,6 +496,35 @@ describe('Dashboard today sections (end to end)', () => {
       ]);
     });
 
+    it('counts expired units as gone, as the shop does', async () => {
+      const expire = async (variantId: string, quantity: number): Promise<void> => {
+        await prisma.inventoryBatch.create({
+          data: {
+            warehouseId: hub.id,
+            variantId,
+            quantity,
+            receivedAt: minutesAgo(60 * 24 * 30),
+            expiresAt: minutesAgo(1),
+          },
+        });
+      };
+      await expire(await seedShelf({ name: 'All expired', onHand: 40 }), 40);
+      const mostly = await seedShelf({ name: 'Mostly expired', onHand: 40, reserved: 2 });
+      await expire(mostly, 20);
+      await expire(mostly, 15);
+
+      const response = await get('stock', await signIn(UserRole.WAREHOUSE));
+
+      const { outOfStock, low } = response.body as Record<
+        'outOfStock' | 'low',
+        { items: { name: string; available: number }[] }
+      >;
+      expect(outOfStock.items.map((item) => [item.name, item.available])).toEqual([
+        ['All expired', 0],
+      ]);
+      expect(low.items.map((item) => [item.name, item.available])).toEqual([['Mostly expired', 3]]);
+    });
+
     it('leaves out what is no longer sold and hubs that are closed', async () => {
       const closed = await seedClosedHub();
       await seedShelf({ name: 'Withdrawn', onHand: 0, productActive: false });

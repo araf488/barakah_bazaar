@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  Boxes,
   LayoutDashboard,
   type LucideIcon,
   MessageSquareText,
@@ -19,6 +20,7 @@ const ICONS: Readonly<Record<AdminSectionKey, LucideIcon>> = {
   overview: LayoutDashboard,
   orders: Package,
   payments: Wallet,
+  stock: Boxes,
   catalog: Store,
   promotions: TicketPercent,
   reviews: MessageSquareText,

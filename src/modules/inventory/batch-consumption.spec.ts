@@ -33,6 +33,19 @@ describe('consumeFefo', () => {
     });
   });
 
+  it('leaves out expired batches, but not undated ones, when told what is in date', async () => {
+    const now = new Date('2026-12-28T06:00:00.000Z');
+
+    await consumeFefo(client(), 'wh-1', 'var-1', 5, { inDateAt: now });
+
+    expect(tx.inventoryBatch.findMany.mock.calls[0][0].where).toEqual({
+      warehouseId: 'wh-1',
+      variantId: 'var-1',
+      quantity: { gt: 0 },
+      OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+    });
+  });
+
   it('takes everything from one batch when it covers the whole quantity', async () => {
     tx.inventoryBatch.findMany.mockResolvedValue([batch('b1', 10)]);
 

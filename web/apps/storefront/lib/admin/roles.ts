@@ -24,8 +24,11 @@ export const ORDER_ROLES: readonly StaffRole[] = ['SUPER_ADMIN', 'OPS'];
 /** Who edits the catalog, promotions and reviews: the API's `@Roles(SUPER_ADMIN, MARKETING)`. */
 export const CATALOG_ROLES: readonly StaffRole[] = ['SUPER_ADMIN', 'MARKETING'];
 
+/** Who runs the stock: the API's `@Roles(SUPER_ADMIN, WAREHOUSE)` on `/admin/inventory`. */
+export const STOCK_ROLES: readonly StaffRole[] = ['SUPER_ADMIN', 'WAREHOUSE'];
+
 export type AdminSectionKey =
-  'overview' | 'orders' | 'payments' | 'catalog' | 'promotions' | 'reviews';
+  'overview' | 'orders' | 'payments' | 'stock' | 'catalog' | 'promotions' | 'reviews';
 
 export interface AdminSection {
   key: AdminSectionKey;
@@ -43,6 +46,7 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
   { key: 'overview', label: 'Overview', path: '/admin' },
   { key: 'orders', label: 'Orders', path: '/admin/orders', roles: ORDER_ROLES },
   { key: 'payments', label: 'Payments', path: '/admin/payments', roles: ORDER_ROLES },
+  { key: 'stock', label: 'Stock', path: '/admin/stock', roles: STOCK_ROLES },
   { key: 'catalog', label: 'Catalog', path: '/admin/catalog', roles: CATALOG_ROLES },
   { key: 'promotions', label: 'Promotions', path: '/admin/promotions', roles: CATALOG_ROLES },
   { key: 'reviews', label: 'Reviews', path: '/admin/reviews', roles: CATALOG_ROLES },

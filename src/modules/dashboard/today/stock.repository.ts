@@ -2,7 +2,14 @@ import { Injectable } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { Prisma } from '../../../infra/prisma/prisma-client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
-import { availableUnits, Counted, splitTotal } from '../dashboard.sql';
+import {
+  availableUnits,
+  isLowStock,
+  isOnSale,
+  isOutOfStock,
+  joinExpiredUnits,
+} from '../../inventory/stock.sql';
+import { Counted, splitTotal } from '../dashboard.sql';
 
 interface StockLine {
   readonly productId: string;
@@ -20,8 +27,6 @@ export interface ExpiringRow extends StockLine {
   readonly expiresAt: Date;
 }
 
-const AVAILABLE = availableUnits();
-
 /**
  * Stock that needs attention, per hub. Read-only; every method answers `null` when the database
  * could not be read.
@@ -35,24 +40,17 @@ export class StockRepository {
 
   async findOutOfStock(now: Date, take: number): Promise<Counted<StockLevelRow> | null> {
     try {
-      const level = Prisma.sql`${AVAILABLE} <= 0`;
-      return await this.levels(level, Prisma.sql`p.name_en`, now, take);
+      return await this.levels(isOutOfStock(), Prisma.sql`p.name_en`, now, take);
     } catch (error) {
       this.logger.error({ err: error }, 'Exception occurred in StockRepository.findOutOfStock');
       return null;
     }
   }
 
-  /** Lowest first. `defaultLevel` is what counts as low where no reorder level has been set. */
-  async findLow(
-    now: Date,
-    defaultLevel: number,
-    take: number,
-  ): Promise<Counted<StockLevelRow> | null> {
+  /** Lowest first. */
+  async findLow(now: Date, take: number): Promise<Counted<StockLevelRow> | null> {
     try {
-      const level = Prisma.sql`${AVAILABLE} > 0
-        AND ${AVAILABLE} <= COALESCE(i.reorder_level, ${defaultLevel}::int)`;
-      return await this.levels(level, Prisma.sql`${AVAILABLE}, p.name_en`, now, take);
+      return await this.levels(isLowStock(), Prisma.sql`available, p.name_en`, now, take);
     } catch (error) {
       this.logger.error({ err: error }, 'Exception occurred in StockRepository.findLow');
       return null;
@@ -93,12 +91,13 @@ export class StockRepository {
   ): Promise<Counted<StockLevelRow>> {
     const rows = await this.prisma.$queryRaw<(StockLevelRow & { total: number })[]>(Prisma.sql`
       SELECT p.id::text AS "productId", p.name_en AS name, v.name_en AS variant,
-        w.name_en AS warehouse, ${AVAILABLE}::int AS available, (COUNT(*) OVER ())::int AS total
+        w.name_en AS warehouse, ${availableUnits()} AS available, (COUNT(*) OVER ())::int AS total
       FROM inventory i
+      ${joinExpiredUnits(now)}
       JOIN product_variants v ON v.id = i.variant_id
       JOIN products p ON p.id = v.product_id
       JOIN warehouses w ON w.id = i.warehouse_id
-      WHERE ${level} AND v.is_active AND w.is_active AND p.is_active AND p.published_at <= ${now}
+      WHERE ${level} AND ${isOnSale(now)} AND w.is_active
       ORDER BY ${order}, i.id
       LIMIT ${take}`);
 

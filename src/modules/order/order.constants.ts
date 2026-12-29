@@ -78,7 +78,10 @@ export const OrderMessages = {
   /** Prices moved since the items were added and the customer has not confirmed. */
   PricesChanged:
     'Some prices have changed since you added these items. Review your basket and try again.',
-  /** {0} = item name, {1} = units available. */
+  /**
+   * Returned (409) when an item has run out at every hub, or somebody else took the last units
+   * while this order was being placed. {0} = units available, {1} = item name.
+   */
   InsufficientStockTemplate: 'Only {0} of "{1}" left in stock. Adjust your basket and try again.',
   /** Nowhere to fulfil the order from. */
   NoWarehouse: 'We cannot deliver to that address right now.',
@@ -100,6 +103,12 @@ export const OrderMessages = {
    */
   OrderChangedConcurrently:
     'This order changed while you were working on it. Reload it and try again.',
+  /**
+   * Returned (409) to staff when an order cannot leave because too few of its units are in date.
+   * {0} = units in date, {1} = item name.
+   */
+  NotEnoughInDateTemplate:
+    'Only {0} of "{1}" at this hub are in date, too few for this order. Receive fresh stock, or cancel the order.',
   /** The sweep cancelled an order nobody acted on. */
   AbandonedBySweep:
     'Cancelled automatically: the order was not confirmed in time and the stock was returned.',

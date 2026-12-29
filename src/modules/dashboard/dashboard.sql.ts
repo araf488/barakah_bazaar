@@ -39,10 +39,6 @@ export const refundedPoysha = (): Prisma.Sql => Prisma.sql`(
     AND p.status::text = ${PaymentTransactionStatus.CAPTURED}
 )`;
 
-/** What the shelf holds less what orders have reserved. Expects `inventory` under the alias `i`. */
-export const availableUnits = (): Prisma.Sql =>
-  Prisma.sql`(i.quantity_on_hand - i.quantity_reserved)`;
-
 /**
  * The Dhaka day (`YYYY-MM-DD`) or hour (`HH`) a timestamp falls in, keyed as `bucketKeys` keys them.
  *

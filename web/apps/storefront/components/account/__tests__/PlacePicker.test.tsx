@@ -146,4 +146,73 @@ describe('PlacePicker', () => {
     expect(select('Division')).toHaveAttribute('aria-invalid', 'true');
     expect(select('Division')).toHaveAttribute('aria-describedby', 'e');
   });
+
+  describe('editing a saved place', () => {
+    const SAVED = { division: 'Dhaka', district: 'Dhaka', unit: 'Gulshan', area: 'Banani' };
+    const open = async () => {
+      const { container } = renderWithIntl(
+        <form>
+          <PlacePicker
+            initial={SAVED}
+            initialUnlisted={false}
+            onArea={vi.fn()}
+            invalid={false}
+            errorId="e"
+          />
+        </form>,
+      );
+      await act(async () => {});
+      return () => Object.fromEntries(new FormData(container.querySelector('form')!));
+    };
+
+    it('submits it once the lists are in', async () => {
+      const values = await open();
+      expect(values()).toEqual(SAVED);
+    });
+
+    it('still submits it while the lists are on their way', async () => {
+      const waiting = () => new Promise<never>(() => undefined);
+      vi.mocked(geo.fetchDivisions).mockImplementation(waiting);
+      vi.mocked(geo.fetchAreas).mockImplementation(waiting);
+
+      const values = await open();
+
+      expect(values()).toEqual(SAVED);
+    });
+
+    it('does not lose the area when its list cannot be loaded', async () => {
+      vi.mocked(geo.fetchAreas).mockRejectedValue(new Error('offline'));
+
+      const values = await open();
+
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+      expect(values()).toEqual(SAVED);
+    });
+
+    it('asks again for a name the list does not have', async () => {
+      vi.mocked(geo.fetchAreas).mockResolvedValue([
+        { nameEn: 'Baridhara', nameBn: null, postCode: '1212' },
+      ]);
+
+      const values = await open();
+
+      expect(values()).toEqual({ ...SAVED, area: '' });
+    });
+  });
+
+  it('leaves out "not in the list" where only listed places will do', () => {
+    renderWithIntl(
+      <PlacePicker
+        initial={EMPTY}
+        initialUnlisted={false}
+        listedOnly
+        onArea={vi.fn()}
+        invalid={false}
+        errorId="e"
+      />,
+    );
+
+    expect(screen.queryByLabelText('My area is not in the list')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Division')).toBeInTheDocument();
+  });
 });

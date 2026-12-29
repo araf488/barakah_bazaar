@@ -7,6 +7,12 @@ export interface BatchTake {
   readonly quantity: number;
 }
 
+/** Which batches may be drawn from. */
+export interface BatchScope {
+  /** Leaves out batches expired by this moment. Not given: every batch, expired ones first. */
+  readonly inDateAt?: Date;
+}
+
 /**
  * Draws units off the earliest-expiring batches that still have stock.
  *
@@ -19,6 +25,9 @@ export interface BatchTake {
  * is what makes "which customers received batch X" answerable, which is the whole point of
  * tracking expiry in a grocery.
  *
+ * A sale passes `inDateAt`, so an expired batch never reaches a customer. A write-off does not:
+ * the expired batch is exactly what it should take first.
+ *
  * The caller supplies the transaction: batch decrements, the on-hand update and the movements
  * must all commit together or the ledger disagrees with the shelf.
  */
@@ -27,11 +36,18 @@ export async function consumeFefo(
   warehouseId: string,
   variantId: string,
   quantity: number,
+  { inDateAt }: BatchScope = {},
 ): Promise<BatchTake[]> {
   let remaining = quantity;
 
   const batches = await tx.inventoryBatch.findMany({
-    where: { warehouseId, variantId, quantity: { gt: 0 } },
+    where: {
+      warehouseId,
+      variantId,
+      quantity: { gt: 0 },
+      // Spelled out: `gt` alone would also drop undated batches, since null is never greater.
+      ...(inDateAt ? { OR: [{ expiresAt: null }, { expiresAt: { gt: inDateAt } }] } : {}),
+    },
     // Nulls last: a batch with no expiry is non-perishable and can wait.
     orderBy: [{ expiresAt: { sort: 'asc', nulls: 'last' } }, { receivedAt: 'asc' }],
   });

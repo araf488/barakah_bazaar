@@ -1,22 +1,22 @@
 import { Injectable } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import {
-  Inventory,
   InventoryBatch,
   Prisma,
-  StockMovement,
   StockMovementReason,
   StorageType,
   Warehouse,
 } from '../../infra/prisma/prisma-client';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { consumeFefo } from './batch-consumption';
+import { lockStockLevels, readSellableStock, SellableStock } from './sellable-stock';
+import { readStockLine } from './stock-lines';
+import { refuseRemoval, RemovalRefusal } from './stock-removal';
 import { AuditLogRepository, AuditLogWriteData } from '../admin/audit-log.repository';
-import { StockQueryDto } from './dto/inventory.dto';
+import { StockLineDto } from './dto/inventory.dto';
 import { InventoryConstants } from './inventory.constants';
 
 /** `undefined` = no such row; `null` = the query failed. */
-export type StockResult = Inventory | null | undefined;
 export type WarehouseResult = Warehouse | null | undefined;
 
 /** Builds a hub lifecycle audit row from the row read under the lock and the row written. */
@@ -68,25 +68,10 @@ export type ReceiptResult =
  * of service under the lifecycle lock, so nothing was written.
  */
 export type AdjustmentResult =
-  | { readonly kind: 'adjusted'; readonly inventory: Inventory }
+  | { readonly kind: 'adjusted'; readonly line: StockLineDto }
   | { readonly kind: 'warehouse-inactive' }
+  | { readonly kind: 'refused'; readonly refusal: RemovalRefusal }
   | null;
-
-const stockInclude = {
-  warehouse: { select: { id: true, code: true } },
-  variant: {
-    select: { id: true, sku: true, nameEn: true, product: { select: { nameEn: true } } },
-  },
-} satisfies Prisma.InventoryInclude;
-
-export type StockRow = Prisma.InventoryGetPayload<{ include: typeof stockInclude }>;
-
-export interface StockPage {
-  items: StockRow[];
-  total: number;
-  /** Earliest live batch expiry per `warehouseId:variantId`, for the rows on this page. */
-  nextExpiry: Map<string, Date>;
-}
 
 export interface ReceiptData {
   warehouseId: string;
@@ -363,81 +348,14 @@ export class InventoryRepository {
     return undefined;
   }
 
-  static key(warehouseId: string, variantId: string): string {
-    return `${warehouseId}:${variantId}`;
-  }
-
-  async findStock(warehouseId: string, variantId: string): Promise<StockResult> {
+  /** What each active hub can sell of these variants, expired units left out. */
+  async findSellable(variantIds: readonly string[]): Promise<SellableStock[] | null> {
     try {
-      return (
-        (await this.prisma.inventory.findUnique({
-          where: { warehouseId_variantId: { warehouseId, variantId } },
-        })) ?? undefined
-      );
+      return await readSellableStock(this.prisma, variantIds, new Date());
     } catch (error) {
-      this.logger.error(
-        { err: error, warehouseId, variantId },
-        'Exception occurred in InventoryRepository.findStock',
-      );
+      this.logger.error({ err: error }, 'Exception occurred in InventoryRepository.findSellable');
       return null;
     }
-  }
-
-  async findPage(query: StockQueryDto): Promise<StockPage | null> {
-    try {
-      const where: Prisma.InventoryWhereInput = query.warehouseId
-        ? { warehouseId: query.warehouseId }
-        : {};
-
-      const [items, total] = await this.prisma.$transaction([
-        this.prisma.inventory.findMany({
-          where,
-          include: stockInclude,
-          orderBy: [{ quantityOnHand: 'asc' }],
-          skip: query.skip,
-          take: query.limit,
-        }),
-        this.prisma.inventory.count({ where }),
-      ]);
-
-      return { items, total, nextExpiry: await this.earliestExpiries(items) };
-    } catch (error) {
-      this.logger.error({ err: error }, 'Exception occurred in InventoryRepository.findPage');
-      return null;
-    }
-  }
-
-  /**
-   * Earliest live batch expiry for each line on the page.
-   *
-   * One extra query for the whole page rather than one per row — this list is the warehouse's
-   * daily working screen and an N+1 here would be felt immediately.
-   */
-  private async earliestExpiries(rows: readonly StockRow[]): Promise<Map<string, Date>> {
-    if (rows.length === 0) {
-      return new Map();
-    }
-
-    const batches = await this.prisma.inventoryBatch.findMany({
-      where: {
-        quantity: { gt: 0 },
-        expiresAt: { not: null },
-        OR: rows.map((row) => ({ warehouseId: row.warehouseId, variantId: row.variantId })),
-      },
-      select: { warehouseId: true, variantId: true, expiresAt: true },
-      orderBy: { expiresAt: 'asc' },
-    });
-
-    const earliest = new Map<string, Date>();
-
-    batches.forEach((batch) => {
-      const key = InventoryRepository.key(batch.warehouseId, batch.variantId);
-      if (batch.expiresAt && !earliest.has(key)) {
-        earliest.set(key, batch.expiresAt);
-      }
-    });
-
-    return earliest;
   }
 
   /**
@@ -536,6 +454,10 @@ export class InventoryRepository {
    * write-off is deliberately NOT refused on an inactive hub: it is the only way to clear stock
    * stranded there. It still takes the lock — shared locks do not block each other — so every
    * adjustment orders itself against a deactivation the same way.
+   *
+   * The stock row is locked before any batch is touched, the order a dispatch uses, so the two
+   * cannot deadlock. The answer is the line as this change left it, read before the commit: read
+   * after it, a failed read would report a change that did happen as one to try again.
    */
   async adjust(data: AdjustmentData): Promise<AdjustmentResult> {
     try {
@@ -543,49 +465,22 @@ export class InventoryRepository {
         // $executeRaw, not $queryRaw: the lock returns void, which the pg adapter cannot map.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(${InventoryConstants.WarehouseLifecycleLockKey}::bigint)`;
 
-        if (data.delta > 0) {
-          const hub = await tx.warehouse.findUniqueOrThrow({
-            where: { id: data.warehouseId },
-            select: { isActive: true },
-          });
-          if (!hub.isActive) {
-            return { kind: 'warehouse-inactive' };
-          }
+        if (data.delta > 0 && !(await InventoryRepository.isHubActive(tx, data.warehouseId))) {
+          return { kind: 'warehouse-inactive' };
         }
 
-        // Consumed first, so the movements below can name the batches they came off.
-        const takes =
-          data.delta < 0
-            ? await consumeFefo(tx, data.warehouseId, data.variantId, Math.abs(data.delta))
-            : [{ batchId: null, quantity: data.delta }];
-
-        const updated = await tx.inventory.update({
-          where: {
-            warehouseId_variantId: {
-              warehouseId: data.warehouseId,
-              variantId: data.variantId,
-            },
-          },
-          data: { quantityOnHand: { increment: data.delta } },
-        });
-
-        // One movement per batch. The rows still sum to `data.delta`, but each names where
-        // its units came from, which an aggregate row cannot.
-        for (const take of takes) {
-          await tx.stockMovement.create({
-            data: {
-              warehouse: { connect: { id: data.warehouseId } },
-              variant: { connect: { id: data.variantId } },
-              ...(take.batchId ? { batch: { connect: { id: take.batchId } } } : {}),
-              delta: data.delta < 0 ? -take.quantity : take.quantity,
-              reason: data.reason,
-              note: data.note,
-              actorId: data.actorId,
-            },
-          });
+        const levels = await lockStockLevels(tx, data.warehouseId, [data.variantId], new Date());
+        const refusal = refuseRemoval(levels.get(data.variantId), -data.delta);
+        if (refusal) {
+          return { kind: 'refused', refusal };
         }
 
-        return { kind: 'adjusted', inventory: updated };
+        await InventoryRepository.bookAdjustment(tx, data);
+
+        return {
+          kind: 'adjusted',
+          line: await readStockLine(tx, data.warehouseId, data.variantId),
+        };
       });
     } catch (error) {
       this.logger.error(
@@ -596,23 +491,49 @@ export class InventoryRepository {
     }
   }
 
-  async listMovements(
-    warehouseId: string,
-    variantId: string,
-    take: number,
-  ): Promise<StockMovement[] | null> {
-    try {
-      return await this.prisma.stockMovement.findMany({
-        where: { warehouseId, variantId },
-        orderBy: { createdAt: 'desc' },
-        take,
+  /** The writes of an adjustment. Runs inside `adjust`'s transaction. */
+  private static async bookAdjustment(
+    tx: Prisma.TransactionClient,
+    data: AdjustmentData,
+  ): Promise<void> {
+    // Consumed first, so the movements below can name the batches they came off.
+    const takes =
+      data.delta < 0
+        ? await consumeFefo(tx, data.warehouseId, data.variantId, Math.abs(data.delta))
+        : [{ batchId: null, quantity: data.delta }];
+
+    await tx.inventory.update({
+      where: {
+        warehouseId_variantId: { warehouseId: data.warehouseId, variantId: data.variantId },
+      },
+      data: { quantityOnHand: { increment: data.delta } },
+    });
+
+    // One movement per batch. The rows still sum to `data.delta`, but each names where its units
+    // came from, which an aggregate row cannot.
+    for (const take of takes) {
+      await tx.stockMovement.create({
+        data: {
+          warehouse: { connect: { id: data.warehouseId } },
+          variant: { connect: { id: data.variantId } },
+          ...(take.batchId ? { batch: { connect: { id: take.batchId } } } : {}),
+          delta: data.delta < 0 ? -take.quantity : take.quantity,
+          reason: data.reason,
+          note: data.note,
+          actorId: data.actorId,
+        },
       });
-    } catch (error) {
-      this.logger.error(
-        { err: error, warehouseId, variantId },
-        'Exception occurred in InventoryRepository.listMovements',
-      );
-      return null;
     }
+  }
+
+  private static async isHubActive(
+    tx: Prisma.TransactionClient,
+    warehouseId: string,
+  ): Promise<boolean> {
+    const { isActive } = await tx.warehouse.findUniqueOrThrow({
+      where: { id: warehouseId },
+      select: { isActive: true },
+    });
+    return isActive;
   }
 }

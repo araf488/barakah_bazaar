@@ -7,8 +7,14 @@ import en from '../../messages/en.json';
 import { fontVariables } from '../fonts';
 import '../globals.css';
 
-/** The only storefront labels the portal borrows: the password field's show and hide buttons. */
-const BORROWED_MESSAGES = { auth: { fields: en.auth.fields } };
+/**
+ * The only storefront labels the portal borrows: the password field's show and hide buttons, and
+ * the place picker's, for a hub's address.
+ */
+const BORROWED_MESSAGES = {
+  auth: { fields: en.auth.fields },
+  address: { fields: en.address.fields, places: en.address.places },
+};
 
 export const metadata: Metadata = {
   title: { default: PORTAL_NAME, template: `%s · ${PORTAL_NAME}` },
