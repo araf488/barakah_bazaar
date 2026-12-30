@@ -26,16 +26,17 @@ All `GET`, under `/admin/dashboard`. A failing section answers 503 on its own; t
 
 - **The queue** is overdue orders, then today's by slot, then those with no delivery date. Orders for
   a later day are not listed. It carries no customer name, phone or address.
-- **Unpaid bKash orders** are not in the queue or a slot's `open` count: nobody can confirm them. They
-  are counted once, under `unpaidBkash`, until they are paid or cancelled.
-- **SUPPORT gets no payment counts.** `unpaidBkash` and `stuckRefunds` are absent, not zero.
+- **Unpaid online orders** are not in the queue or a slot's `open` count: nobody can confirm them. They
+  are counted once, under `unpaidOnline`, until they are paid or cancelled.
+- **Orders whose payment waits for approval** are left out the same way, and counted under `heldPayments`.
+- **SUPPORT gets no payment counts.** `unpaidOnline`, `heldPayments` and `stuckRefunds` are absent, not zero.
 - **Already expired batches** are in `expiring`, marked `urgent`, along with those due within 3 days.
   Their units count as gone in `outOfStock`, `low` and `notSelling`, because the shop will not sell them:
   see "What can be sold" in the inventory README.
 - **Sales** is the value of the orders placed, delivery included, less refunds, on the day the order
   was placed. It is not cash collected: an undelivered cash order is in it.
 - **OPS gets no money.** Every field ending in `Poysha`, and `newCustomers`, is absent, not zero.
-- **The cancellation rate** is a percent of the orders placed, unpaid bKash ones left out of both sides.
+- **The cancellation rate** is a percent of the orders placed, unpaid online ones left out of both sides.
 - `?range=` is `today`, `7d`, `30d` (the default) or `90d`; anything else answers 400.
 - The totals are summed from the trend's own rows, so the headline and the chart cannot disagree.
 - **Product and category sales** are order lines, before order discounts and partial refunds: neither is
@@ -55,7 +56,7 @@ All `GET`, under `/admin/dashboard`. A failing section answers 503 on its own; t
   itself every minute, so it counts someone who only has it on screen. `lastActiveAt` falls back on the
   last `auth.login` audit row, because old sessions are deleted, and is null for never.
 - **Order speed** is the median wait of the steps staff took in the range: placed to confirmed, and
-  confirmed to dispatched with picking in between. A bKash order confirms itself, so it has no first one.
+  confirmed to dispatched with picking in between. An order paid online confirms itself, so it has no first one.
 - **A failed sign-in** is recorded against the account that was tried, not whoever tried it. An unknown
   address leaves no row.
 - **The feed** merges the audit log, order events and stock movements that have a staff actor. A
@@ -84,7 +85,7 @@ is compared with yesterday until 10:42.
 ## A counted order
 
 `countedOrder()` is the one definition of a sale. Cancelled and refunded orders are out, a full staff
-refund (which changes only `payment_status`) included, and so are unpaid bKash orders. Cash on
+refund (which changes only `payment_status`) included, and so are unpaid online orders. Cash on
 delivery counts from the moment it is placed. A partly refunded order still counts; subtract
 `refundedPoysha()` from its total.
 

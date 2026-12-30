@@ -20,6 +20,21 @@ export interface GatewayRefundRequest {
   readonly transactionId: string | null;
 }
 
+/**
+ * Who is paying, as the order names them. Some providers refuse to open a checkout without these;
+ * an adapter sends only what its provider makes mandatory, and never logs any of it.
+ */
+export interface GatewayCustomer {
+  readonly name: string;
+  /** E.164. */
+  readonly phone: string;
+  /** Null for an account that signed up by phone alone. */
+  readonly email: string | null;
+  readonly address: string;
+  readonly city: string;
+  readonly postCode: string | null;
+}
+
 /** One request to start a hosted checkout, where the customer pays on the gateway's own page. */
 export interface GatewayCheckoutRequest {
   /** Always positive, in poysha. */
@@ -28,8 +43,14 @@ export interface GatewayCheckoutRequest {
   readonly orderNumber: string;
   /** Absolute URL the gateway sends the customer's browser back to. */
   readonly callbackUrl: string;
+  /**
+   * Absolute URL the gateway's own server reports the payment to, or null for a gateway that sends
+   * no such report.
+   */
+  readonly notifyUrl: string | null;
   /** An opaque id for the payer, for the gateway's own records. Never a phone number. */
   readonly payerReference: string;
+  readonly customer: GatewayCustomer;
 }
 
 /** What starting a hosted checkout produced. */
@@ -50,6 +71,8 @@ export type CheckoutOutcome =
       readonly amountPoysha: bigint;
       readonly currency: string;
       readonly orderNumber: string;
+      /** The provider warned about this payment. Absent from one that gives no such warning. */
+      readonly risky?: boolean;
     }
   | { readonly kind: 'failed' | 'cancelled' | 'expired'; readonly reason: string }
   | { readonly kind: 'pending' }
@@ -83,6 +106,16 @@ export interface GatewayRefundResult extends GatewayResult {
 }
 
 /**
+ * Where a refund the gateway accepted, but had not finished, stands now.
+ *
+ * `refused` is only ever the gateway's own positive word that the money will not go back. `error` is
+ * anything that could not be read, and like `pending` it decides nothing.
+ */
+export type RefundProgress =
+  | { readonly kind: 'refunded' | 'pending' }
+  | { readonly kind: 'refused' | 'error'; readonly reason: string };
+
+/**
  * Online payment port.
  *
  * One adapter per gateway behind this interface, so the order and payment services never
@@ -93,10 +126,20 @@ export interface GatewayRefundResult extends GatewayResult {
 export interface PaymentGateway {
   charge(request: GatewayChargeRequest): Promise<GatewayResult>;
   refund(request: GatewayRefundRequest): Promise<GatewayRefundResult>;
+  /**
+   * Asks about a refund `refund` answered `pending` for, by the reference it gave. Moves no money.
+   * Never throws.
+   */
+  queryRefund(reference: string): Promise<RefundProgress>;
   /** Starts a hosted checkout. Never throws: a fault is `{ ok: false }`. */
   createCheckout(request: GatewayCheckoutRequest): Promise<GatewayCheckoutResult>;
   /** Asks the gateway to capture a checkout the customer has authorised. */
   executeCheckout(paymentId: string): Promise<CheckoutOutcome>;
   /** Reads where a checkout stands, without changing it. */
   queryCheckout(paymentId: string): Promise<CheckoutOutcome>;
+  /**
+   * Which payment a server-to-server notification is about, or null when it is not one this gateway
+   * signed. Answers only *which*: what happened to the payment is always asked. Never throws.
+   */
+  paymentIdFromNotification(notification: unknown): string | null;
 }

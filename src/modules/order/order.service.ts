@@ -12,6 +12,7 @@ import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { calendarDay } from '../../common/time/dhaka-clock';
 import { ServiceResponse, serviceFail, serviceOk } from '../../common/types/service-response';
 import {
+  Address,
   OrderStatus,
   PaymentMethod,
   PaymentStatus,
@@ -44,6 +45,7 @@ import { CheckoutSources } from './checkout-sources';
 import {
   OrderRepository,
   OrderWithDetail,
+  PAYMENT_HELD,
   PlaceOrderData,
   StockShortfall,
   TRANSITION_STALE,
@@ -100,17 +102,11 @@ export class OrderService {
         return serviceFail(HttpStatus.CONFLICT, OrderMessages.CartEmpty);
       }
 
-      // The address is re-proved to be the caller's here, not trusted from the request: the
-      // id is the only thing a client controls, and it names somebody's home.
-      const address = await this.sources.addresses.findOneForUser(owner.data, dto.addressId);
-
-      if (address === null) {
-        return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, ErrorMessages.ServiceUnavailable);
+      const found = await this.resolveAddress(owner.data, dto.addressId);
+      if (!found.ok) {
+        return found;
       }
-
-      if (address === undefined) {
-        return serviceFail(HttpStatus.NOT_FOUND, OrderMessages.AddressUnavailable);
-      }
+      const address = found.data;
 
       const priced = OrderService.assertPricesAccepted(cart, dto.acceptPriceChanges === true);
       if (!priced.ok) {
@@ -155,13 +151,22 @@ export class OrderService {
         return slot;
       }
 
-      const order = await this.repository.place(
-        OrderService.toPlaceData(owner.data, cart, address, warehouse.data, dto, {
-          deliveryFee: delivery.data.feePoysha,
-          discount: discount.data,
-          slot: slot.data,
-        }),
+      const placement = OrderService.toPlaceData(owner.data, cart, address, warehouse.data, dto, {
+        deliveryFee: delivery.data.feePoysha,
+        discount: discount.data,
+        slot: slot.data,
+      });
+
+      // Last, because what an online method takes depends on the final total.
+      const unpayable = this.sources.payments.refusalFor(
+        placement.paymentMethod,
+        placement.totalPoysha,
       );
+      if (unpayable) {
+        return unpayable;
+      }
+
+      const order = await this.repository.place(placement);
 
       if (order === null) {
         return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, ErrorMessages.ServiceUnavailable);
@@ -184,9 +189,9 @@ export class OrderService {
   }
 
   /**
-   * Moves a bKash order to cash on delivery while it can still be paid for (spec §4): loads it
+   * Moves an online order to cash on delivery while it can still be paid for (spec §4): loads it
    * through the caller's own orders, refuses with 409 unless it is a PLACED, unpaid, still-held
-   * bKash order with no captured charge, then switches it and stretches the hold to the COD
+   * online order with no captured charge, then switches it and stretches the hold to the COD
    * window. A failed read answers 503, never a refusal.
    */
   async switchToCod(user: AuthenticatedUser, id: string): Promise<ServiceResponse<OrderDto>> {
@@ -217,7 +222,7 @@ export class OrderService {
       }
 
       if (switched === TRANSITION_STALE) {
-        // The order stopped being a PLACED bKash order after the read: paid, cancelled or
+        // The order stopped being a PLACED online order after the read: paid, cancelled or
         // already switched. From where the caller stands it simply cannot switch any more.
         return serviceFail(HttpStatus.CONFLICT, OrderMessages.CannotSwitchToCod);
       }
@@ -234,8 +239,8 @@ export class OrderService {
 
   /**
    * Why an order cannot switch to cash on delivery, or null when it can. Cheap checks on the
-   * loaded order first, then the two reads: whether the hold is still live, and whether bKash
-   * already holds the customer's money for it.
+   * loaded order first, then the two reads: whether the hold is still live, and whether a
+   * provider already holds the customer's money for it.
    */
   private async switchRefusal(order: OrderWithDetail): Promise<ServiceResponse<never> | null> {
     const cannotSwitch = serviceFail(HttpStatus.CONFLICT, OrderMessages.CannotSwitchToCod);
@@ -245,7 +250,7 @@ export class OrderService {
     );
 
     if (
-      order.paymentMethod !== PaymentMethod.BKASH ||
+      order.paymentMethod === PaymentMethod.CASH_ON_DELIVERY ||
       order.status !== OrderStatus.PLACED ||
       order.paymentStatus === PaymentStatus.PAID
     ) {
@@ -290,6 +295,10 @@ export class OrderService {
     }
   }
 
+  /**
+   * One order of the customer's own, with how much of their online money is on its way back. That
+   * figure is left out, not zero, when only it could not be read: the order is still worth showing.
+   */
   async getMyOrder(user: AuthenticatedUser, id: string): Promise<ServiceResponse<OrderDto>> {
     try {
       const owner = await this.authService.resolveActiveUserId(user);
@@ -298,8 +307,16 @@ export class OrderService {
       }
 
       const order = await this.repository.findForUser(owner.data, id);
+      const found = OrderService.single(order, true);
+      if (!found.ok) {
+        return found;
+      }
 
-      return OrderService.single(order, true);
+      const refund = await this.repository.findRefundOnItsWay(id);
+
+      return refund === null
+        ? found
+        : serviceOk({ ...found.data, refundOnItsWayPoysha: Money.toJsonNumber(refund) });
     } catch (error) {
       this.logger.error(
         { err: error, orderId: id },
@@ -349,6 +366,7 @@ export class OrderService {
         ...(query.status ? { status: query.status } : {}),
         ...(query.warehouseId ? { warehouseId: query.warehouseId } : {}),
         ...(query.search ? { OR: OrderService.searchFilter(query.search) } : {}),
+        ...(query.paymentHeld ? { AND: PAYMENT_HELD } : {}),
       };
 
       return await this.page(where, query);
@@ -423,23 +441,32 @@ export class OrderService {
   // ── Internals ─────────────────────────────────────────────────────────────
 
   /**
-   * A move staff may not make although the state machine allows it: confirming a bKash order
-   * that is not paid (M-13). Payment confirms a bKash order itself, in the capture, never through
-   * here. Cash on delivery orders, and every other move, are unaffected.
+   * A move staff may not make although the state machine allows it: confirming an online
+   * order that is not paid (M-13), which its payment does itself, in the capture; and picking an
+   * order whose payment is held. Every other move is unaffected, cancelling a held order included.
    */
   private static staffMoveRefusal(
     order: OrderWithDetail,
     to: OrderStatus,
   ): ServiceResponse<never> | null {
-    const confirmsUnpaidBkash =
+    const confirmsUnpaidOnline =
       order.status === OrderStatus.PLACED &&
       to === OrderStatus.CONFIRMED &&
-      order.paymentMethod === PaymentMethod.BKASH &&
+      order.paymentMethod !== PaymentMethod.CASH_ON_DELIVERY &&
       order.paymentStatus !== PaymentStatus.PAID;
 
-    return confirmsUnpaidBkash
-      ? serviceFail(HttpStatus.CONFLICT, OrderMessages.UnpaidBkashOrderCannotBeConfirmed)
+    if (confirmsUnpaidOnline) {
+      return serviceFail(HttpStatus.CONFLICT, OrderMessages.UnpaidOnlineOrderCannotBeConfirmed);
+    }
+
+    return to === OrderStatus.PICKING && OrderService.isPaymentHeld(order)
+      ? serviceFail(HttpStatus.CONFLICT, OrderMessages.PaymentNeedsApproval)
       : null;
+  }
+
+  /** The same orders as {@link PAYMENT_HELD}, on one already read. */
+  private static isPaymentHeld(order: OrderWithDetail): boolean {
+    return order.status === OrderStatus.CONFIRMED && order.paymentHeldAt !== null;
   }
 
   private async move(
@@ -748,17 +775,13 @@ export class OrderService {
         return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, ErrorMessages.ServiceUnavailable);
       }
 
-      const address = await this.sources.addresses.findOneForUser(owner.data, addressId);
-
-      if (address === null) {
-        return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, ErrorMessages.ServiceUnavailable);
+      // The same check and words as checkout, so an address deleted in another tab reads the same
+      // whether the customer was picking a slot or paying.
+      const found = await this.resolveAddress(owner.data, addressId);
+      if (!found.ok) {
+        return found;
       }
-
-      if (address === undefined) {
-        // Same message checkout gives, so an address deleted in another tab reads the same
-        // whether the customer was picking a slot or paying.
-        return serviceFail(HttpStatus.NOT_FOUND, OrderMessages.AddressUnavailable);
-      }
+      const address = found.data;
 
       const warehouse = await this.resolveWarehouse(cart, address);
 
@@ -780,6 +803,25 @@ export class OrderService {
       );
       return serviceFail(HttpStatus.INTERNAL_SERVER_ERROR, ErrorMessages.UnexpectedError);
     }
+  }
+
+  /**
+   * The delivery address, re-proved to be the caller's and not trusted from the request: the id is
+   * the only thing a client controls, and it names somebody's home.
+   */
+  private async resolveAddress(
+    userId: string,
+    addressId: string,
+  ): Promise<ServiceResponse<Address>> {
+    const address = await this.sources.addresses.findOneForUser(userId, addressId);
+
+    if (address === null) {
+      return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, ErrorMessages.ServiceUnavailable);
+    }
+
+    return address === undefined
+      ? serviceFail(HttpStatus.NOT_FOUND, OrderMessages.AddressUnavailable)
+      : serviceOk(address);
   }
 
   /**
@@ -932,6 +974,7 @@ export class OrderService {
       status: order.status,
       paymentMethod: order.paymentMethod,
       paymentStatus: order.paymentStatus,
+      paymentHeld: OrderService.isPaymentHeld(order),
       recipientName: order.recipientName,
       phone: order.phone,
       division: order.division,

@@ -3,7 +3,6 @@ import { useLocale, useTranslations } from 'next-intl';
 
 import { Link } from '../../i18n/navigation';
 import type { CategoryNode } from '../../lib/api/catalog';
-import { BKASH_LABEL } from '../../lib/brand';
 import { categoryPath, LIVE_PAGES, type LivePage, ROUTES } from '../../lib/routes';
 import { BrandMark } from './BrandMark';
 
@@ -23,13 +22,20 @@ const HELP_LINKS = [
   { page: 'account', href: ROUTES.account, label: 'account' },
 ] as const satisfies ReadonlyArray<{ page: LivePage; href: string; label: string }>;
 
+export interface SiteFooterProps {
+  categories: CategoryNode[];
+  /** Whether the shop takes online payment right now. */
+  takesOnline: boolean;
+}
+
 /**
- * Brand blurb, shop and help links, and payment methods. Only what exists is listed: Cash on
- * Delivery and bKash (the API has no Nagad, Rocket or SSLCommerz), no courier names (no courier
+ * Brand blurb, shop and help links, and payment methods. Only what exists is listed: cash on
+ * delivery, and online payment while the shop takes it (no card or wallet logos until the merchant
+ * contract says which ones), no courier names (no courier
  * integration), and only links to pages the storefront has. A column with nothing to link is
  * left out rather than shown empty.
  */
-export function SiteFooter({ categories }: { categories: CategoryNode[] }) {
+export function SiteFooter({ categories, takesOnline }: SiteFooterProps) {
   const t = useTranslations('footer');
   const shell = useTranslations('shell');
   const locale = useLocale();
@@ -84,9 +90,7 @@ export function SiteFooter({ categories }: { categories: CategoryNode[] }) {
             <h2 className={PAYMENT_HEADING}>{t('weAccept')}</h2>
             <ul className="flex flex-wrap gap-2">
               <li className={PAYMENT_CHIP}>{t('cashOnDelivery')}</li>
-              <li className={PAYMENT_CHIP} lang="en">
-                {BKASH_LABEL}
-              </li>
+              {takesOnline ? <li className={PAYMENT_CHIP}>{t('onlinePayment')}</li> : null}
             </ul>
           </div>
         </div>

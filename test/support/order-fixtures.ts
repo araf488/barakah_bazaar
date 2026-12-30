@@ -1,6 +1,11 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
-import { PrismaClient, ProductVariant, Warehouse } from '../../src/infra/prisma/prisma-client';
+import {
+  PaymentMethod,
+  PrismaClient,
+  ProductVariant,
+  Warehouse,
+} from '../../src/infra/prisma/prisma-client';
 import { OrderDto } from '../../src/modules/order/dto/order.dto';
 import { authHeaders } from './auth-fixtures';
 
@@ -93,7 +98,7 @@ export const placeOrder = async (
   app: INestApplication,
   session: { accessToken: string; deviceId: string },
   line: { variantId: string; quantity: number },
-  paymentMethod: 'BKASH' | 'CASH_ON_DELIVERY',
+  paymentMethod: PaymentMethod,
 ): Promise<OrderDto> => {
   const headers = authHeaders(session.accessToken, session.deviceId);
   const server = app.getHttpServer();

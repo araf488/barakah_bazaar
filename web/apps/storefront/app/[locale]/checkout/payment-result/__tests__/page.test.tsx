@@ -1,6 +1,7 @@
 import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { Order } from '../../../../../lib/checkout/api';
 import { order } from '../../../../../test/checkout';
 
 const REDIRECTED = new Error('NEXT_REDIRECT');
@@ -23,7 +24,9 @@ const { default: PaymentResultPage } = await import('../page');
 const { getCurrentUser } = await import('../../../../../lib/auth/session');
 const { findOrderByNumber } = await import('../../../../../lib/payments/findOrder');
 const { redirect } = await import('../../../../../i18n/navigation');
-const { BkashPayPanel } = await import('../../../../../components/payments/BkashPayPanel');
+const { OnlinePayPanel } = await import('../../../../../components/payments/OnlinePayPanel');
+
+const { RefundNotice } = await import('../../../../../components/payments/RefundNotice');
 
 type AnyElement = ReactElement<{ children?: ReactNode; [prop: string]: unknown }>;
 const elementsOf = (node: ReactNode): AnyElement[] => {
@@ -45,8 +48,8 @@ const render = async (search: Record<string, string>) =>
     }),
   );
 const USER = { id: 'u1', email: 'a@b.co', phoneVerified: false, role: 'CUSTOMER', createdAt: '' };
-const WAITING = order({ id: 'order-7', orderNumber: 'BB-7', paymentMethod: 'BKASH' });
-const panelOf = (tree: AnyElement[]) => tree.find((el) => el.type === BkashPayPanel)?.props;
+const WAITING = order({ id: 'order-7', orderNumber: 'BB-7', paymentMethod: 'SSLCOMMERZ' });
+const panelOf = (tree: AnyElement[]) => tree.find((el) => el.type === OnlinePayPanel)?.props;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -75,9 +78,20 @@ describe('payment result page', () => {
 
     expect(findOrderByNumber).toHaveBeenCalledWith('BB-7');
     expect(textOf(tree)).toContain('t:paid.heading');
+    expect(textOf(tree)).toContain('t:paid.body');
     expect(textOf(tree)).toContain('BB-7');
     expect(tree.some((el) => el.props.href === '/account/orders/order-7')).toBe(true);
     expect(panelOf(tree)?.awaiting).toBe(false);
+  });
+
+  it('does not say a paid order is being packed while its payment is checked', async () => {
+    const held = order({ ...WAITING, status: 'CONFIRMED', paymentHeld: true });
+    vi.mocked(findOrderByNumber).mockResolvedValue(held);
+    const text = textOf(await render({ order: 'BB-7', outcome: 'paid' }));
+
+    expect(text).toContain('t:paid.heading');
+    expect(text).toContain('t:paid.checking');
+    expect(text).not.toContain('t:paid.body');
   });
 
   it('offers another try or cash after a failed or cancelled attempt', async () => {
@@ -88,7 +102,7 @@ describe('payment result page', () => {
     }
   });
 
-  it('never offers another try while bKash is still deciding', async () => {
+  it('never offers another try while the provider is still deciding', async () => {
     const tree = await render({ order: 'BB-7', outcome: 'pending' });
     expect(textOf(tree)).toContain('t:pending.heading');
     expect(panelOf(tree)?.awaiting).toBe(false);
@@ -98,6 +112,22 @@ describe('payment result page', () => {
     vi.mocked(findOrderByNumber).mockResolvedValue(order({ ...WAITING, status: 'CANCELLED' }));
     const tree = await render({ order: 'BB-7', outcome: 'failed' });
     expect(panelOf(tree)?.awaiting).toBe(false);
+  });
+
+  it('says the refund is on its way when the order was cancelled after it was paid', async () => {
+    const shown = async (paymentStatus: 'PAID' | 'PENDING', refund: Partial<Order> = {}) => {
+      vi.mocked(findOrderByNumber).mockResolvedValue(
+        order({ ...WAITING, status: 'CANCELLED', paymentStatus, ...refund }),
+      );
+      const tree = await render({ order: 'BB-7', outcome: 'failed' });
+      return tree.find((el) => el.type === RefundNotice)?.props.refund;
+    };
+    await expect(shown('PAID')).resolves.toEqual({ poysha: null, cancelled: true });
+    await expect(shown('PENDING', { refundOnItsWayPoysha: 256000 })).resolves.toEqual({
+      poysha: 256000,
+      cancelled: true,
+    });
+    await expect(shown('PENDING', { refundOnItsWayPoysha: 0 })).resolves.toBeNull();
   });
 
   it('reads an unknown outcome as failed, never as paid', async () => {

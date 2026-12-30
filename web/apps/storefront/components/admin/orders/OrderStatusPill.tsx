@@ -1,5 +1,5 @@
 import type { OrderStatus } from '../../../lib/checkout/api';
-import { STATUS_LABELS } from '../../../lib/admin/orders/copy';
+import { ORDERS_COPY, STATUS_LABELS } from '../../../lib/admin/orders/copy';
 
 /**
  * The admin's status colours, from the Figma admin's `STATUS_CFG`: grey while waiting, blue
@@ -16,12 +16,18 @@ const TONE: Readonly<Record<OrderStatus, string>> = {
   REFUNDED: 'border-border bg-white text-subtle',
 };
 
+const PILL =
+  'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap';
+
 export function OrderStatusPill({ status }: { status: OrderStatus }) {
+  return <span className={`${PILL} ${TONE[status]}`}>{STATUS_LABELS[status]}</span>;
+}
+
+/** Beside the status of an order that is confirmed but may not be picked yet. */
+export function PaymentHeldPill() {
   return (
-    <span
-      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap ${TONE[status]}`}
-    >
-      {STATUS_LABELS[status]}
+    <span className={`${PILL} border-amber-200 bg-amber-50 text-amber-900`}>
+      {ORDERS_COPY.paymentHeld}
     </span>
   );
 }

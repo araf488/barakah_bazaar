@@ -102,7 +102,7 @@ export class TeamRepository {
 
   /**
    * Median minutes from placed to confirmed, and from confirmed to dispatched with picking in
-   * between, for the steps staff took in the period. A bKash order confirms itself once paid, with
+   * between, for the steps staff took in the period. An online order confirms itself once paid, with
    * no actor, so that step says nothing about the team and is left out. An order switched to cash
    * is placed twice; the later one is when staff could first confirm it.
    */

@@ -74,6 +74,42 @@ describe('OrdersView', () => {
     );
   });
 
+  it('marks an order whose payment is to be checked, and only that one', () => {
+    renderWithIntl(
+      <OrdersView
+        query={{ page: 1 }}
+        result={page([
+          staffOrder({ id: 'held', orderNumber: 'BB-1', status: 'CONFIRMED', paymentHeld: true }),
+          staffOrder({ id: 'other', orderNumber: 'BB-2', status: 'CONFIRMED' }),
+        ])}
+      />,
+    );
+
+    expect(screen.getByRole('link', { name: /BB-1/ })).toHaveTextContent('Payment to check');
+    expect(screen.getByRole('link', { name: /BB-2/ })).not.toHaveTextContent('Payment to check');
+  });
+
+  it('filters by payments to check, instead of a status and beside the search', () => {
+    const { container } = renderWithIntl(
+      <OrdersView query={{ page: 1, paymentHeld: true, search: 'Rahim' }} result={page([])} />,
+    );
+
+    const filter = screen.getByRole('navigation', { name: 'Filter by status' });
+    expect(within(filter).getByRole('link', { current: 'page' })).toHaveTextContent(
+      'Payment to check',
+    );
+    expect(within(filter).getByRole('link', { name: 'Confirmed' })).toHaveAttribute(
+      'href',
+      '/admin/orders?status=CONFIRMED&search=Rahim',
+    );
+    expect(container.querySelector('input[name="paymentHeld"]')).toHaveValue('true');
+    expect(screen.getByRole('link', { name: 'Clear' })).toHaveAttribute(
+      'href',
+      '/admin/orders?paymentHeld=true',
+    );
+    expect(screen.getByText('No orders match.')).toBeInTheDocument();
+  });
+
   it('pages through with the filters kept', () => {
     renderWithIntl(
       <OrdersView

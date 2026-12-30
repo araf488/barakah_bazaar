@@ -5,6 +5,7 @@ describe('ActivityKindByAction', () => {
   it.each([
     ['product.published', 'catalog'],
     ['payment.cash_collected', 'payments'],
+    ['payment.approved', 'payments'],
     ['promotion.updated', 'promotions'],
     ['review.rejected', 'reviews'],
     ['warehouse.created', 'stock'],

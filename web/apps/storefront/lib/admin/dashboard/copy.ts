@@ -53,6 +53,10 @@ export const PROBLEM_LABELS: Readonly<Record<keyof Problems, CountForms>> = {
     one: 'order not confirmed after 30 minutes',
     other: 'orders not confirmed after 30 minutes',
   },
+  heldPayments: {
+    one: 'payment to check before picking',
+    other: 'payments to check before picking',
+  },
   pickingTooLong: {
     one: 'order in picking for over 2 hours',
     other: 'orders in picking for over 2 hours',
@@ -61,11 +65,11 @@ export const PROBLEM_LABELS: Readonly<Record<keyof Problems, CountForms>> = {
     one: 'order out for delivery for over 6 hours',
     other: 'orders out for delivery for over 6 hours',
   },
-  unpaidBkash: {
-    one: 'bKash order unpaid after 15 minutes',
-    other: 'bKash orders unpaid after 15 minutes',
+  unpaidOnline: {
+    one: 'online order unpaid after 15 minutes',
+    other: 'online orders unpaid after 15 minutes',
   },
-  stuckRefunds: { one: 'bKash refund stuck', other: 'bKash refunds stuck' },
+  stuckRefunds: { one: 'refund to check', other: 'refunds to check' },
   failedMessages: {
     one: 'message not delivered in the last 24 hours',
     other: 'messages not delivered in the last 24 hours',
@@ -175,8 +179,8 @@ export const SALES_COPY = {
   noneBefore: 'None before',
   noOrdersBefore: 'No orders before',
   moneyNote:
-    'Sales is the value of the orders placed, delivery included, less refunds. Cancelled orders and unpaid bKash orders are left out.',
-  ordersNote: 'Cancelled, refunded and unpaid bKash orders are left out of the order count.',
+    'Sales is the value of the orders placed, delivery included, less refunds. Cancelled orders and unpaid online orders are left out.',
+  ordersNote: 'Cancelled, refunded and unpaid online orders are left out of the order count.',
   rateNote: 'The cancellation rate counts orders cancelled or refunded after they were placed.',
 } as const;
 
@@ -330,7 +334,7 @@ export const SPEED_COPY = {
   dispatch: 'Confirmed to out for delivery',
   none: 'None',
   caption:
-    '{period}. Half of the orders were faster than this and half slower. Paid bKash orders confirm themselves, so the first figure leaves them out.',
+    '{period}. Half of the orders were faster than this and half slower. Orders paid online confirm themselves, so the first figure leaves them out.',
   table: 'Orders moved by each person',
   person: 'Name',
   confirmed: 'Confirmed',
@@ -396,6 +400,7 @@ export const ACTIVITY_LABELS: Readonly<Record<string, string>> = {
   'order.refunded': 'marked {target} refunded',
   'payment.cash_collected': 'recorded cash for {target}',
   'payment.refunded': 'recorded a refund on {target}',
+  'payment.approved': 'approved the payment for {target}',
   'payment.refund_claim_resolved': 'settled a stuck refund on {target}',
   'category.created': 'added {target}',
   'category.updated': 'edited {target}',

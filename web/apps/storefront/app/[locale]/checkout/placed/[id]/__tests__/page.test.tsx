@@ -32,7 +32,7 @@ vi.mock('../../../../../../lib/payments/actions', () => ({}));
 const { default: OrderPlacedPage } = await import('../page');
 const { OrderItems, OrderTotals } =
   await import('../../../../../../components/orders/OrderContents');
-const { BkashPayPanel } = await import('../../../../../../components/payments/BkashPayPanel');
+const { OnlinePayPanel } = await import('../../../../../../components/payments/OnlinePayPanel');
 const { getCurrentUser } = await import('../../../../../../lib/auth/session');
 const { getOrder } = await import('../../../../../../lib/checkout/getOrder');
 const { redirect } = await import('../../../../../../i18n/navigation');
@@ -109,12 +109,12 @@ describe('order placed page', () => {
     expect(hrefs).toContain('/account/orders/order-1');
   });
 
-  describe('a bKash order', () => {
+  describe('an online order', () => {
     const panelOf = (tree: ReturnType<typeof elementsOf>) =>
-      tree.find((element) => element.type === BkashPayPanel)?.props;
+      tree.find((element) => element.type === OnlinePayPanel)?.props;
 
     it('offers to pay while it waits, with the reason the first attempt failed', async () => {
-      vi.mocked(getOrder).mockResolvedValue(order({ paymentMethod: 'BKASH' }));
+      vi.mocked(getOrder).mockResolvedValue(order({ paymentMethod: 'SSLCOMMERZ' }));
       const tree = elementsOf(await OrderPlacedPage(params('en', { payment: 'gateway' })));
 
       expect(panelOf(tree)).toEqual({
@@ -127,22 +127,22 @@ describe('order placed page', () => {
     });
 
     it('ignores a reason in the link that is not one of ours', async () => {
-      vi.mocked(getOrder).mockResolvedValue(order({ paymentMethod: 'BKASH' }));
+      vi.mocked(getOrder).mockResolvedValue(order({ paymentMethod: 'SSLCOMMERZ' }));
       const tree = elementsOf(await OrderPlacedPage(params('en', { payment: '<b>hi</b>' })));
       expect(panelOf(tree)?.initialError).toBeNull();
     });
 
-    it('says bKash took the money once it is paid, with nothing left to pay', async () => {
+    it('says it is paid online once it is, with nothing left to pay', async () => {
       vi.mocked(getOrder).mockResolvedValue(
-        order({ paymentMethod: 'BKASH', paymentStatus: 'PAID', status: 'CONFIRMED' }),
+        order({ paymentMethod: 'SSLCOMMERZ', paymentStatus: 'PAID', status: 'CONFIRMED' }),
       );
       const tree = elementsOf(await OrderPlacedPage(params()));
 
-      expect(textOf(tree)).toContain('t:payment.paidBkash:{"total":"৳2,560.00"}');
+      expect(textOf(tree)).toContain('t:payment.paidOnline:{"total":"৳2,560.00"}');
       expect(panelOf(tree)?.awaiting).toBe(false);
     });
 
-    it('keeps the cash line for a cash order and offers no bKash payment', async () => {
+    it('keeps the cash line for a cash order and offers no online payment', async () => {
       const tree = elementsOf(await OrderPlacedPage(params()));
       expect(textOf(tree)).toContain('t:checkout.placed.payOnDelivery');
       expect(panelOf(tree)?.awaiting).toBe(false);

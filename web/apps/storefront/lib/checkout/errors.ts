@@ -14,7 +14,8 @@ export type CheckoutErrorKey =
   | 'promoAlreadyUsed'
   | 'promoNoDiscount'
   | 'noAddress'
-  | 'bkashUnavailable'
+  | 'onlineUnavailable'
+  | 'onlineAmount'
   | 'signedOut'
   | 'unavailable'
   | 'failed';
@@ -40,6 +41,8 @@ const MESSAGE_FRAGMENTS: ReadonlyArray<readonly [string, CheckoutErrorKey]> = [
   ['fully claimed', 'promoUsedUp'],
   ['already used this promo code', 'promoAlreadyUsed'],
   ['does not reduce this order', 'promoNoDiscount'],
+  ['payment method is not available', 'onlineUnavailable'],
+  ['Online payment takes orders from', 'onlineAmount'],
 ];
 
 const UNAUTHORIZED = 401;

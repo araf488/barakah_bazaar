@@ -10,7 +10,8 @@ import { DashboardCard } from './DashboardCard';
 /** Fixed to the method, whichever is larger. */
 const COLOUR: Readonly<Record<PaymentMethod, string>> = {
   CASH_ON_DELIVERY: 'bg-chart-green',
-  BKASH: 'bg-chart-gold',
+  BKASH: 'bg-chart-plum',
+  SSLCOMMERZ: 'bg-chart-gold',
 };
 
 /** "5 orders, ৳10,300", or the orders alone for a role that sees no money. */

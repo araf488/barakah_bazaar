@@ -3,10 +3,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('next/cache', () => ({ refresh: vi.fn() }));
 vi.mock('../../session', () => ({ staffCaller: vi.fn() }));
 vi.mock('../api', () => ({
-  staffPaymentsApi: { collectCash: vi.fn(), refund: vi.fn(), resolveClaim: vi.fn() },
+  staffPaymentsApi: {
+    approve: vi.fn(),
+    collectCash: vi.fn(),
+    refund: vi.fn(),
+    resolveClaim: vi.fn(),
+  },
 }));
 
-const { collectCashAction, refundOrderAction, resolveClaimAction } = await import('../actions');
+const { approvePaymentAction, collectCashAction, refundOrderAction, resolveClaimAction } =
+  await import('../actions');
 const { staffCaller } = await import('../../session');
 const { staffPaymentsApi } = await import('../api');
 const { refresh } = await import('next/cache');
@@ -63,6 +69,40 @@ describe('collectCashAction', () => {
   });
 });
 
+describe('approvePaymentAction', () => {
+  it('approves the order’s payment and draws the page again', async () => {
+    vi.mocked(staffPaymentsApi.approve).mockResolvedValue(OK);
+
+    await expect(approvePaymentAction(IDLE, form({ orderId: 'o1' }))).resolves.toMatchObject({
+      status: 'done',
+    });
+    expect(staffPaymentsApi.approve).toHaveBeenCalledWith(CALLER, 'o1');
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it('shows the API’s reason when refused, and does not redraw', async () => {
+    const message = 'The payment for this order is not waiting for approval. Reload the order.';
+    vi.mocked(staffPaymentsApi.approve).mockResolvedValue({ ok: false, status: 409, message });
+
+    await expect(approvePaymentAction(IDLE, form({ orderId: 'o1' }))).resolves.toMatchObject({
+      status: 'error',
+      message,
+    });
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('calls nothing without an order or a staff session', async () => {
+    await expect(approvePaymentAction(IDLE, form({}))).resolves.toMatchObject({
+      message: 'Something in the form is not right. Reload the page and try again.',
+    });
+    vi.mocked(staffCaller).mockResolvedValue(null);
+    await expect(approvePaymentAction(IDLE, form({ orderId: 'o1' }))).resolves.toMatchObject({
+      message: 'Your session has ended. Sign in again to continue.',
+    });
+    expect(staffPaymentsApi.approve).not.toHaveBeenCalled();
+  });
+});
+
 describe('refundOrderAction', () => {
   it('refunds with the reason, and shows the API’s reason when refused', async () => {
     vi.mocked(staffPaymentsApi.refund).mockResolvedValue({
@@ -81,6 +121,24 @@ describe('refundOrderAction', () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [
+      'PENDING',
+      'The provider accepted the refund and it is on its way. It is marked completed here once the money has gone back.',
+    ],
+    ['CAPTURED', undefined],
+  ])('after a %s refund, adds: %s', async (status, message) => {
+    vi.mocked(staffPaymentsApi.refund).mockResolvedValue({
+      ok: true,
+      data: { status } as never,
+    });
+
+    const state = await refundOrderAction(IDLE, form({ orderId: 'o1', amount: '', reason: '' }));
+
+    expect(state).toEqual({ status: 'done', at: expect.any(Number), message });
+    expect(refresh).toHaveBeenCalled();
+  });
+
   it('says the session ended without a staff session', async () => {
     vi.mocked(staffCaller).mockResolvedValue(null);
 
@@ -93,7 +151,7 @@ describe('refundOrderAction', () => {
 });
 
 describe('resolveClaimAction', () => {
-  it('settles a refunded claim with bKash’s refund id', async () => {
+  it('settles a refunded claim with the provider’s refund id', async () => {
     vi.mocked(staffPaymentsApi.resolveClaim).mockResolvedValue(OK);
 
     await expect(
@@ -116,7 +174,7 @@ describe('resolveClaimAction', () => {
     ],
     [
       { claimId: 'c1', outcome: 'refunded', refundTransactionId: 'x'.repeat(65) },
-      'A bKash transaction ID is at most 64 characters.',
+      'A refund transaction ID is at most 64 characters.',
     ],
   ])('refuses %o without calling the API', async (fields, message) => {
     await expect(resolveClaimAction(IDLE, form(fields))).resolves.toMatchObject({ message });

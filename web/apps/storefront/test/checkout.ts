@@ -25,6 +25,7 @@ export const order = (overrides: Partial<Order> = {}): Order => ({
   status: 'PLACED',
   paymentMethod: 'CASH_ON_DELIVERY',
   paymentStatus: 'PENDING',
+  paymentHeld: false,
   recipientName: 'Tahmina Rahman',
   phone: '+8801712345678',
   division: 'Dhaka',

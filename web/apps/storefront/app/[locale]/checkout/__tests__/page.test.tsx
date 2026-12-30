@@ -21,7 +21,10 @@ vi.mock('../../../../lib/auth/session', () => ({ getCurrentUser: vi.fn() }));
 vi.mock('../../../../lib/checkout/getCheckout', () => ({ getCheckout: vi.fn() }));
 vi.mock('../../../../lib/checkout/actions', () => ({}));
 vi.mock('../../../../lib/account/actions', () => ({}));
-vi.mock('../../../../lib/payments/methods', () => ({ getPaymentMethods: vi.fn() }));
+vi.mock('../../../../lib/payments/methods', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../../lib/payments/methods')>()),
+  getPaymentOffer: vi.fn(),
+}));
 
 const { default: CheckoutPage } = await import('../page');
 const { getCurrentUser } = await import('../../../../lib/auth/session');
@@ -31,7 +34,7 @@ const { OrderSummary } = await import('../../../../components/checkout/OrderSumm
 const { AddressChooser } = await import('../../../../components/checkout/AddressChooser');
 const { SlotPicker } = await import('../../../../components/checkout/SlotPicker');
 const { PaymentChooser } = await import('../../../../components/checkout/PaymentChooser');
-const { getPaymentMethods } = await import('../../../../lib/payments/methods');
+const { getPaymentOffer } = await import('../../../../lib/payments/methods');
 const { AddressBook } = await import('../../../../components/account/AddressBook');
 const { emptyCart, fromServerCart } = await import('../../../../lib/cart/view');
 
@@ -69,7 +72,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(getCurrentUser).mockResolvedValue(USER);
   vi.mocked(getCheckout).mockResolvedValue(READY);
-  vi.mocked(getPaymentMethods).mockResolvedValue(['CASH_ON_DELIVERY', 'BKASH']);
+  vi.mocked(getPaymentOffer).mockResolvedValue({
+    methods: ['CASH_ON_DELIVERY', 'SSLCOMMERZ'],
+    onlineRange: { minPoysha: 1_000, maxPoysha: 256_000 },
+  });
 });
 
 describe('checkout page', () => {
@@ -94,10 +100,10 @@ describe('checkout page', () => {
       selectedId: 'addr-1',
     });
     expect(tree.find((el) => el.type === SlotPicker)?.props.slots).toEqual([slot()]);
-    expect(tree.find((el) => el.type === PaymentChooser)?.props.methods).toEqual([
-      'CASH_ON_DELIVERY',
-      'BKASH',
-    ]);
+    expect(tree.find((el) => el.type === PaymentChooser)?.props).toEqual({
+      methods: ['CASH_ON_DELIVERY', 'SSLCOMMERZ'],
+      outsideRange: null,
+    });
     expect(tree.find((el) => el.type === 'textarea')?.props).toMatchObject({
       name: 'customerNote',
       form: 'place-order',
@@ -106,7 +112,24 @@ describe('checkout page', () => {
     expect(tree.find((el) => el.type === OrderSummary)?.props).toMatchObject({
       addressId: 'addr-1',
       blocker: null,
+      methods: ['CASH_ON_DELIVERY', 'SSLCOMMERZ'],
     });
+  });
+
+  it('offers cash alone once the delivery fee takes the total past what can be paid online', async () => {
+    vi.mocked(getCheckout).mockResolvedValue({
+      ...READY,
+      quote: { ok: true, quote: quote({ feePoysha: 6_001 }) },
+    });
+    const tree = await render();
+
+    expect(tree.find((el) => el.type === PaymentChooser)?.props).toEqual({
+      methods: ['CASH_ON_DELIVERY'],
+      outsideRange: { minPoysha: 1_000, maxPoysha: 256_000 },
+    });
+    expect(tree.find((el) => el.type === OrderSummary)?.props.methods).toEqual([
+      'CASH_ON_DELIVERY',
+    ]);
   });
 
   it('opens the address form when there is no address, and blocks placing', async () => {

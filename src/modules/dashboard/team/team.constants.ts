@@ -63,6 +63,7 @@ export const ActivityKindByAction: Readonly<Record<AuditAction, ActivityKind>> =
   [AdminAuditActions.PaymentRefundClaimResolved]: 'payments',
   [AdminAuditActions.PaymentCashCollected]: 'payments',
   [AdminAuditActions.PaymentRefunded]: 'payments',
+  [AdminAuditActions.PaymentApproved]: 'payments',
   [AdminAuditActions.ReviewPublished]: 'reviews',
   [AdminAuditActions.ReviewRejected]: 'reviews',
   [AdminAuditActions.AuthLogin]: 'sign-in',

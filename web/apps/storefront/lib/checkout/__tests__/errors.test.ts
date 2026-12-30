@@ -27,6 +27,16 @@ describe('checkoutErrorFor', () => {
     [409, 'This promo code has been fully claimed.', 'promoUsedUp'],
     [409, 'You have already used this promo code.', 'promoAlreadyUsed'],
     [422, 'That promo code does not reduce this order.', 'promoNoDiscount'],
+    [
+      409,
+      'That payment method is not available right now. Choose cash on delivery.',
+      'onlineUnavailable',
+    ],
+    [
+      409,
+      'Online payment takes orders from 10 to 500000 taka. Choose cash on delivery.',
+      'onlineAmount',
+    ],
   ])('reads %i "%s" as %s', (status, message, key) => {
     expect(checkoutErrorFor(status, message)).toBe(key);
   });

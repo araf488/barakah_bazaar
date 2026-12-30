@@ -71,17 +71,33 @@ describe('OrderMoves', () => {
     );
   });
 
-  it('shows confirming an unpaid bKash order as unavailable, saying why', () => {
-    renderWithIntl(
-      <OrderMoves order={staffOrder({ paymentMethod: 'BKASH', paymentStatus: 'PENDING' })} />,
-    );
+  it.each(['SSLCOMMERZ', 'BKASH'] as const)(
+    'shows confirming an unpaid %s order as unavailable, saying why',
+    (paymentMethod) => {
+      renderWithIntl(
+        <OrderMoves order={staffOrder({ paymentMethod, paymentStatus: 'PENDING' })} />,
+      );
 
-    const confirm = screen.getByRole('button', { name: 'Confirm order' });
-    expect(confirm).toBeDisabled();
-    expect(confirm).toHaveAccessibleDescription(
-      /A bKash order is confirmed when its payment arrives/,
-    );
+      const confirm = screen.getByRole('button', { name: 'Confirm order' });
+      expect(confirm).toBeDisabled();
+      expect(confirm).toHaveAccessibleDescription(
+        /An order paid online is confirmed when its payment arrives/,
+      );
+      expect(screen.getByRole('button', { name: 'Cancel order' })).toBeEnabled();
+    },
+  );
+
+  it('shows picking as unavailable until the payment is approved, and cancelling as possible', () => {
+    const held = staffOrder({ status: 'CONFIRMED', paymentStatus: 'PAID', paymentHeld: true });
+    const { rerender } = renderWithIntl(<OrderMoves order={held} />);
+
+    const picking = screen.getByRole('button', { name: 'Start picking' });
+    expect(picking).toBeDisabled();
+    expect(picking).toHaveAccessibleDescription('Picking starts once the payment is approved.');
     expect(screen.getByRole('button', { name: 'Cancel order' })).toBeEnabled();
+
+    rerender(<OrderMoves order={{ ...held, paymentHeld: false }} />);
+    expect(screen.getByRole('button', { name: 'Start picking' })).toBeEnabled();
   });
 
   it('shows a refusal and keeps the note', async () => {

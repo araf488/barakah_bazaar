@@ -12,7 +12,7 @@ import {
   type StaffActionState,
 } from '../staffCall';
 import { type ClaimOutcome, staffPaymentsApi } from './api';
-import { PAYMENT_FORM_ERRORS } from './copy';
+import { ORDER_PAYMENT_COPY, PAYMENT_FORM_ERRORS } from './copy';
 import { PAYMENT_NOTE_MAX_LENGTH, REFUND_TRX_ID_MAX_LENGTH } from './rules';
 
 const field = (form: FormData, name: string): string => String(form.get(name) ?? '').trim();
@@ -102,10 +102,34 @@ export async function refundOrderAction(
     return staffError(staffErrorOf(result.status, result.message));
   }
   refresh();
+  // The provider has only accepted it: saying "recorded" would read as money already returned.
+  return result.data.status === 'PENDING'
+    ? staffDone(ORDER_PAYMENT_COPY.refundAccepted)
+    : staffDone();
+}
+
+/** Lets an order go ahead whose payment the provider warned about. */
+export async function approvePaymentAction(
+  _prev: StaffActionState,
+  form: FormData,
+): Promise<StaffActionState> {
+  const orderId = field(form, 'orderId');
+  if (!orderId) {
+    return staffError(PAYMENT_FORM_ERRORS.invalid);
+  }
+  const caller = await staffCaller();
+  if (!caller) {
+    return staffError(STAFF_CALL_ERRORS.signedOut);
+  }
+  const result = await staffPaymentsApi.approve(caller, orderId);
+  if (!result.ok) {
+    return staffError(staffErrorOf(result.status, result.message));
+  }
+  refresh();
   return staffDone();
 }
 
-/** Settles a stuck bKash refund claim after staff checked the bKash merchant portal. */
+/** Settles a stuck online refund after staff checked the provider's merchant portal. */
 export async function resolveClaimAction(
   _prev: StaffActionState,
   form: FormData,

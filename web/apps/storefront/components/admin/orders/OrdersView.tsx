@@ -7,9 +7,9 @@ import { ORDERS_COPY, PAYMENT_METHOD_LABELS, STATUS_LABELS } from '../../../lib/
 import { ADMIN_ORDERS_PATH, orderDetailPath, ordersHref } from '../../../lib/admin/orders/query';
 import { ORDER_SEARCH_MAX_LENGTH, ORDER_STATUSES } from '../../../lib/admin/orders/rules';
 import { countLabel } from '../../../lib/admin/plural';
-import type { Order } from '../../../lib/checkout/api';
+import type { Order, OrderStatus } from '../../../lib/checkout/api';
 import { formatOrderDate } from '../../../lib/orders/format';
-import { OrderStatusPill } from './OrderStatusPill';
+import { OrderStatusPill, PaymentHeldPill } from './OrderStatusPill';
 
 const LOCALE = 'en';
 const QUIET_BUTTON =
@@ -51,8 +51,9 @@ function OrderRow({ order }: { order: Order }) {
             {PAYMENT_METHOD_LABELS[order.paymentMethod]}
           </span>
         </span>
-        <span className="sm:justify-self-end">
+        <span className="flex flex-wrap gap-1.5 sm:flex-col sm:items-end sm:justify-self-end">
           <OrderStatusPill status={order.status} />
+          {order.paymentHeld ? <PaymentHeldPill /> : null}
         </span>
       </Link>
     </li>
@@ -68,6 +69,7 @@ function SearchForm({ query }: { query: OrderListQuery }) {
       className="flex flex-wrap items-end gap-2"
     >
       {query.status ? <input type="hidden" name="status" value={query.status} /> : null}
+      {query.paymentHeld ? <input type="hidden" name="paymentHeld" value="true" /> : null}
       <div className="min-w-0 flex-1 basis-64">
         <label htmlFor="order-search" className="mb-1.5 block text-sm font-semibold text-ink">
           {ORDERS_COPY.searchLabel}
@@ -90,7 +92,7 @@ function SearchForm({ query }: { query: OrderListQuery }) {
         {ORDERS_COPY.searchSubmit}
       </button>
       {query.search ? (
-        <Link href={ordersHref({ page: 1, status: query.status })} className={QUIET_BUTTON}>
+        <Link href={ordersHref({ ...query, page: 1, search: undefined })} className={QUIET_BUTTON}>
           {ORDERS_COPY.clear}
         </Link>
       ) : null}
@@ -101,17 +103,23 @@ function SearchForm({ query }: { query: OrderListQuery }) {
   );
 }
 
+/** The statuses, and the confirmed orders that wait for their payment to be approved. */
+const FILTERS: readonly { label: string; status?: OrderStatus; paymentHeld?: true }[] = [
+  { label: ORDERS_COPY.allStatuses },
+  { label: ORDERS_COPY.paymentHeld, paymentHeld: true },
+  ...ORDER_STATUSES.map((status) => ({ label: STATUS_LABELS[status], status })),
+];
+
 function StatusFilter({ query }: { query: OrderListQuery }) {
-  const options = [undefined, ...ORDER_STATUSES];
   return (
     <nav aria-label={ORDERS_COPY.statusFilter}>
       <ul className="flex flex-wrap gap-2">
-        {options.map((status) => {
-          const current = query.status === status;
+        {FILTERS.map(({ label, status, paymentHeld }) => {
+          const current = query.status === status && query.paymentHeld === paymentHeld;
           return (
-            <li key={status ?? 'all'}>
+            <li key={label}>
               <Link
-                href={ordersHref({ page: 1, status, search: query.search })}
+                href={ordersHref({ page: 1, status, search: query.search, paymentHeld })}
                 aria-current={current ? 'page' : undefined}
                 className={`inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-semibold transition-colors ${
                   current
@@ -119,7 +127,7 @@ function StatusFilter({ query }: { query: OrderListQuery }) {
                     : 'border-border bg-white text-ink hover:border-brand hover:text-brand'
                 }`}
               >
-                {status ? STATUS_LABELS[status] : ORDERS_COPY.allStatuses}
+                {label}
               </Link>
             </li>
           );
@@ -175,7 +183,7 @@ function Results({ query, result }: { query: OrderListQuery; result: Loaded<Orde
     );
   }
   if (result.data.items.length === 0) {
-    const filtered = Boolean(query.status || query.search);
+    const filtered = Boolean(query.status || query.search || query.paymentHeld);
     return (
       <p className="rounded-2xl border border-dashed border-border bg-white px-6 py-10 text-center text-sm text-subtle">
         {filtered ? ORDERS_COPY.empty : ORDERS_COPY.emptyAll}

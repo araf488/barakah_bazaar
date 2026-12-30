@@ -22,6 +22,15 @@ const bkashCredentials = {
   PAYMENT_PASSWORD: 'merchant-pass',
 };
 
+const sslcommerzProductionEnv = {
+  PAYMENT_PROVIDER: 'sslcommerz',
+  PAYMENT_API_URL: 'https://securepay.sslcommerz.com',
+  PAYMENT_STORE_ID: 'store-id',
+  PAYMENT_STORE_PASSWORD: 'store-password',
+  PAYMENT_FALLBACK_EMAIL: 'receipts@example.com',
+  API_PUBLIC_BASE_URL: 'https://api.example.com',
+};
+
 /** The credentials plus the https API origin a deployed bkash environment also needs. */
 const bkashProductionEnv = {
   ...bkashCredentials,
@@ -519,6 +528,97 @@ describe('validateEnv', () => {
       expect(() =>
         validateEnv({ NODE_ENV: 'development', PAYMENT_PROVIDER: 'bkash' }),
       ).not.toThrow();
+    });
+
+    describe('sslcommerz', () => {
+      const issuesOf = (env: Record<string, unknown>) =>
+        envSchema
+          .safeParse(env)
+          .error?.issues.map(({ path, message }) => ({ path: path.join('.'), message }));
+
+      it('is accepted in production with its credentials and an https API URL', () => {
+        const env = validateEnv({ ...productionEnv, ...sslcommerzProductionEnv });
+
+        expect(env.PAYMENT_PROVIDER).toBe('sslcommerz');
+        expect(env.PAYMENT_STORE_ID).toBe('store-id');
+        expect(env.PAYMENT_STORE_PASSWORD).toBe('store-password');
+        expect(env.PAYMENT_FALLBACK_EMAIL).toBe('receipts@example.com');
+      });
+
+      it.each([
+        'PAYMENT_API_URL',
+        'PAYMENT_STORE_ID',
+        'PAYMENT_STORE_PASSWORD',
+        'PAYMENT_FALLBACK_EMAIL',
+      ])('is refused in production and staging without %s', (key) => {
+        const env = { ...sslcommerzProductionEnv, [key]: undefined };
+        const expected = [
+          {
+            path: 'PAYMENT_API_URL',
+            message: 'PAYMENT_PROVIDER is set but its credentials are not.',
+          },
+        ];
+
+        expect(issuesOf({ ...productionEnv, ...env })).toEqual(expected);
+        expect(issuesOf({ ...stagingEnv, ...env })).toEqual(expected);
+      });
+
+      it('does not take the bKash credentials for its own', () => {
+        expect(() =>
+          validateEnv({ ...productionEnv, ...bkashProductionEnv, PAYMENT_PROVIDER: 'sslcommerz' }),
+        ).toThrow(/PAYMENT_PROVIDER is set but its credentials are not\./);
+      });
+
+      it('is accepted with no credentials in development', () => {
+        expect(() =>
+          validateEnv({ NODE_ENV: 'development', PAYMENT_PROVIDER: 'sslcommerz' }),
+        ).not.toThrow();
+      });
+
+      it.each(['PAYMENT_API_URL', 'API_PUBLIC_BASE_URL'])(
+        'is refused in production and staging when %s is http',
+        (key) => {
+          const env = { ...sslcommerzProductionEnv, [key]: 'http://plain.example.com' };
+          const expected = [
+            { path: key, message: `${key} must begin with https:// in a deployed environment` },
+          ];
+
+          expect(issuesOf({ ...productionEnv, ...env })).toEqual(expected);
+          expect(issuesOf({ ...stagingEnv, ...env })).toEqual(expected);
+        },
+      );
+
+      it.each(['https://sandbox.sslcommerz.com', 'https://SANDBOX.sslcommerz.com:443/'])(
+        'refuses the sandbox %s in production, where a test card would pay for a real order',
+        (url) => {
+          const env = { ...sslcommerzProductionEnv, PAYMENT_API_URL: url };
+
+          expect(issuesOf({ ...productionEnv, ...env })).toEqual([
+            {
+              path: 'PAYMENT_API_URL',
+              message:
+                'PAYMENT_API_URL is the SSLCommerz sandbox, which must not be used in production',
+            },
+          ]);
+          expect(issuesOf({ ...stagingEnv, ...env })).toBeUndefined();
+        },
+      );
+
+      it('names the setting, rather than crashing, when the API URL is not a URL', () => {
+        const env = { ...sslcommerzProductionEnv, PAYMENT_API_URL: 'sandbox' };
+
+        expect(() => validateEnv({ ...productionEnv, ...env })).toThrow(/PAYMENT_API_URL/);
+        expect(issuesOf({ ...productionEnv, ...env })?.[0].path).toBe('PAYMENT_API_URL');
+      });
+
+      it.each(['not-an-email', `${'a'.repeat(39)}@example.com`])(
+        'refuses %s as the fallback email',
+        (email) => {
+          expect(() => validateEnv({ PAYMENT_FALLBACK_EMAIL: email })).toThrow(
+            /PAYMENT_FALLBACK_EMAIL/,
+          );
+        },
+      );
     });
 
     describe('PAYMENT_API_URL scheme', () => {

@@ -7,6 +7,7 @@ import {
   GatewayRefundResult,
   GatewayResult,
   PaymentGateway,
+  RefundProgress,
 } from '../../src/modules/payment/ports/payment-gateway.port';
 
 /** The currency bKash reports on a completed payment. */
@@ -36,6 +37,12 @@ export const refundRefused = (failureReason: string): GatewayRefundResult => ({
   ambiguous: false,
 });
 
+/** What SSLCommerz answers: the refund is accepted, and the money goes back later. */
+export const refundPending = (reference: string): GatewayRefundResult => ({
+  ...refundAccepted(reference),
+  pending: true,
+});
+
 /** What bKash answers once a payment really completed. */
 export const completedOutcome = (
   transactionId: string,
@@ -57,13 +64,16 @@ export class FakeBkashGateway implements PaymentGateway {
   readonly executeCalls: string[] = [];
   readonly queryCalls: string[] = [];
   readonly refundCalls: GatewayRefundRequest[] = [];
+  readonly refundQueryCalls: string[] = [];
 
   private readonly executeAnswers = new Map<string, CheckoutOutcome>();
   private readonly queryAnswers = new Map<string, CheckoutOutcome>();
   private readonly refundAnswers: GatewayRefundResult[] = [];
+  private readonly refundProgress = new Map<string, RefundProgress>();
   private readonly createAnswers: GatewayCheckoutResult[] = [];
   private heldRefund: Promise<void> | null = null;
   private releaseHeld: () => void = () => undefined;
+  private readNotification: (notification: unknown) => string | null = () => null;
   private issued = 0;
 
   /** Clears every recorded call and every scripted answer. Call between tests. */
@@ -72,9 +82,11 @@ export class FakeBkashGateway implements PaymentGateway {
     this.executeCalls.length = 0;
     this.queryCalls.length = 0;
     this.refundCalls.length = 0;
+    this.refundQueryCalls.length = 0;
     this.executeAnswers.clear();
     this.queryAnswers.clear();
     this.refundAnswers.length = 0;
+    this.refundProgress.clear();
     this.createAnswers.length = 0;
     // A refund a failed test left waiting finishes now, rather than dangling into the next test.
     this.releaseHeld();
@@ -113,6 +125,20 @@ export class FakeBkashGateway implements PaymentGateway {
   /** The next `refund` answers this, once. Later ones are accepted with `REFUND-n`. */
   nextRefund(result: GatewayRefundResult): void {
     this.refundAnswers.push(result);
+  }
+
+  /** What `queryRefund` answers about this refund, every time it is asked. */
+  scriptRefundProgress(reference: string, progress: RefundProgress): void {
+    this.refundProgress.set(reference, progress);
+  }
+
+  /** How a notification is read, kept across `reset`. Without one, none is recognised. */
+  readNotificationsWith(read: (notification: unknown) => string | null): void {
+    this.readNotification = read;
+  }
+
+  paymentIdFromNotification(notification: unknown): string | null {
+    return this.readNotification(notification);
   }
 
   /** The `paymentID` of the checkout created most recently. Throws when there was none. */
@@ -163,6 +189,11 @@ export class FakeBkashGateway implements PaymentGateway {
     }
 
     return answer;
+  }
+
+  queryRefund(reference: string): Promise<RefundProgress> {
+    this.refundQueryCalls.push(reference);
+    return Promise.resolve(this.refundProgress.get(reference) ?? { kind: 'pending' });
   }
 
   /** The card-style charge is not part of bKash Tokenized Checkout; any call is a test bug. */

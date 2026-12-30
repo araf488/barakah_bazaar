@@ -1,4 +1,5 @@
 import type { Order, OrderStatus, PaymentMethod, PaymentStatus } from '../../checkout/api';
+import { isOnlineMethod } from '../../payments/rules';
 
 export { ORDER_ROLES } from '../roles';
 
@@ -39,22 +40,26 @@ export const STAFF_NOTE_MAX_LENGTH = 500;
 /** Longest search the API accepts (`MaxSearchLength`). */
 export const ORDER_SEARCH_MAX_LENGTH = 64;
 
-export type MoveBlock = 'unpaidBkash' | null;
+export type MoveBlock = 'unpaidOnline' | 'paymentHeld' | null;
 
 /**
- * Why a legal move is still refused. Confirming an unpaid bKash order is: the payment confirms
- * it (`UnpaidBkashOrderCannotBeConfirmed`).
+ * Why a legal move is still refused. Confirming an unpaid online order is: its payment confirms
+ * it. So is picking an order whose payment nobody has approved yet.
  */
 export const moveBlock = (
-  order: Pick<Order, 'status' | 'paymentMethod' | 'paymentStatus'>,
+  order: Pick<Order, 'status' | 'paymentMethod' | 'paymentStatus' | 'paymentHeld'>,
   to: OrderStatus,
-): MoveBlock =>
-  order.status === 'PLACED' &&
-  to === 'CONFIRMED' &&
-  order.paymentMethod === 'BKASH' &&
-  order.paymentStatus !== 'PAID'
-    ? 'unpaidBkash'
-    : null;
+): MoveBlock => {
+  if (to === 'PICKING' && order.paymentHeld) {
+    return 'paymentHeld';
+  }
+  const confirmsUnpaidOnline =
+    order.status === 'PLACED' &&
+    to === 'CONFIRMED' &&
+    isOnlineMethod(order.paymentMethod) &&
+    order.paymentStatus !== 'PAID';
+  return confirmsUnpaidOnline ? 'unpaidOnline' : null;
+};
 
 /** Whether the rider's cash can be recorded against this order now. */
 export const canCollectCash = (

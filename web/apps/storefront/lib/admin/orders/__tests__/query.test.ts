@@ -16,6 +16,11 @@ describe('parseOrderQuery', () => {
     expect(parseOrderQuery(undefined)).toEqual({ page: 1 });
   });
 
+  it('reads the payments to check, and nothing but "true" as asking for them', () => {
+    expect(parseOrderQuery({ paymentHeld: 'true' })).toEqual({ page: 1, paymentHeld: true });
+    expect(parseOrderQuery({ paymentHeld: 'false' })).toEqual({ page: 1 });
+  });
+
   it('keeps a search within the API’s 64 characters', () => {
     expect(parseOrderQuery({ search: 'x'.repeat(80) }).search).toHaveLength(64);
   });
@@ -30,6 +35,9 @@ describe('ordersHref', () => {
   it('carries every filter that is set', () => {
     expect(ordersHref({ page: 2, status: 'PLACED', search: 'BB 1' })).toBe(
       '/admin/orders?status=PLACED&search=BB+1&page=2',
+    );
+    expect(ordersHref({ page: 2, paymentHeld: true })).toBe(
+      '/admin/orders?paymentHeld=true&page=2',
     );
   });
 });

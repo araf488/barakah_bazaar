@@ -21,10 +21,24 @@ describe('moveBlock', () => {
     status: 'PLACED' as const,
     paymentMethod: 'BKASH' as const,
     paymentStatus: 'PENDING' as const,
+    paymentHeld: false,
   };
 
-  it('blocks confirming an unpaid bKash order', () => {
-    expect(moveBlock(placed, 'CONFIRMED')).toBe('unpaidBkash');
+  it('blocks confirming an unpaid online order', () => {
+    expect(moveBlock(placed, 'CONFIRMED')).toBe('unpaidOnline');
+    expect(moveBlock({ ...placed, paymentMethod: 'SSLCOMMERZ' }, 'CONFIRMED')).toBe('unpaidOnline');
+  });
+
+  it('blocks picking until the payment is approved, and nothing else', () => {
+    const held = {
+      ...placed,
+      status: 'CONFIRMED' as const,
+      paymentStatus: 'PAID' as const,
+      paymentHeld: true,
+    };
+    expect(moveBlock(held, 'PICKING')).toBe('paymentHeld');
+    expect(moveBlock(held, 'CANCELLED')).toBeNull();
+    expect(moveBlock({ ...held, paymentHeld: false }, 'PICKING')).toBeNull();
   });
 
   it('lets a paid bKash order, a cash order, or cancelling through', () => {

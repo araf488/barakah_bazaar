@@ -1,9 +1,11 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { ErrorMessages } from '../../common/constants/error-messages.constants';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { ServiceResponse, serviceFail, serviceOk } from '../../common/types/service-response';
 import { Money } from '../../common/money/money';
+import { AppConfigService } from '../../config';
 import {
   Order,
   OrderStatus,
@@ -18,6 +20,7 @@ import { AdminAuditAction, AdminAuditActions, AdminAuditEntities } from '../admi
 import { AuditLogWriteData } from '../admin/audit-log.repository';
 import { AuthService } from '../auth/auth.service';
 import { OrderRepository } from '../order/order.repository';
+import { hostedMethodFor, isHostedMethod } from './hosted-payment';
 import {
   PaymentConstants,
   PaymentMessages,
@@ -25,9 +28,12 @@ import {
   RefundClaimOutcome,
   RefundClaimOutcomes,
 } from './payment.constants';
-import { PaymentGateway } from './ports/payment-gateway.port';
+import { GatewayResult, PaymentGateway } from './ports/payment-gateway.port';
+import { isRefundFollowed, refundProgressWhere, stuckRefundCutoffs } from './refund-claim';
+import { chargeFailure } from './gateways/gateway-reply';
 import {
   PAYMENT_DUPLICATE,
+  PAYMENT_NOT_HELD,
   PaymentRepository,
   PaymentTotals,
   refundClearsOrder,
@@ -78,17 +84,17 @@ export class PaymentService {
     private readonly orders: OrderRepository,
     private readonly authService: AuthService,
     @Inject(PaymentTokens.PaymentGateway) private readonly gateway: PaymentGateway,
+    @Inject(ConfigService) private readonly config: AppConfigService,
     @InjectPinoLogger(PaymentService.name) private readonly logger: PinoLogger,
   ) {}
 
   /**
-   * Automatic bKash refunds left unfinished, which a person has to settle (see "Stuck refund
-   * claims" in the README). The same age the reconciliation sweeper reports them at.
+   * Online refunds only a person can finish (see "Stuck refund claims" in the README). The same ones
+   * the reconciliation sweeper reports: a refund the provider is still working on is not one.
    */
   async countStuckRefunds(): Promise<ServiceResponse<number>> {
     try {
-      const olderThan = new Date(Date.now() - PaymentConstants.ReconcileAfterMinutes * 60_000);
-      const count = await this.repository.countStaleRefundClaims(olderThan);
+      const count = await this.repository.countStaleRefundClaims(stuckRefundCutoffs(Date.now()));
 
       return count === null
         ? serviceFail(HttpStatus.SERVICE_UNAVAILABLE, PaymentMessages.Unavailable)
@@ -128,7 +134,7 @@ export class PaymentService {
         return eligible;
       }
 
-      // Cash rows only (ruling R16): a bKash capture on an order switched to cash on delivery is
+      // Cash rows only (ruling R16): an online capture on an order switched to cash on delivery is
       // the automatic refund's business, and must not make the cash look already paid.
       const totals = await this.repository.totalsForOrder(orderId, PaymentMethod.CASH_ON_DELIVERY);
       if (totals === null) {
@@ -164,7 +170,8 @@ export class PaymentService {
    * Sends money back.
    *
    * Recorded as its own REFUND row rather than by mutating the charge, so a reversed sale
-   * shows both sides. Cash refunds have no gateway to call; card and wallet refunds do.
+   * shows both sides. Cash refunds have no gateway to call; card and wallet refunds do. One the
+   * provider only accepts is recorded PENDING, and the sweep completes it when the money has gone.
    */
   async refund(
     staff: AuthenticatedUser,
@@ -200,6 +207,52 @@ export class PaymentService {
       return await this.reverse(order as Order, amount, { staff, actorId: actor.data }, refundable);
     } catch (error) {
       this.logger.error({ err: error, orderId }, 'Exception occurred in PaymentService.refund');
+      return serviceFail(HttpStatus.INTERNAL_SERVER_ERROR, ErrorMessages.UnexpectedError);
+    }
+  }
+
+  /**
+   * Lets an order go ahead whose payment the provider warned about. No money moves: it was taken
+   * when the order was confirmed, and cancelling the order instead is what gives it back.
+   */
+  async approveHeldPayment(
+    staff: AuthenticatedUser,
+    orderId: string,
+  ): Promise<ServiceResponse<PaymentTransactionDto>> {
+    try {
+      const actor = await this.authService.resolveActiveUserId(staff);
+      if (!actor.ok) {
+        return actor;
+      }
+
+      const order = await this.orders.findById(orderId);
+      const guard = PaymentService.guardOrder(order);
+      if (guard) {
+        return guard;
+      }
+
+      const charge = await this.repository.approveHold(
+        orderId,
+        PaymentService.settleAudit(
+          { staff, actorId: actor.data },
+          order as Order,
+          AdminAuditActions.PaymentApproved,
+          null,
+        ),
+      );
+
+      if (charge === null) {
+        return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, PaymentMessages.Unavailable);
+      }
+
+      return charge === PAYMENT_NOT_HELD
+        ? serviceFail(HttpStatus.CONFLICT, PaymentMessages.PaymentNotHeld)
+        : serviceOk(PaymentMapper.toDto(charge));
+    } catch (error) {
+      this.logger.error(
+        { err: error, orderId },
+        'Exception occurred in PaymentService.approveHeldPayment',
+      );
       return serviceFail(HttpStatus.INTERNAL_SERVER_ERROR, ErrorMessages.UnexpectedError);
     }
   }
@@ -241,13 +294,13 @@ export class PaymentService {
   }
 
   /**
-   * Settles an automatic bKash refund claim left PENDING (ruling R18), once a SUPER_ADMIN has
-   * checked the bKash merchant portal by the charge's trxID.
+   * Settles an online refund left PENDING that the sweep cannot finish (ruling R18), once a SUPER_ADMIN has
+   * checked the provider's merchant portal by the charge's transaction id.
    *
    * `refunded` completes the claim, marking a cancelled order REFUNDED by the same rule the sweep
-   * applies; `not-refunded` releases it, so the next sweep asks bKash to refund the charge again.
-   * Only a PENDING bKash REFUND row can be resolved, and every resolution is audited in the same
-   * transaction as the write.
+   * applies; `not-refunded` releases it, so the next sweep asks the provider to refund the charge
+   * again. Only a PENDING online REFUND row can be resolved, never one the sweep is still following,
+   * and every resolution is audited in the same transaction as the write.
    */
   async resolveRefundClaim(
     staff: AuthenticatedUser,
@@ -268,7 +321,11 @@ export class PaymentService {
 
       const resolution = { staff, actorId: actor.data, claim: claim as PaymentTransaction };
       return dto.outcome === RefundClaimOutcomes.Refunded
-        ? await this.completeClaim(resolution, dto.refundTransactionId ?? null)
+        ? await this.completeClaim(
+            resolution,
+            // An accepted refund already carries the provider's id, which must not be wiped.
+            dto.refundTransactionId ?? resolution.claim.gatewayTransactionId,
+          )
         : await this.releaseClaim(resolution);
     } catch (error) {
       this.logger.error(
@@ -307,15 +364,20 @@ export class PaymentService {
     }
   }
 
-  /** Only the filters given; `status=PENDING&direction=REFUND` lists stale refund claims. */
+  /** Only the filters given, all of them at once: two that contradict each other list nothing. */
   private static listFilter(query: PaymentQueryDto): Prisma.PaymentTransactionWhereInput {
     return {
       ...(query.status ? { status: query.status } : {}),
       ...(query.direction ? { direction: query.direction } : {}),
+      ...(query.refundProgress
+        ? { AND: refundProgressWhere(query.refundProgress, Date.now()) }
+        : {}),
     };
   }
 
-  /** Records the refund bKash made, marking the order REFUNDED when it clears what is owed. */
+  /**
+   * Records the refund the provider made, marking the order REFUNDED when it clears what is owed.
+   */
   private async completeClaim(
     resolution: ClaimResolution,
     refundTransactionId: string | null,
@@ -365,8 +427,9 @@ export class PaymentService {
   /**
    * Whether completing this claim clears what its cancelled order is owed: the rule the sweep
    * applies when it refunds. The owed read nets this PENDING claim as already given back, so the
-   * order was owed the claim's amount more before it. While another claim on the order is still
-   * PENDING it never does (M-9): that refund is unresolved, and the repository would not mark it.
+   * order was owed the claim's amount more before it. A full staff refund clears a paid order that is
+   * not cancelled as well. While another claim on the order is still PENDING it never does (M-9): that
+   * refund is unresolved, and the repository would not mark it.
    */
   private async claimClearsOrder(claim: PaymentTransaction): Promise<boolean | null> {
     const owed = await this.repository.findOwedForOrder(claim.orderId);
@@ -381,14 +444,13 @@ export class PaymentService {
       return false;
     }
 
-    return refundClearsOrder(
-      owed.cancelled,
-      claim.amountPoysha,
-      owed.owedPoysha + claim.amountPoysha,
+    return (
+      owed.emptied ||
+      refundClearsOrder(owed.cancelled, claim.amountPoysha, owed.owedPoysha + claim.amountPoysha)
     );
   }
 
-  /** Only a PENDING automatic bKash refund claim can be resolved; anything else is refused. */
+  /** Only a PENDING online refund nobody else is finishing can be resolved; anything else is refused. */
   private static guardRefundClaim(
     claim: PaymentTransaction | null | undefined,
     dto: ResolveRefundClaimDto,
@@ -399,7 +461,7 @@ export class PaymentService {
 
     if (
       claim === undefined ||
-      claim.method !== PaymentMethod.BKASH ||
+      !isHostedMethod(claim.method) ||
       claim.direction !== PaymentDirection.REFUND
     ) {
       return serviceFail(HttpStatus.NOT_FOUND, PaymentMessages.RefundClaimNotFound);
@@ -407,6 +469,10 @@ export class PaymentService {
 
     if (claim.status !== PaymentTransactionStatus.PENDING) {
       return serviceFail(HttpStatus.CONFLICT, PaymentMessages.RefundClaimAlreadyResolved);
+    }
+
+    if (isRefundFollowed(claim, Date.now())) {
+      return serviceFail(HttpStatus.CONFLICT, PaymentMessages.RefundClaimInProgress);
     }
 
     if (dto.outcome === RefundClaimOutcomes.NotRefunded && dto.refundTransactionId) {
@@ -517,18 +583,22 @@ export class PaymentService {
       );
     }
 
+    const reference = gatewayResult?.reference ?? null;
+    const accepted = gatewayResult?.pending === true;
     // Only a full reversal changes the order's summary. A partial refund leaves it PAID,
-    // because the customer did pay and most of that money is still ours.
-    const orderStatus = amount >= refundable ? PaymentStatus.REFUNDED : null;
+    // because the customer did pay and most of that money is still ours. So does one the provider
+    // has only accepted: the money has not gone back yet.
+    const orderStatus = !accepted && amount >= refundable ? PaymentStatus.REFUNDED : null;
 
     const payment = await this.repository.settle(
       {
         orderId: order.id,
         method: order.paymentMethod,
         direction: PaymentDirection.REFUND,
-        status: PaymentTransactionStatus.CAPTURED,
+        status: accepted ? PaymentTransactionStatus.PENDING : PaymentTransactionStatus.CAPTURED,
         amountPoysha: amount,
-        gatewayReference: gatewayResult?.reference ?? null,
+        gatewayReference: reference,
+        gatewayTransactionId: accepted ? reference : null,
         collectedBy: order.paymentMethod === PaymentMethod.CASH_ON_DELIVERY ? actor.actorId : null,
         failureReason: null,
       },
@@ -537,6 +607,10 @@ export class PaymentService {
     );
 
     if (payment === null) {
+      this.logger.error(
+        { orderId: order.id, refundReference: reference },
+        'A staff refund was made but could not be recorded',
+      );
       return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, PaymentMessages.Unavailable);
     }
 
@@ -544,7 +618,7 @@ export class PaymentService {
   }
 
   /**
-   * Builds the audit row for cash taken or money sent back, once the ledger row exists.
+   * Builds the audit row for cash taken, money sent back or a payment approved, from its ledger row.
    * `orderStatus` is null when the order's summary did not change, so `after` repeats it.
    */
   private static settleAudit(
@@ -568,48 +642,68 @@ export class PaymentService {
         method: payment.method,
         amountPoysha: Money.toJsonNumber(payment.amountPoysha),
         orderPaymentStatus: orderStatus ?? order.paymentStatus,
+        // Only said about a refund that is not finished; every other row here is done.
+        ...(payment.status === PaymentTransactionStatus.PENDING ? { status: payment.status } : {}),
       },
       requestId: null,
     });
   }
 
   /** Cash goes back by hand; anything else goes back through the gateway that took it. */
-  private async reverseAtGateway(order: Order, amount: bigint) {
+  private async reverseAtGateway(order: Order, amount: bigint): Promise<GatewayResult | null> {
     if (order.paymentMethod === PaymentMethod.CASH_ON_DELIVERY) {
       return null;
     }
 
-    const original = await this.repository.findForOrder(order.id);
-    const charge = original?.find(
-      (row) =>
-        row.direction === PaymentDirection.CHARGE &&
-        row.status === PaymentTransactionStatus.CAPTURED &&
-        row.gatewayReference !== null,
-    );
+    const ledger = await this.repository.findForOrder(order.id);
+    const charge = PaymentService.chargeToReverse(order, ledger ?? []);
 
     if (!charge?.gatewayReference) {
-      return {
-        ok: false,
-        reference: null,
-        pending: false,
-        failureReason: PaymentMessages.NothingToRefund,
-      };
+      return chargeFailure(PaymentMessages.NothingToRefund);
+    }
+
+    if (charge.method !== hostedMethodFor(this.config.get('PAYMENT_PROVIDER', { infer: true }))) {
+      return chargeFailure(PaymentMessages.RefundProviderOff);
     }
 
     return await this.gateway.refund({
       amountPoysha: amount,
       originalReference: charge.gatewayReference,
-      // bKash refunds name the transaction, not the payment; without it bKash refuses.
+      // Online refunds name the transaction, not the payment; without it the provider refuses.
       transactionId: charge.gatewayTransactionId,
     });
   }
 
   /**
+   * The captured online charge a staff refund names, oldest first. One the automatic refund has
+   * claimed is passed over: that money is on its way back, and the provider would refuse it again.
+   */
+  private static chargeToReverse(
+    order: Order,
+    ledger: readonly PaymentTransaction[],
+  ): PaymentTransaction | undefined {
+    const claimed = new Set(
+      ledger
+        .filter((row) => row.direction === PaymentDirection.REFUND)
+        .map((row) => row.gatewayReference),
+    );
+
+    return ledger.find(
+      (row) =>
+        row.direction === PaymentDirection.CHARGE &&
+        row.status === PaymentTransactionStatus.CAPTURED &&
+        row.method === order.paymentMethod &&
+        row.gatewayReference !== null &&
+        !claimed.has(`${PaymentConstants.AutoRefundReferencePrefix}${row.gatewayTransactionId}`),
+    );
+  }
+
+  /**
    * What staff may still give back: captured minus refunded, in the order's **current** method
-   * only (ruling R16), minus automatic bKash refunds that are claimed but not completed. Those
+   * only (ruling R16), minus online refunds that are claimed or accepted but not completed. Those
    * may already have paid out, so counting them as still refundable could send the same money
-   * back twice. A bKash capture on an order switched to cash on delivery is left to the
-   * automatic refund: refunding it here would record cash going back for money bKash holds.
+   * back twice. An online capture on an order switched to cash on delivery is left to the
+   * automatic refund: refunding it here would record cash going back for money the provider holds.
    */
   private async refundable(order: Order): Promise<bigint | null> {
     const [totals, inFlight] = await Promise.all([
@@ -624,9 +718,9 @@ export class PaymentService {
     return totals.capturedPoysha - totals.refundedPoysha - inFlight;
   }
 
-  /** Automatic refund claims exist only for bKash, so only a bKash order nets them. */
+  /** Unfinished refunds exist only for online payments, so only an online order nets them. */
   private async inFlightRefunds(order: Order): Promise<bigint | null> {
-    if (order.paymentMethod !== PaymentMethod.BKASH) {
+    if (!isHostedMethod(order.paymentMethod)) {
       return 0n;
     }
 

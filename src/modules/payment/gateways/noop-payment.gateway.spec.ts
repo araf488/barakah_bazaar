@@ -2,6 +2,15 @@ import { PinoLogger } from 'nestjs-pino';
 import { createMockLogger } from '../../../../test/support/mocks';
 import { NoopPaymentGateway } from './noop-payment.gateway';
 
+const customer = {
+  name: 'Rahima Khatun',
+  phone: '+8801712345678',
+  email: 'rahima@example.com',
+  address: 'House 12, Road 5, Dhanmondi',
+  city: 'Dhaka',
+  postCode: '1209',
+};
+
 describe('NoopPaymentGateway', () => {
   let logger: jest.Mocked<PinoLogger>;
   let gateway: NoopPaymentGateway;
@@ -62,7 +71,9 @@ describe('NoopPaymentGateway', () => {
         amountPoysha: 250000n,
         orderNumber: 'BB-20260830-000042',
         callbackUrl: 'https://api.example.test/api/v1/payments/bkash/callback',
+        notifyUrl: null,
         payerReference: 'user-1',
+        customer,
       }),
     ).resolves.toEqual({ ok: false, failureReason: 'No payment gateway is configured.' });
   });
@@ -81,12 +92,25 @@ describe('NoopPaymentGateway', () => {
     });
   });
 
-  it('warns on each checkout call and logs neither the amount nor the callback URL', async () => {
+  it('answers error, never refunded, when asked about a refund', async () => {
+    await expect(gateway.queryRefund('REF-1')).resolves.toEqual({
+      kind: 'error',
+      reason: 'No payment gateway is configured.',
+    });
+  });
+
+  it('recognises no payment notification', () => {
+    expect(gateway.paymentIdFromNotification()).toBeNull();
+  });
+
+  it('warns on each checkout call and logs no amount, address or customer', async () => {
     await gateway.createCheckout({
       amountPoysha: 250000n,
       orderNumber: 'BB-20260830-000042',
       callbackUrl: 'https://api.example.test/api/v1/payments/bkash/callback',
+      notifyUrl: null,
       payerReference: 'user-1',
+      customer,
     });
     await gateway.executeCheckout('PAY-1');
     await gateway.queryCheckout('PAY-2');
@@ -95,5 +119,7 @@ describe('NoopPaymentGateway', () => {
     const logged = JSON.stringify(logger.warn.mock.calls);
     expect(logged).not.toContain('250000');
     expect(logged).not.toContain('callback');
+    expect(logged).not.toContain('Rahima');
+    expect(logged).not.toContain('1712345678');
   });
 });

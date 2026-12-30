@@ -53,8 +53,8 @@ export class AdminPaymentController {
   @ApiOperation({
     summary: 'The whole payment ledger, newest first',
     description:
-      '`?status=PENDING&direction=REFUND` lists automatic bKash refund claims; one older than a ' +
-      'few minutes is stuck and needs resolving.',
+      '`?refundProgress=NEEDS_CHECK` lists the online refunds only a person can finish, and ' +
+      '`?refundProgress=ON_ITS_WAY` the ones the provider is still working on.',
   })
   @ApiResponse({ status: HttpStatus.OK, type: PaymentListDto })
   async list(@Query() query: PaymentQueryDto): Promise<PaymentListDto> {
@@ -101,14 +101,14 @@ export class AdminPaymentController {
   }
 
   /**
-   * Settles an automatic bKash refund claim the sweep left PENDING (ruling R18). SUPER_ADMIN
+   * Settles an online refund the sweep cannot finish (ruling R18). SUPER_ADMIN
    * only: it records money as returned, or sends the sweep to refund it again, on a person's
-   * reading of the bKash merchant portal.
+   * reading of the provider's merchant portal.
    */
   @Post(PaymentConstants.RefundClaimResolveRoute)
   @Roles(UserRole.SUPER_ADMIN)
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Resolve a stuck automatic bKash refund claim' })
+  @ApiOperation({ summary: 'Resolve a stuck online refund' })
   @ApiResponse({ status: HttpStatus.OK, type: RefundClaimResolutionDto })
   @ApiResponse({
     status: HttpStatus.BAD_REQUEST,
@@ -130,6 +130,27 @@ export class AdminPaymentController {
       this.logger.error(
         { err: error, claimId },
         'Exception occurred in AdminPaymentController.resolveRefundClaim',
+      );
+      throw error;
+    }
+  }
+
+  /** The other answer to a held payment is to cancel the order, which refunds it. */
+  @Post('orders/:orderId/approval')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Approve a payment the provider warned about, so its order can go on' })
+  @ApiResponse({ status: HttpStatus.OK, type: PaymentTransactionDto })
+  @ApiResponse({ status: HttpStatus.CONFLICT, description: PaymentMessages.PaymentNotHeld })
+  async approve(
+    @CurrentUser() staff: AuthenticatedUser,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+  ): Promise<PaymentTransactionDto> {
+    try {
+      return unwrapOrThrow(await this.paymentService.approveHeldPayment(staff, orderId));
+    } catch (error) {
+      this.logger.error(
+        { err: error, orderId },
+        'Exception occurred in AdminPaymentController.approve',
       );
       throw error;
     }

@@ -55,7 +55,8 @@ export interface Problems {
   dispatchedTooLong: number;
   failedMessages: number;
   /** Absent for a role that may not see payments. */
-  unpaidBkash?: number;
+  unpaidOnline?: number;
+  heldPayments?: number;
   /** Absent for a role that may not see payments. */
   stuckRefunds?: number;
 }

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { parsePaymentResult } from '../outcome';
 
 describe('parsePaymentResult', () => {
-  it('reads the order number and the outcome bKash sent back', () => {
+  it('reads the order number and the outcome sent back', () => {
     expect(parsePaymentResult({ order: 'BB-20261125-000042', outcome: 'paid' })).toEqual({
       orderNumber: 'BB-20261125-000042',
       outcome: 'paid',

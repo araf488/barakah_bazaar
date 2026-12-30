@@ -6,19 +6,20 @@ import { AuditLogRepository } from '../admin/audit-log.repository';
 import { AuthService } from '../auth/auth.service';
 import { NotificationService } from '../notification/notification.service';
 import { OrderRepository } from '../order/order.repository';
-import { BkashCheckoutService } from './bkash-checkout.service';
+import { HostedCheckoutService } from './hosted-checkout.service';
 import { BkashController } from './bkash.controller';
-import { BkashReconciliationSweeper } from './bkash-reconciliation.sweeper';
+import { PaymentReconciliationSweeper } from './payment-reconciliation.sweeper';
 import { PaymentTokens } from './payment.constants';
 import { PaymentRepository } from './payment.repository';
 import { PaymentService } from './payment.service';
+import { SslcommerzController } from './sslcommerz.controller';
 
 describe('payment providers dependency injection', () => {
   it('resolves every payment service through Nest, not by hand-built constructors', async () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         PaymentService,
-        BkashCheckoutService,
+        HostedCheckoutService,
         { provide: PaymentRepository, useValue: {} },
         { provide: OrderRepository, useValue: {} },
         { provide: AuthService, useValue: { resolveActiveUserId: jest.fn() } },
@@ -26,12 +27,12 @@ describe('payment providers dependency injection', () => {
         { provide: ConfigService, useValue: { get: jest.fn() } },
         { provide: PaymentTokens.PaymentGateway, useValue: { refund: jest.fn() } },
         { provide: getLoggerToken(PaymentService.name), useValue: {} },
-        { provide: getLoggerToken(BkashCheckoutService.name), useValue: {} },
+        { provide: getLoggerToken(HostedCheckoutService.name), useValue: {} },
       ],
     }).compile();
 
     expect(moduleRef.get(PaymentService)).toBeInstanceOf(PaymentService);
-    expect(moduleRef.get(BkashCheckoutService)).toBeInstanceOf(BkashCheckoutService);
+    expect(moduleRef.get(HostedCheckoutService)).toBeInstanceOf(HostedCheckoutService);
   });
 
   it('resolves the repository through Nest with the audit trail it appends resolutions to', async () => {
@@ -76,7 +77,7 @@ describe('payment providers dependency injection', () => {
     });
     const moduleRef = await Test.createTestingModule({
       providers: [
-        BkashCheckoutService,
+        HostedCheckoutService,
         { provide: PaymentRepository, useValue: {} },
         {
           provide: OrderRepository,
@@ -91,19 +92,19 @@ describe('payment providers dependency injection', () => {
         },
         { provide: ConfigService, useValue: config },
         { provide: PaymentTokens.PaymentGateway, useValue: {} },
-        { provide: getLoggerToken(BkashCheckoutService.name), useValue: { error: jest.fn() } },
+        { provide: getLoggerToken(HostedCheckoutService.name), useValue: { error: jest.fn() } },
       ],
     }).compile();
 
     const result = await moduleRef
-      .get(BkashCheckoutService)
+      .get(HostedCheckoutService)
       .start({ userId: 'user-1', sessionId: 's', email: 'e', role: 'CUSTOMER' }, 'ord-1');
 
     expect(config.get).toHaveBeenCalledWith('PAYMENT_PROVIDER', { infer: true });
     expect(result).toEqual({
       ok: false,
       status: 503,
-      message: 'bKash payment is not available right now.',
+      message: 'Online payment is not available right now.',
     });
   });
 
@@ -113,7 +114,7 @@ describe('payment providers dependency injection', () => {
     const moduleRef = await Test.createTestingModule({
       controllers: [BkashController],
       providers: [
-        { provide: BkashCheckoutService, useValue: { handleCallback } },
+        { provide: HostedCheckoutService, useValue: { handleCallback } },
         { provide: ConfigService, useValue: config },
         { provide: getLoggerToken(BkashController.name), useValue: { error: jest.fn() } },
       ],
@@ -128,27 +129,46 @@ describe('payment providers dependency injection', () => {
     expect(redirect.url).toBe('https://shop.example.com/checkout/payment-result?outcome=failed');
   });
 
+  it('resolves the SSLCommerz controller through Nest and hands it the ConfigService it was given', async () => {
+    const config = { get: jest.fn().mockReturnValue('https://shop.example.com') };
+    const handleCallback = jest.fn().mockResolvedValue({ outcome: 'paid', orderNumber: 'BB-1' });
+    const moduleRef = await Test.createTestingModule({
+      controllers: [SslcommerzController],
+      providers: [
+        { provide: HostedCheckoutService, useValue: { handleCallback } },
+        { provide: ConfigService, useValue: config },
+        { provide: getLoggerToken(SslcommerzController.name), useValue: { error: jest.fn() } },
+      ],
+    }).compile();
+
+    const redirect = await moduleRef.get(SslcommerzController).callback({ tran_id: 'T-1' });
+
+    expect(redirect.url).toBe(
+      'https://shop.example.com/checkout/payment-result?order=BB-1&outcome=paid',
+    );
+  });
+
   it('resolves the reconciliation sweeper through Nest and hands it the ConfigService it was given', async () => {
     const config = { get: jest.fn().mockReturnValue('noop') };
     const findPendingAttempts = jest.fn();
     const moduleRef = await Test.createTestingModule({
       providers: [
-        BkashReconciliationSweeper,
+        PaymentReconciliationSweeper,
         { provide: PaymentRepository, useValue: { findPendingAttempts } },
-        { provide: BkashCheckoutService, useValue: {} },
+        { provide: HostedCheckoutService, useValue: {} },
         { provide: ConfigService, useValue: config },
         { provide: PaymentTokens.PaymentGateway, useValue: {} },
         {
-          provide: getLoggerToken(BkashReconciliationSweeper.name),
+          provide: getLoggerToken(PaymentReconciliationSweeper.name),
           useValue: { error: jest.fn() },
         },
       ],
     }).compile();
 
-    const sweeper = moduleRef.get(BkashReconciliationSweeper);
+    const sweeper = moduleRef.get(PaymentReconciliationSweeper);
     await sweeper.sweep();
 
-    expect(sweeper).toBeInstanceOf(BkashReconciliationSweeper);
+    expect(sweeper).toBeInstanceOf(PaymentReconciliationSweeper);
     expect(config.get).toHaveBeenCalledWith('PAYMENT_PROVIDER', { infer: true });
     expect(findPendingAttempts).not.toHaveBeenCalled();
   });

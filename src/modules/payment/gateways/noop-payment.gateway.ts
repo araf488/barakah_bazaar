@@ -9,6 +9,7 @@ import {
   GatewayRefundResult,
   GatewayResult,
   PaymentGateway,
+  RefundProgress,
 } from '../ports/payment-gateway.port';
 
 /** Failure text for every refusal, in the ledger and in a `CheckoutOutcome`. */
@@ -42,6 +43,11 @@ export class NoopPaymentGateway implements PaymentGateway {
     });
   }
 
+  queryRefund(reference: string): Promise<RefundProgress> {
+    this.warnRefused('queryRefund', reference);
+    return Promise.resolve({ kind: 'error', reason: NOOP_FAILURE_REASON });
+  }
+
   createCheckout(request: GatewayCheckoutRequest): Promise<GatewayCheckoutResult> {
     this.warnRefused('createCheckout', request.orderNumber);
     return Promise.resolve({ ok: false, failureReason: NOOP_FAILURE_REASON });
@@ -56,6 +62,11 @@ export class NoopPaymentGateway implements PaymentGateway {
   queryCheckout(paymentId: string): Promise<CheckoutOutcome> {
     this.warnRefused('queryCheckout', paymentId);
     return Promise.resolve({ kind: 'error', reason: NOOP_FAILURE_REASON });
+  }
+
+  /** No gateway is configured, so no notification can be genuine. */
+  paymentIdFromNotification(): null {
+    return null;
   }
 
   private refuse(operation: string, subject: string): GatewayResult {

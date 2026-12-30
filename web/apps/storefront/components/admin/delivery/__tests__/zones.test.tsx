@@ -304,9 +304,16 @@ describe('zone form', () => {
   it('stops at 500 places', async () => {
     const many = Array.from({ length: 500 }, (_, index) => rule(`Unit ${index}`));
     await show(<ZoneView zone={zone({ rules: many })} others={[]} />);
-    await change('Division', 'Sylhet');
 
-    await press('Add place');
+    // Both are found by their words. Looking them up by label or role tests every element of a page
+    // that lists 500 places, which took this test past its time limit on a busy machine.
+    const division = screen.getByText<HTMLLabelElement>('Division', { selector: 'label' }).control!;
+    await act(async () => {
+      fireEvent.change(division, { target: { value: 'Sylhet' } });
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByText('Add place', { selector: 'button' }));
+    });
 
     expect(screen.getByRole('alert')).toHaveTextContent(/^A zone can name at most 500 places\./);
   });

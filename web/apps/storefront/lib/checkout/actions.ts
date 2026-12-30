@@ -1,7 +1,6 @@
 'use server';
 
 import { refresh, revalidatePath } from 'next/cache';
-import { redirect as redirectAway } from 'next/navigation';
 
 import { getLocale } from 'next-intl/server';
 
@@ -11,8 +10,9 @@ import { accountCaller } from '../account/caller';
 import type { CallerContext } from '../auth/api';
 import { paymentsApi } from '../payments/api';
 import { paymentErrorFor } from '../payments/errors';
-import { getPaymentMethods } from '../payments/methods';
-import { BKASH, isNavigableUrl, parsePaymentMethod } from '../payments/rules';
+import { goToPayment } from '../payments/goToPayment';
+import { getPaymentOffer } from '../payments/methods';
+import { isNavigableUrl, isOnlineMethod, parsePaymentMethod } from '../payments/rules';
 import { orderPlacedPath } from '../routes';
 import { checkoutApi, type Order, type PlaceOrderInput, type PromotionPreview } from './api';
 import { type CheckoutErrorKey, checkoutErrorFor } from './errors';
@@ -84,14 +84,14 @@ const placeRefusal = (error: CheckoutErrorKey): PlaceOrderState => ({
 });
 
 /**
- * After a bKash order is placed, sends the browser to bKash's page. When the payment cannot start
- * the order still exists, so its confirmation page opens with the reason and a way to pay again or
- * switch to cash on delivery.
+ * After an online order is placed, sends the browser to the provider's page. When the payment
+ * cannot start the order still exists, so its confirmation page opens with the reason and a way to
+ * pay again or switch to cash on delivery.
  */
-const startBkashPayment = async (caller: CallerContext, order: Order): Promise<never> => {
-  const started = await paymentsApi.startBkash(caller, order.id);
+const startOnlinePayment = async (caller: CallerContext, order: Order): Promise<never> => {
+  const started = await paymentsApi.start(caller, order.id);
   if (started.ok && isNavigableUrl(started.data.redirectUrl)) {
-    return redirectAway(started.data.redirectUrl);
+    return goToPayment(started.data.redirectUrl);
   }
   return redirect({
     href: {
@@ -105,8 +105,8 @@ const startBkashPayment = async (caller: CallerContext, order: Order): Promise<n
 };
 
 /**
- * Places the order. Cash on delivery opens its confirmation page; bKash goes on to bKash's page.
- * A refusal redraws the page (the basket, fee or windows it was about have changed) and says what
+ * Places the order. Cash on delivery opens its confirmation page; an online order goes on to the
+ * provider's page. A refusal redraws the page (the basket, fee or windows it was about have changed) and says what
  * to do in the shopper's language.
  */
 export async function placeOrderAction(
@@ -121,8 +121,11 @@ export async function placeOrderAction(
   if (!caller) {
     return placeRefusal('signedOut');
   }
-  if (input.paymentMethod === BKASH && !(await getPaymentMethods()).includes(BKASH)) {
-    return placeRefusal('bkashUnavailable');
+  const online = isOnlineMethod(input.paymentMethod);
+  if (online && !(await getPaymentOffer()).methods.includes(input.paymentMethod)) {
+    // The choice on the page is out of date; redraw it without the method that is gone.
+    refresh();
+    return placeRefusal('onlineUnavailable');
   }
   const result = await checkoutApi.place(caller, input);
   if (!result.ok) {
@@ -132,8 +135,8 @@ export async function placeOrderAction(
   // The cart is now empty; without this the header and drawer keep the old one, because the
   // router reuses the cached layout across the redirect.
   revalidatePath('/', 'layout');
-  if (input.paymentMethod === BKASH) {
-    return startBkashPayment(caller, result.data);
+  if (online) {
+    return startOnlinePayment(caller, result.data);
   }
   return redirect({
     href: orderPlacedPath(result.data.id),

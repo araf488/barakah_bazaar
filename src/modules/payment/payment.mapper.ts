@@ -1,6 +1,7 @@
 import { Money } from '../../common/money/money';
 import { PaymentTransaction } from '../../infra/prisma/prisma-client';
 import { OrderPaymentSummaryDto, PaymentTransactionDto } from './dto/payment.dto';
+import { refundProgressOf } from './refund-claim';
 
 /**
  * Wire format for the ledger.
@@ -20,6 +21,7 @@ export const PaymentMapper = {
       gatewayReference: row.gatewayReference,
       gatewayTransactionId: row.gatewayTransactionId,
       failureReason: row.failureReason,
+      refundProgress: refundProgressOf(row, Date.now()),
       capturedAt: row.capturedAt ? row.capturedAt.toISOString() : null,
       createdAt: row.createdAt.toISOString(),
     };

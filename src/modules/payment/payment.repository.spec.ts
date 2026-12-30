@@ -72,6 +72,7 @@ describe('PaymentRepository', () => {
       create: jest.Mock;
       updateMany: jest.Mock;
       findUniqueOrThrow: jest.Mock;
+      findFirstOrThrow: jest.Mock;
       count: jest.Mock;
       deleteMany: jest.Mock;
     };
@@ -106,6 +107,7 @@ describe('PaymentRepository', () => {
         create: jest.fn().mockResolvedValue({ id: 'pay-1' }),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         findUniqueOrThrow: jest.fn().mockResolvedValue(bkashRow()),
+        findFirstOrThrow: jest.fn().mockResolvedValue({ id: 'pay-1' }),
         count: jest.fn().mockResolvedValue(0),
         deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
@@ -311,7 +313,7 @@ describe('PaymentRepository', () => {
       expect(prisma.paymentTransaction.aggregate).toHaveBeenCalledWith({
         where: {
           orderId: 'ord-1',
-          method: PaymentMethod.BKASH,
+          method: { in: ['BKASH', 'SSLCOMMERZ'] },
           direction: PaymentDirection.REFUND,
           status: PaymentTransactionStatus.PENDING,
         },
@@ -374,7 +376,12 @@ describe('PaymentRepository', () => {
 
   describe('createAttempt', () => {
     const holdUntil = new Date('2026-10-17T10:15:00Z');
-    const attempt = { orderId: 'ord-1', amountPoysha: 250000n, paymentId: 'PAYID-1' };
+    const attempt = {
+      orderId: 'ord-1',
+      method: PaymentMethod.BKASH,
+      amountPoysha: 250000n,
+      paymentId: 'PAYID-1',
+    };
 
     it('opens a PENDING bKash charge keyed by the paymentID', async () => {
       await repository.createAttempt(attempt, holdUntil);
@@ -388,6 +395,16 @@ describe('PaymentRepository', () => {
           amountPoysha: 250000n,
           gatewayReference: 'PAYID-1',
         },
+      });
+    });
+
+    it('records the attempt under the method it was given', async () => {
+      const method = 'ANOTHER_PROVIDER' as typeof PaymentMethod.BKASH;
+
+      await repository.createAttempt({ ...attempt, method }, holdUntil);
+
+      expect(tx.paymentTransaction.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ method: 'ANOTHER_PROVIDER' }) as unknown,
       });
     });
 
@@ -456,7 +473,7 @@ describe('PaymentRepository', () => {
         expect(query.sql.replace(/\s+/g, ' ')).toContain(
           'created_at > now() - make_interval(hours => ?)',
         );
-        expect(query.values).toEqual(['ord-1', 'BKASH', 'CHARGE', 24]);
+        expect(query.values).toEqual(['ord-1', 'BKASH', 'SSLCOMMERZ', 'CHARGE', 24]);
       });
 
       it('opens the fifth attempt', async () => {
@@ -483,9 +500,9 @@ describe('PaymentRepository', () => {
 
       const query = prisma.$queryRaw.mock.calls[0][0] as Prisma.Sql;
       expect(query.sql.replace(/\s+/g, ' ').trim()).toBe(
-        'SELECT count(*)::int AS attempt_count FROM payment_transactions WHERE order_id = ?::uuid AND method::text = ? AND direction::text = ? AND created_at > now() - make_interval(hours => ?)',
+        'SELECT count(*)::int AS attempt_count FROM payment_transactions WHERE order_id = ?::uuid AND method::text IN (?,?) AND direction::text = ? AND created_at > now() - make_interval(hours => ?)',
       );
-      expect(query.values).toEqual(['ord-1', 'BKASH', 'CHARGE', 24]);
+      expect(query.values).toEqual(['ord-1', 'BKASH', 'SSLCOMMERZ', 'CHARGE', 24]);
     });
 
     it('answers zero for an order with no attempts', async () => {
@@ -513,7 +530,7 @@ describe('PaymentRepository', () => {
       expect(prisma.paymentTransaction.findFirst).toHaveBeenCalledWith({
         where: {
           gatewayReference: 'PAYID-1',
-          method: PaymentMethod.BKASH,
+          method: { in: ['BKASH', 'SSLCOMMERZ'] },
           direction: PaymentDirection.CHARGE,
         },
       });
@@ -547,7 +564,7 @@ describe('PaymentRepository', () => {
       expect(prisma.paymentTransaction.findFirst).toHaveBeenCalledWith({
         where: {
           gatewayReference: 'PAYID-1',
-          method: PaymentMethod.BKASH,
+          method: { in: ['BKASH', 'SSLCOMMERZ'] },
           direction: PaymentDirection.CHARGE,
         },
         include: { order: { select: { orderNumber: true } } },
@@ -612,33 +629,101 @@ describe('PaymentRepository', () => {
     });
   });
 
+  describe('approveHold', () => {
+    const auditOf = (charge: { id: string }): AuditLogWriteData => ({
+      actorId: 'user-1',
+      actorEmail: 'staff@example.com',
+      actorRole: UserRole.OPS,
+      action: 'payment.approved',
+      entityType: 'PaymentTransaction',
+      entityId: charge.id,
+      before: undefined,
+      after: { orderId: 'ord-1' },
+      requestId: null,
+    });
+
+    it('releases only a confirmed order that is held, and audits it in the same transaction', async () => {
+      await expect(repository.approveHold('ord-1', auditOf)).resolves.toEqual({ id: 'pay-1' });
+
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(tx.order.updateMany).toHaveBeenCalledWith({
+        where: { id: 'ord-1', status: 'CONFIRMED', paymentHeldAt: { not: null } },
+        data: { paymentHeldAt: null },
+      });
+      expect(auditLog.appendWithin).toHaveBeenCalledWith(tx, auditOf({ id: 'pay-1' }));
+    });
+
+    it('names the charge that paid: the first captured, never a mismatched one', async () => {
+      await repository.approveHold('ord-1', auditOf);
+
+      expect(tx.paymentTransaction.findFirstOrThrow).toHaveBeenCalledWith({
+        where: {
+          orderId: 'ord-1',
+          method: { in: ['BKASH', 'SSLCOMMERZ'] },
+          direction: 'CHARGE',
+          status: 'CAPTURED',
+          OR: [
+            { failureReason: null },
+            {
+              failureReason: {
+                notIn: [
+                  'bKash completed a different amount or order.',
+                  'SSLCommerz completed a different amount or order.',
+                ],
+              },
+            },
+          ],
+        },
+        orderBy: { capturedAt: 'asc' },
+      });
+    });
+
+    it('answers not-held and audits nothing when no order was waiting', async () => {
+      tx.order.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(repository.approveHold('ord-1', auditOf)).resolves.toBe('not-held');
+      expect(auditLog.appendWithin).not.toHaveBeenCalled();
+    });
+
+    it('answers null and logs when the audit row cannot be written, since the release rolls back', async () => {
+      auditLog.appendWithin.mockRejectedValue(new Error('audit down'));
+
+      await expect(repository.approveHold('ord-1', auditOf)).resolves.toBeNull();
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.objectContaining({ orderId: 'ord-1' }),
+        'Exception occurred in PaymentRepository.approveHold',
+      );
+    });
+  });
+
   describe('captureAttempt', () => {
     const lockedOrder = (status: string, paymentMethod: string) => [
       { status, payment_method: paymentMethod },
     ];
 
-    it('captures only a still-PENDING attempt, stamping the trxID and capture time', async () => {
-      await repository.captureAttempt('pay-1', 'TRX1');
+    it('captures an attempt that is open or was closed, never a captured one, and drops why it had failed', async () => {
+      await repository.captureAttempt('pay-1', 'TRX1', false);
 
       expect(tx.paymentTransaction.updateMany).toHaveBeenCalledWith({
         where: {
           id: 'pay-1',
-          method: PaymentMethod.BKASH,
+          method: { in: ['BKASH', 'SSLCOMMERZ'] },
           direction: PaymentDirection.CHARGE,
-          status: PaymentTransactionStatus.PENDING,
+          status: { in: ['PENDING', 'FAILED', 'CANCELLED'] },
         },
         data: {
           status: PaymentTransactionStatus.CAPTURED,
           gatewayTransactionId: 'TRX1',
           capturedAt: expect.any(Date) as Date,
+          failureReason: null,
         },
       });
     });
 
-    it('answers already-settled and touches no order when the attempt was not PENDING', async () => {
+    it('answers already-settled and touches no order when the attempt was already captured', async () => {
       tx.paymentTransaction.updateMany.mockResolvedValue({ count: 0 });
 
-      await expect(repository.captureAttempt('pay-1', 'TRX1')).resolves.toEqual({
+      await expect(repository.captureAttempt('pay-1', 'TRX1', false)).resolves.toEqual({
         kind: 'already-settled',
       });
       expect(tx.$queryRaw).not.toHaveBeenCalled();
@@ -647,7 +732,7 @@ describe('PaymentRepository', () => {
     });
 
     it('locks the order row before deciding', async () => {
-      await repository.captureAttempt('pay-1', 'TRX1');
+      await repository.captureAttempt('pay-1', 'TRX1', false);
 
       const call = tx.$queryRaw.mock.calls[0] as unknown[];
       expect(taggedSql(call)).toContain('FROM orders WHERE id = ?::uuid FOR UPDATE');
@@ -658,7 +743,7 @@ describe('PaymentRepository', () => {
       const confirmed = { id: 'ord-1', status: OrderStatus.CONFIRMED };
       tx.order.findUniqueOrThrow.mockResolvedValue(confirmed);
 
-      await expect(repository.captureAttempt('pay-1', 'TRX1')).resolves.toEqual({
+      await expect(repository.captureAttempt('pay-1', 'TRX1', false)).resolves.toEqual({
         kind: 'confirmed',
         order: confirmed,
       });
@@ -682,13 +767,26 @@ describe('PaymentRepository', () => {
       });
     });
 
+    it('holds the order it confirms when the provider warned about the payment', async () => {
+      await repository.captureAttempt('pay-1', 'TRX1', true);
+
+      expect(tx.order.updateMany).toHaveBeenCalledWith({
+        where: { id: 'ord-1', status: OrderStatus.PLACED },
+        data: {
+          status: OrderStatus.CONFIRMED,
+          paymentStatus: PaymentStatus.PAID,
+          paymentHeldAt: expect.any(Date) as Date,
+        },
+      });
+    });
+
     it('counts only OTHER captured bKash charges on the order, leaving out mismatched captures', async () => {
-      await repository.captureAttempt('pay-1', 'TRX1');
+      await repository.captureAttempt('pay-1', 'TRX1', false);
 
       expect(tx.paymentTransaction.count).toHaveBeenCalledWith({
         where: {
           orderId: 'ord-1',
-          method: PaymentMethod.BKASH,
+          method: { in: ['BKASH', 'SSLCOMMERZ'] },
           direction: PaymentDirection.CHARGE,
           status: PaymentTransactionStatus.CAPTURED,
           id: { not: 'pay-1' },
@@ -696,7 +794,14 @@ describe('PaymentRepository', () => {
           // so it must not stop the customer's correct payment from confirming it.
           OR: [
             { failureReason: null },
-            { failureReason: { not: 'bKash completed a different amount or order.' } },
+            {
+              failureReason: {
+                notIn: [
+                  'bKash completed a different amount or order.',
+                  'SSLCommerz completed a different amount or order.',
+                ],
+              },
+            },
           ],
         },
       });
@@ -711,11 +816,15 @@ describe('PaymentRepository', () => {
         'the order switched to cash on delivery',
         () => tx.$queryRaw.mockResolvedValue(lockedOrder('PLACED', 'CASH_ON_DELIVERY')),
       ],
+      [
+        'the order is paid by a different online method than the attempt',
+        () => tx.$queryRaw.mockResolvedValue(lockedOrder('PLACED', 'ANOTHER_PROVIDER')),
+      ],
       ['another attempt already captured', () => tx.paymentTransaction.count.mockResolvedValue(1)],
     ])('answers refund-due with no order write when %s', async (_case, arrange) => {
       arrange();
 
-      await expect(repository.captureAttempt('pay-1', 'TRX1')).resolves.toEqual({
+      await expect(repository.captureAttempt('pay-1', 'TRX1', false)).resolves.toEqual({
         kind: 'refund-due',
         orderId: 'ord-1',
       });
@@ -726,20 +835,20 @@ describe('PaymentRepository', () => {
     it('answers already-settled when the trxID is already recorded on another row', async () => {
       tx.paymentTransaction.updateMany.mockRejectedValue(uniqueViolation());
 
-      await expect(repository.captureAttempt('pay-1', 'TRX1')).resolves.toEqual({
+      await expect(repository.captureAttempt('pay-1', 'TRX1', false)).resolves.toEqual({
         kind: 'already-settled',
       });
       expect(logger.warn).not.toHaveBeenCalled();
       expect(logger.error).toHaveBeenCalledWith(
         { err: expect.any(Prisma.PrismaClientKnownRequestError), attemptId: 'pay-1' },
-        'bKash transaction already recorded on another row; the attempt stays pending until a person reconciles it',
+        'Online transaction already recorded on another row; the attempt stays uncaptured until a person reconciles it',
       );
     });
 
     it('returns null and logs on any other fault', async () => {
       tx.$queryRaw.mockRejectedValue(new Error('connection reset'));
 
-      await expect(repository.captureAttempt('pay-1', 'TRX1')).resolves.toBeNull();
+      await expect(repository.captureAttempt('pay-1', 'TRX1', false)).resolves.toBeNull();
       expect(logger.error).toHaveBeenCalledWith(
         expect.objectContaining({ attemptId: 'pay-1' }),
         'Exception occurred in PaymentRepository.captureAttempt',
@@ -748,24 +857,28 @@ describe('PaymentRepository', () => {
   });
 
   describe('captureMismatched', () => {
-    it('captures a still-PENDING attempt with the amount bKash reported, marked as a mismatch', async () => {
+    const MISMATCH = 'SSLCommerz completed a different amount or order.';
+
+    it('captures an open or closed attempt with the amount reported, marked as a mismatch', async () => {
       prisma.paymentTransaction.updateMany.mockResolvedValue({ count: 1 });
 
-      await expect(repository.captureMismatched('pay-1', 'TRX1', 249999n)).resolves.toBe(true);
+      await expect(repository.captureMismatched('pay-1', 'TRX1', 249999n, MISMATCH)).resolves.toBe(
+        true,
+      );
 
       expect(prisma.paymentTransaction.updateMany).toHaveBeenCalledWith({
         where: {
           id: 'pay-1',
-          method: PaymentMethod.BKASH,
+          method: { in: ['BKASH', 'SSLCOMMERZ'] },
           direction: PaymentDirection.CHARGE,
-          status: PaymentTransactionStatus.PENDING,
+          status: { in: ['PENDING', 'FAILED', 'CANCELLED'] },
         },
         data: {
           status: PaymentTransactionStatus.CAPTURED,
           gatewayTransactionId: 'TRX1',
           capturedAt: expect.any(Date) as Date,
           amountPoysha: 249999n,
-          failureReason: 'bKash completed a different amount or order.',
+          failureReason: 'SSLCommerz completed a different amount or order.',
         },
       });
     });
@@ -773,7 +886,7 @@ describe('PaymentRepository', () => {
     it('never touches the order: a mismatched payment confirms nothing', async () => {
       prisma.paymentTransaction.updateMany.mockResolvedValue({ count: 1 });
 
-      await repository.captureMismatched('pay-1', 'TRX1', 249999n);
+      await repository.captureMismatched('pay-1', 'TRX1', 249999n, MISMATCH);
 
       expect(prisma.$transaction).not.toHaveBeenCalled();
       expect(tx.order.updateMany).not.toHaveBeenCalled();
@@ -783,13 +896,17 @@ describe('PaymentRepository', () => {
     it('answers false when someone else already settled the attempt', async () => {
       prisma.paymentTransaction.updateMany.mockResolvedValue({ count: 0 });
 
-      await expect(repository.captureMismatched('pay-1', 'TRX1', 249999n)).resolves.toBe(false);
+      await expect(repository.captureMismatched('pay-1', 'TRX1', 249999n, MISMATCH)).resolves.toBe(
+        false,
+      );
     });
 
     it('answers null and logs at error when the trxID is already recorded on another row', async () => {
       prisma.paymentTransaction.updateMany.mockRejectedValue(uniqueViolation());
 
-      await expect(repository.captureMismatched('pay-1', 'TRX1', 249999n)).resolves.toBeNull();
+      await expect(
+        repository.captureMismatched('pay-1', 'TRX1', 249999n, MISMATCH),
+      ).resolves.toBeNull();
       expect(logger.error).toHaveBeenCalledWith(
         expect.objectContaining({ attemptId: 'pay-1' }),
         'Exception occurred in PaymentRepository.captureMismatched',
@@ -817,6 +934,16 @@ describe('PaymentRepository', () => {
       });
     });
 
+    it('files the refund under the method of the charge it reverses', async () => {
+      const charge = bkashRow({ method: 'ANOTHER_PROVIDER' as PaymentMethod });
+
+      await repository.claimRefund('ord-1', charge, 250000n);
+
+      expect(prisma.paymentTransaction.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ method: 'ANOTHER_PROVIDER' }) as unknown,
+      });
+    });
+
     it('claims the amount it was given, not the whole charge', async () => {
       await repository.claimRefund('ord-1', bkashRow(), 150000n);
 
@@ -840,7 +967,7 @@ describe('PaymentRepository', () => {
       expect(prisma.paymentTransaction.create).not.toHaveBeenCalled();
       expect(logger.error).toHaveBeenCalledWith(
         { orderId: 'ord-1', chargeId: 'pay-1' },
-        'Automatic refund does not fit its bKash charge',
+        'Automatic refund does not fit its online charge',
       );
     });
 
@@ -853,7 +980,7 @@ describe('PaymentRepository', () => {
       expect(prisma.paymentTransaction.create).not.toHaveBeenCalled();
       expect(logger.error).toHaveBeenCalledWith(
         { orderId: 'ord-1', chargeId: 'pay-1' },
-        'Automatic refund does not fit its bKash charge',
+        'Automatic refund does not fit its online charge',
       );
     });
 
@@ -947,7 +1074,7 @@ describe('PaymentRepository', () => {
         expect(tx.paymentTransaction.count).toHaveBeenCalledWith({
           where: {
             orderId: 'ord-9',
-            method: PaymentMethod.BKASH,
+            method: { in: ['BKASH', 'SSLCOMMERZ'] },
             direction: PaymentDirection.REFUND,
             status: PaymentTransactionStatus.PENDING,
             id: { not: 'claim-1' },
@@ -980,9 +1107,22 @@ describe('PaymentRepository', () => {
         });
       });
 
+      it('marks a paid order REFUNDED when the refund gave back the last of its money', async () => {
+        tx.$queryRaw
+          .mockResolvedValueOnce([{ id: 'ord-9' }])
+          .mockResolvedValueOnce([{ cancelled: false, owed_poysha: -250000n, emptied: true }]);
+
+        await repository.completeRefund('claim-1', 'RFD1', false);
+
+        expect(tx.order.update).toHaveBeenCalledWith({
+          where: { id: 'ord-9' },
+          data: { paymentStatus: PaymentStatus.REFUNDED },
+        });
+      });
+
       it.each([
-        ['still owed', [{ cancelled: true, owed_poysha: 100000n }]],
-        ['not cancelled', [{ cancelled: false, owed_poysha: 0n }]],
+        ['still owed', [{ cancelled: true, owed_poysha: 100000n, emptied: false }]],
+        ['not cancelled', [{ cancelled: false, owed_poysha: 0n, emptied: false }]],
         ['without bKash money', []],
       ])(
         'leaves an order that is %s alone when the refund was not the clearing one',
@@ -1108,14 +1248,15 @@ describe('PaymentRepository', () => {
     const owedSql = (): Prisma.Sql => prisma.$queryRaw.mock.calls[0][0] as Prisma.Sql;
 
     it('answers whether the order is cancelled and what it is still owed, by the §6 rule', async () => {
-      prisma.$queryRaw.mockResolvedValue([{ cancelled: true, owed_poysha: '0' }]);
+      prisma.$queryRaw.mockResolvedValue([{ cancelled: true, owed_poysha: '0', emptied: false }]);
 
       await expect(repository.findOwedForOrder('ord-1')).resolves.toEqual({
         cancelled: true,
         owedPoysha: 0n,
+        emptied: false,
       });
       const text = owedSql().sql.replace(/\s+/g, ' ');
-      expect(text).toContain('WITH bkash AS');
+      expect(text).toContain('WITH hosted AS');
       expect(text).toContain('FROM owing w WHERE w.order_id = ?::uuid');
       expect(owedSql().values).toContain('ord-1');
     });
@@ -1155,12 +1296,12 @@ describe('PaymentRepository', () => {
       const olderThan = new Date('2026-10-17T09:58:00Z');
       prisma.paymentTransaction.findMany.mockResolvedValue([bkashRow({ status: 'PENDING' })]);
 
-      await expect(repository.findPendingAttempts(olderThan, 50)).resolves.toEqual([
+      await expect(repository.findPendingAttempts('BKASH', olderThan, 50)).resolves.toEqual([
         bkashRow({ status: 'PENDING' }),
       ]);
       expect(prisma.paymentTransaction.findMany).toHaveBeenCalledWith({
         where: {
-          method: PaymentMethod.BKASH,
+          method: 'BKASH',
           direction: PaymentDirection.CHARGE,
           status: PaymentTransactionStatus.PENDING,
           createdAt: { lt: olderThan },
@@ -1173,28 +1314,69 @@ describe('PaymentRepository', () => {
     it('returns null when the read fails', async () => {
       prisma.paymentTransaction.findMany.mockRejectedValue(new Error('connection reset'));
 
-      await expect(repository.findPendingAttempts(new Date(), 50)).resolves.toBeNull();
+      await expect(repository.findPendingAttempts('BKASH', new Date(), 50)).resolves.toBeNull();
       expect(logger.error).toHaveBeenCalled();
     });
   });
 
-  describe('findStaleRefundClaims', () => {
-    it('reads PENDING bKash REFUND claims opened before the cut-off, oldest first', async () => {
-      const olderThan = new Date('2026-10-17T09:58:00Z');
-      const claim = bkashRow({
-        id: 'claim-1',
-        direction: PaymentDirection.REFUND,
-        status: PaymentTransactionStatus.PENDING,
-      });
-      prisma.paymentTransaction.findMany.mockResolvedValue([claim]);
+  const cutoffs = {
+    unansweredBefore: new Date('2026-10-17T09:58:00Z'),
+    acceptedBefore: new Date('2026-10-03T10:00:00Z'),
+  };
+  /** Leaves out what the sweep still follows: a refund with the provider's id and no refusal. */
+  const ONLY_A_PERSON_CAN_FINISH = {
+    OR: [
+      { gatewayTransactionId: null, createdAt: { lt: new Date('2026-10-17T09:58:00Z') } },
+      { gatewayTransactionId: { not: null }, createdAt: { lt: new Date('2026-10-03T10:00:00Z') } },
+      { failureReason: { not: null } },
+    ],
+  };
 
-      await expect(repository.findStaleRefundClaims(olderThan, 50)).resolves.toEqual([claim]);
+  describe('findClosedAttempts', () => {
+    it("reads one method's attempts closed since the cut-off, longest closed first", async () => {
+      const closedAfter = new Date('2026-10-16T10:00:00Z');
+      prisma.paymentTransaction.findMany.mockResolvedValue([bkashRow({ status: 'FAILED' })]);
+
+      await expect(repository.findClosedAttempts('SSLCOMMERZ', closedAfter, 50)).resolves.toEqual([
+        bkashRow({ status: 'FAILED' }),
+      ]);
       expect(prisma.paymentTransaction.findMany).toHaveBeenCalledWith({
         where: {
-          method: PaymentMethod.BKASH,
+          method: 'SSLCOMMERZ',
+          direction: PaymentDirection.CHARGE,
+          status: { in: ['FAILED', 'CANCELLED'] },
+          updatedAt: { gt: closedAfter },
+        },
+        orderBy: { updatedAt: 'asc' },
+        take: 50,
+      });
+    });
+
+    it('returns null when the read fails', async () => {
+      prisma.paymentTransaction.findMany.mockRejectedValue(new Error('connection reset'));
+
+      await expect(repository.findClosedAttempts('SSLCOMMERZ', new Date(), 50)).resolves.toBeNull();
+      expect(logger.error).toHaveBeenCalledWith(
+        { err: expect.any(Error) },
+        'Exception occurred in PaymentRepository.findClosedAttempts',
+      );
+    });
+  });
+
+  describe('findAcceptedRefunds', () => {
+    it("reads one method's refunds the provider accepted and has not finished or turned down", async () => {
+      prisma.paymentTransaction.findMany.mockResolvedValue([bkashRow({ status: 'PENDING' })]);
+
+      await expect(repository.findAcceptedRefunds('SSLCOMMERZ', 50)).resolves.toEqual([
+        bkashRow({ status: 'PENDING' }),
+      ]);
+      expect(prisma.paymentTransaction.findMany).toHaveBeenCalledWith({
+        where: {
+          method: 'SSLCOMMERZ',
           direction: PaymentDirection.REFUND,
           status: PaymentTransactionStatus.PENDING,
-          createdAt: { lt: olderThan },
+          gatewayTransactionId: { not: null },
+          failureReason: null,
         },
         orderBy: { createdAt: 'asc' },
         take: 50,
@@ -1204,7 +1386,105 @@ describe('PaymentRepository', () => {
     it('returns null when the read fails', async () => {
       prisma.paymentTransaction.findMany.mockRejectedValue(new Error('connection reset'));
 
-      await expect(repository.findStaleRefundClaims(new Date(), 50)).resolves.toBeNull();
+      await expect(repository.findAcceptedRefunds('SSLCOMMERZ', 50)).resolves.toBeNull();
+      expect(logger.error).toHaveBeenCalledWith(
+        { err: expect.any(Error) },
+        'Exception occurred in PaymentRepository.findAcceptedRefunds',
+      );
+    });
+  });
+
+  describe('acceptRefund', () => {
+    it("puts the provider's refund id on a claim still waiting for an answer, and nothing else", async () => {
+      prisma.paymentTransaction.updateMany.mockResolvedValue({ count: 1 });
+
+      await expect(repository.acceptRefund('claim-1', 'REF-7')).resolves.toBe(true);
+      expect(prisma.paymentTransaction.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: 'claim-1',
+          direction: PaymentDirection.REFUND,
+          status: PaymentTransactionStatus.PENDING,
+          gatewayTransactionId: null,
+        },
+        data: { gatewayTransactionId: 'REF-7' },
+      });
+    });
+
+    it('answers false when the claim was no longer waiting', async () => {
+      prisma.paymentTransaction.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(repository.acceptRefund('claim-1', 'REF-7')).resolves.toBe(false);
+    });
+
+    it('returns null and logs when the write fails', async () => {
+      prisma.paymentTransaction.updateMany.mockRejectedValue(uniqueViolation());
+
+      await expect(repository.acceptRefund('claim-1', 'REF-7')).resolves.toBeNull();
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.objectContaining({ claimId: 'claim-1' }),
+        'Exception occurred in PaymentRepository.acceptRefund',
+      );
+    });
+  });
+
+  describe('markRefundTurnedDown', () => {
+    it('keeps the claim PENDING and says why, cut to the longest text kept', async () => {
+      prisma.paymentTransaction.updateMany.mockResolvedValue({ count: 1 });
+
+      await expect(repository.markRefundTurnedDown('claim-1', 'x'.repeat(600))).resolves.toBe(true);
+      expect(prisma.paymentTransaction.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: 'claim-1',
+          direction: PaymentDirection.REFUND,
+          status: PaymentTransactionStatus.PENDING,
+        },
+        data: { failureReason: 'x'.repeat(500) },
+      });
+    });
+
+    it('answers false when it was finished in the meantime', async () => {
+      prisma.paymentTransaction.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(repository.markRefundTurnedDown('claim-1', 'no')).resolves.toBe(false);
+    });
+
+    it('returns null and logs when the write fails', async () => {
+      prisma.paymentTransaction.updateMany.mockRejectedValue(new Error('connection reset'));
+
+      await expect(repository.markRefundTurnedDown('claim-1', 'no')).resolves.toBeNull();
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.objectContaining({ claimId: 'claim-1' }),
+        'Exception occurred in PaymentRepository.markRefundTurnedDown',
+      );
+    });
+  });
+
+  describe('findStaleRefundClaims', () => {
+    it('reads PENDING refunds never answered, turned down or overdue, oldest first', async () => {
+      const claim = bkashRow({
+        id: 'claim-1',
+        direction: PaymentDirection.REFUND,
+        status: PaymentTransactionStatus.PENDING,
+      });
+      prisma.paymentTransaction.findMany.mockResolvedValue([claim]);
+
+      await expect(repository.findStaleRefundClaims(cutoffs, 50)).resolves.toEqual([claim]);
+      expect(prisma.paymentTransaction.findMany).toHaveBeenCalledWith({
+        where: {
+          method: { in: ['BKASH', 'SSLCOMMERZ'] },
+          direction: PaymentDirection.REFUND,
+          status: PaymentTransactionStatus.PENDING,
+          ...ONLY_A_PERSON_CAN_FINISH,
+        },
+        orderBy: { createdAt: 'asc' },
+        take: 50,
+      });
+    });
+
+    it('returns null when the read fails', async () => {
+      prisma.paymentTransaction.findMany.mockRejectedValue(new Error('connection reset'));
+
+      await expect(repository.findStaleRefundClaims(cutoffs, 50)).resolves.toBeNull();
       expect(logger.error).toHaveBeenCalledWith(
         expect.objectContaining({ err: expect.any(Error) }),
         'Exception occurred in PaymentRepository.findStaleRefundClaims',
@@ -1214,16 +1494,15 @@ describe('PaymentRepository', () => {
 
   describe('countStaleRefundClaims', () => {
     it('counts exactly the claims findStaleRefundClaims would list', async () => {
-      const olderThan = new Date('2026-10-17T09:58:00Z');
       prisma.paymentTransaction.count.mockResolvedValue(3);
 
-      await expect(repository.countStaleRefundClaims(olderThan)).resolves.toBe(3);
+      await expect(repository.countStaleRefundClaims(cutoffs)).resolves.toBe(3);
       expect(prisma.paymentTransaction.count).toHaveBeenCalledWith({
         where: {
-          method: PaymentMethod.BKASH,
+          method: { in: ['BKASH', 'SSLCOMMERZ'] },
           direction: PaymentDirection.REFUND,
           status: PaymentTransactionStatus.PENDING,
-          createdAt: { lt: olderThan },
+          ...ONLY_A_PERSON_CAN_FINISH,
         },
       });
     });
@@ -1231,7 +1510,7 @@ describe('PaymentRepository', () => {
     it('returns null when the read fails', async () => {
       prisma.paymentTransaction.count.mockRejectedValue(new Error('connection reset'));
 
-      await expect(repository.countStaleRefundClaims(new Date())).resolves.toBeNull();
+      await expect(repository.countStaleRefundClaims(cutoffs)).resolves.toBeNull();
       expect(logger.error).toHaveBeenCalled();
     });
   });
@@ -1250,7 +1529,7 @@ describe('PaymentRepository', () => {
         bkashRow({ id: 'pay-2', orderId: 'ord-2', gatewayTransactionId: 'TRX2' }),
       ]);
 
-      await expect(repository.findRefundsOwed(50)).resolves.toEqual([
+      await expect(repository.findRefundsOwed('BKASH', 50)).resolves.toEqual([
         {
           orderId: 'ord-2',
           charge: bkashRow({ id: 'pay-2', orderId: 'ord-2', gatewayTransactionId: 'TRX2' }),
@@ -1277,7 +1556,7 @@ describe('PaymentRepository', () => {
         ]);
         prisma.paymentTransaction.findMany.mockResolvedValue([bkashRow()]);
 
-        await expect(repository.findRefundsOwed(50)).resolves.toEqual([
+        await expect(repository.findRefundsOwed('BKASH', 50)).resolves.toEqual([
           { orderId: 'ord-1', charge: bkashRow(), amountPoysha: amount, markRefunded },
         ]);
       },
@@ -1286,14 +1565,14 @@ describe('PaymentRepository', () => {
     it('answers an empty list without a second read when nothing is owed', async () => {
       prisma.$queryRaw.mockResolvedValue([]);
 
-      await expect(repository.findRefundsOwed(50)).resolves.toEqual([]);
+      await expect(repository.findRefundsOwed('BKASH', 50)).resolves.toEqual([]);
       expect(prisma.paymentTransaction.findMany).not.toHaveBeenCalled();
     });
 
     it('nets captured bKash charges against refunds and what a paid, confirmed order keeps', async () => {
       prisma.$queryRaw.mockResolvedValue([]);
 
-      await repository.findRefundsOwed(50);
+      await repository.findRefundsOwed('BKASH', 50);
 
       expect(owedText()).toContain('THEN o.total_poysha ELSE 0 END)::bigint AS owed_poysha');
       expect(owedText()).toContain('WHERE w.owed_poysha > 0');
@@ -1320,7 +1599,7 @@ describe('PaymentRepository', () => {
     it('skips a charge with any refund row for its trxID, so a PENDING claim blocks reselection', async () => {
       prisma.$queryRaw.mockResolvedValue([]);
 
-      await repository.findRefundsOwed(50);
+      await repository.findRefundsOwed('BKASH', 50);
 
       expect(owedText()).toContain(
         'SELECT 1 FROM payment_transactions r WHERE r.direction::text = ? AND r.gateway_reference = ?::text || c.gateway_transaction_id )',
@@ -1330,18 +1609,35 @@ describe('PaymentRepository', () => {
     it('nets in-flight refund claims as given back, so a claimed charge is never paid out twice', async () => {
       prisma.$queryRaw.mockResolvedValue([]);
 
-      await repository.findRefundsOwed(50);
+      await repository.findRefundsOwed('BKASH', 50);
 
       expect(owedText()).toContain(
-        'WHERE p.method::text = ? AND (p.status::text = ? OR (p.direction::text = ? AND p.status::text = ?)) GROUP BY p.order_id',
+        'WHERE p.method::text IN (?,?) AND (p.status::text = ? OR (p.direction::text = ? AND p.status::text = ?)) GROUP BY p.order_id',
       );
-      expect(owedSql().values.slice(2, 6)).toEqual(['BKASH', 'CAPTURED', 'REFUND', 'PENDING']);
+      expect(owedSql().values.slice(3, 8)).toEqual([
+        'BKASH',
+        'SSLCOMMERZ',
+        'CAPTURED',
+        'REFUND',
+        'PENDING',
+      ]);
+    });
+
+    it('offers only charges the named method took, though every method counts towards what is owed', async () => {
+      prisma.$queryRaw.mockResolvedValue([]);
+
+      await repository.findRefundsOwed('SSLCOMMERZ', 50);
+
+      expect(owedText()).toContain('WHERE c.order_id = w.order_id AND c.method::text = ? AND');
+      expect(owedText()).toContain('WHERE p.method::text IN (?,?)');
+      expect(owedSql().values.filter((value) => value === 'BKASH')).toHaveLength(3);
+      expect(owedSql().values.filter((value) => value === 'SSLCOMMERZ')).toHaveLength(4);
     });
 
     it('caps the batch at the size asked for', async () => {
       prisma.$queryRaw.mockResolvedValue([]);
 
-      await repository.findRefundsOwed(7);
+      await repository.findRefundsOwed('BKASH', 7);
 
       expect(owedText()).toMatch(/LIMIT \?$/);
       expect(owedSql().values.at(-1)).toBe(7);
@@ -1350,7 +1646,7 @@ describe('PaymentRepository', () => {
     it('returns null when the query fails', async () => {
       prisma.$queryRaw.mockRejectedValue(new Error('connection reset'));
 
-      await expect(repository.findRefundsOwed(50)).resolves.toBeNull();
+      await expect(repository.findRefundsOwed('BKASH', 50)).resolves.toBeNull();
       expect(logger.error).toHaveBeenCalledWith(
         expect.anything(),
         'Exception occurred in PaymentRepository.findRefundsOwed',
@@ -1368,7 +1664,7 @@ describe('PaymentRepository', () => {
       ]);
       prisma.paymentTransaction.findMany.mockResolvedValue([bkashRow()]);
 
-      await expect(repository.findRefundOwedForOrder('ord-1')).resolves.toEqual({
+      await expect(repository.findRefundOwedForOrder('BKASH', 'ord-1')).resolves.toEqual({
         orderId: 'ord-1',
         charge: bkashRow(),
         amountPoysha: 250000n,
@@ -1379,7 +1675,7 @@ describe('PaymentRepository', () => {
     it('filters the owed query to the order before taking one row', async () => {
       prisma.$queryRaw.mockResolvedValue([]);
 
-      await repository.findRefundOwedForOrder('ord-7');
+      await repository.findRefundOwedForOrder('BKASH', 'ord-7');
 
       expect(owedText()).toContain('WHERE w.owed_poysha > 0 AND w.order_id = ?::uuid ORDER BY');
       expect(owedText()).toMatch(/LIMIT \?$/);
@@ -1389,7 +1685,7 @@ describe('PaymentRepository', () => {
     it('leaves the batch query unfiltered', async () => {
       prisma.$queryRaw.mockResolvedValue([]);
 
-      await repository.findRefundsOwed(50);
+      await repository.findRefundsOwed('BKASH', 50);
 
       expect(owedText()).not.toContain('w.order_id = ?');
     });
@@ -1397,14 +1693,14 @@ describe('PaymentRepository', () => {
     it('answers undefined when the order is owed nothing', async () => {
       prisma.$queryRaw.mockResolvedValue([]);
 
-      await expect(repository.findRefundOwedForOrder('ord-1')).resolves.toBeUndefined();
+      await expect(repository.findRefundOwedForOrder('BKASH', 'ord-1')).resolves.toBeUndefined();
       expect(prisma.paymentTransaction.findMany).not.toHaveBeenCalled();
     });
 
     it('answers null when the query fails', async () => {
       prisma.$queryRaw.mockRejectedValue(new Error('connection reset'));
 
-      await expect(repository.findRefundOwedForOrder('ord-1')).resolves.toBeNull();
+      await expect(repository.findRefundOwedForOrder('BKASH', 'ord-1')).resolves.toBeNull();
       expect(logger.error).toHaveBeenCalledWith(
         expect.anything(),
         'Exception occurred in PaymentRepository.findRefundOwedForOrder',

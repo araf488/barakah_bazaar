@@ -174,6 +174,7 @@ describe('Dashboard SQL fragments (end to end)', () => {
       ['cash on delivery, just placed', {}],
       ['cash on delivery, delivered and paid', { status: 'DELIVERED', paymentStatus: 'PAID' }],
       ['bKash, paid', { paymentMethod: 'BKASH', paymentStatus: 'PAID' }],
+      ['SSLCommerz, paid', { paymentMethod: 'SSLCOMMERZ', paymentStatus: 'PAID' }],
     ])('counts %s', async (_name, overrides) => {
       const id = await seedOrder(overrides);
 
@@ -186,6 +187,8 @@ describe('Dashboard SQL fragments (end to end)', () => {
       ['a full staff refund', { status: 'DELIVERED', paymentStatus: 'REFUNDED' }],
       ['bKash not paid yet', { paymentMethod: 'BKASH', paymentStatus: 'PENDING' }],
       ['bKash that failed', { paymentMethod: 'BKASH', paymentStatus: 'FAILED' }],
+      ['SSLCommerz not paid yet', { paymentMethod: 'SSLCOMMERZ', paymentStatus: 'PENDING' }],
+      ['SSLCommerz that failed', { paymentMethod: 'SSLCOMMERZ', paymentStatus: 'FAILED' }],
     ])('leaves out %s', async (_name, overrides) => {
       await seedOrder(overrides);
 

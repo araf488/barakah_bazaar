@@ -33,6 +33,7 @@ describe('reads', () => {
 
     await getOrderPayments('o1');
     await listLedger({ page: 1, status: 'PENDING', direction: 'REFUND' });
+    await listLedger({ page: 2, refundProgress: 'NEEDS_CHECK' });
 
     expect(calls(fetchMock)).toEqual([
       [`${BASE}/admin/payments/orders/o1`, 'GET', undefined],
@@ -41,6 +42,7 @@ describe('reads', () => {
         'GET',
         undefined,
       ],
+      [`${BASE}/admin/payments?page=2&pageSize=25&refundProgress=NEEDS_CHECK`, 'GET', undefined],
     ]);
   });
 
@@ -59,6 +61,7 @@ describe('writes', () => {
     await staffPaymentsApi.collectCash(CALLER, 'o1', null, null);
     await staffPaymentsApi.collectCash(CALLER, 'o1', 5000, 'Rider: Karim');
     await staffPaymentsApi.refund(CALLER, 'o1', null, 'Damaged');
+    await staffPaymentsApi.approve(CALLER, 'o1');
     await staffPaymentsApi.resolveClaim(CALLER, 'c1', 'refunded', 'TRX9');
     await staffPaymentsApi.resolveClaim(CALLER, 'c1', 'not-refunded', null);
 
@@ -70,6 +73,7 @@ describe('writes', () => {
         JSON.stringify({ amountPoysha: 5000, note: 'Rider: Karim' }),
       ],
       [`${BASE}/admin/payments/orders/o1/refund`, 'POST', JSON.stringify({ reason: 'Damaged' })],
+      [`${BASE}/admin/payments/orders/o1/approval`, 'POST', undefined],
       [
         `${BASE}/admin/payments/refund-claims/c1/resolve`,
         'POST',

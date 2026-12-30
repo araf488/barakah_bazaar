@@ -7,7 +7,7 @@ import type { OrderPaymentSummary, PaymentTransaction } from '../../../lib/admin
 import {
   DIRECTION_LABELS,
   ORDER_PAYMENT_COPY,
-  TRANSACTION_STATUS_LABELS,
+  transactionStatusLabel,
 } from '../../../lib/admin/payments/copy';
 import type { Order } from '../../../lib/checkout/api';
 import { formatOrderMoment } from '../../../lib/orders/format';
@@ -32,7 +32,7 @@ export function TransactionRow({ row }: { row: PaymentTransaction }) {
     <li className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-border py-2 last:border-0">
       <span className="text-sm text-ink">
         {DIRECTION_LABELS[row.direction]} · {PAYMENT_METHOD_LABELS[row.method]} ·{' '}
-        <span className="text-subtle">{TRANSACTION_STATUS_LABELS[row.status]}</span>
+        <span className="text-subtle">{transactionStatusLabel(row)}</span>
         <span className="block text-xs text-subtle">
           {formatOrderMoment(row.createdAt, LOCALE)}
         </span>
@@ -85,13 +85,20 @@ export function OrderPayments({
 }
 
 function PaymentBody({ order, summary }: { order: Order; summary: OrderPaymentSummary }) {
-  const refundable = summary.capturedPoysha - summary.refundedPoysha;
+  const comingBack = summary.transactions
+    .filter((row) => row.refundProgress !== null)
+    .reduce((sum, row) => sum + row.amountPoysha, 0);
+  // Money already on its way back cannot be refunded again, so the form goes with the last of it.
+  const refundable = summary.capturedPoysha - summary.refundedPoysha - comingBack;
   return (
     <>
       <dl className="grid grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-3">
         <Figure label={ORDER_PAYMENT_COPY.total} poysha={summary.totalPoysha} />
         <Figure label={ORDER_PAYMENT_COPY.captured} poysha={summary.capturedPoysha} />
         <Figure label={ORDER_PAYMENT_COPY.refunded} poysha={summary.refundedPoysha} />
+        {comingBack > 0 ? (
+          <Figure label={ORDER_PAYMENT_COPY.comingBack} poysha={comingBack} />
+        ) : null}
         <Figure label={ORDER_PAYMENT_COPY.outstanding} poysha={summary.outstandingPoysha} strong />
       </dl>
       <div>

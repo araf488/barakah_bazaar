@@ -123,10 +123,10 @@ describe('bKash routes (end to end)', () => {
     });
   });
 
-  describe('POST /orders/:id/payments/bkash', () => {
+  describe('POST /orders/:id/payments', () => {
     it('answers 401 without a token', async () => {
       const response = await request(app.getHttpServer()).post(
-        `/api/v1/orders/${STRANGER_ORDER}/payments/bkash`,
+        `/api/v1/orders/${STRANGER_ORDER}/payments`,
       );
 
       expect(response.status).toBe(401);
@@ -137,7 +137,7 @@ describe('bKash routes (end to end)', () => {
       const tokens = await loginAs(app, EMAIL, PASSWORD, DEVICE);
 
       const response = await request(app.getHttpServer())
-        .post('/api/v1/orders/not-a-uuid/payments/bkash')
+        .post('/api/v1/orders/not-a-uuid/payments')
         .set(authHeaders(tokens.accessToken, DEVICE));
 
       expect(response.status).toBe(400);
@@ -148,7 +148,7 @@ describe('bKash routes (end to end)', () => {
       const tokens = await loginAs(app, EMAIL, PASSWORD, DEVICE);
 
       const response = await request(app.getHttpServer())
-        .post(`/api/v1/orders/${STRANGER_ORDER}/payments/bkash`)
+        .post(`/api/v1/orders/${STRANGER_ORDER}/payments`)
         .set(authHeaders(tokens.accessToken, DEVICE));
 
       expect(response.status).toBe(404);

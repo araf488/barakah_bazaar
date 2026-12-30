@@ -65,6 +65,8 @@ const ACCEPT_INVITATION = '/api/v1/staff/invitations/accept';
 const GEO_SEARCH = '/api/v1/geo/search';
 const GEO_DIVISIONS = '/api/v1/geo/divisions';
 const BKASH_CALLBACK = '/api/v1/payments/bkash/callback';
+const SSLCOMMERZ_CALLBACK = '/api/v1/payments/sslcommerz/callback';
+const SSLCOMMERZ_NOTIFY = '/api/v1/payments/sslcommerz/ipn';
 
 /** A stand-in caller IP used whenever a test does not care which IP it is, so requests do
  *  not depend on whatever address the local socket happens to report. */
@@ -387,6 +389,37 @@ describe('Rate limiting (HTTP)', () => {
       const other = await getCallback('198.51.100.9');
 
       expect(other.status).toBe(HttpStatus.FOUND);
+    });
+  });
+
+  describe('the SSLCommerz form posts', () => {
+    // Posts, so the tighter `writes` baseline would hold them if they had not left it.
+    const post = (path: string, ip: string = DEFAULT_IP) =>
+      request(app.getHttpServer())
+        .post(path)
+        .set('X-Forwarded-For', ip)
+        .type('form')
+        .send({ tran_id: 'RATE-LIMIT' });
+
+    // No provider is configured in this suite, so every notification is refused as unsigned.
+    it.each([
+      ['the return', SSLCOMMERZ_CALLBACK, HttpStatus.SEE_OTHER],
+      ['the notification', SSLCOMMERZ_NOTIFY, HttpStatus.BAD_REQUEST],
+    ])('holds %s to the callback limit, not the writes one', async (_label, path, answer) => {
+      const statuses = await fire(PAYMENT_CALLBACK_LIMIT + 1, () => post(path));
+
+      expect(PAYMENT_CALLBACK_LIMIT).toBeGreaterThan(WRITE_LIMIT);
+      expect(statuses).toEqual([
+        ...Array.from({ length: PAYMENT_CALLBACK_LIMIT }, () => answer),
+        HttpStatus.TOO_MANY_REQUESTS,
+      ]);
+    });
+
+    it('counts the return and the notification apart, and each caller apart', async () => {
+      await fire(PAYMENT_CALLBACK_LIMIT + 1, () => post(SSLCOMMERZ_NOTIFY));
+
+      expect((await post(SSLCOMMERZ_CALLBACK)).status).toBe(HttpStatus.SEE_OTHER);
+      expect((await post(SSLCOMMERZ_NOTIFY, '198.51.100.9')).status).toBe(HttpStatus.BAD_REQUEST);
     });
   });
 

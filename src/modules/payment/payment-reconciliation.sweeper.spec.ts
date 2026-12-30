@@ -6,10 +6,10 @@ import {
   PaymentTransaction,
   PaymentTransactionStatus,
 } from '../../infra/prisma/prisma-client';
-import { BkashCheckoutService } from './bkash-checkout.service';
-import { BkashReconciliationSweeper } from './bkash-reconciliation.sweeper';
+import { HostedCheckoutService } from './hosted-checkout.service';
+import { PaymentReconciliationSweeper } from './payment-reconciliation.sweeper';
 import { PaymentRepository, RefundOwed } from './payment.repository';
-import { CheckoutOutcome, PaymentGateway } from './ports/payment-gateway.port';
+import { CheckoutOutcome, PaymentGateway, RefundProgress } from './ports/payment-gateway.port';
 
 const NOW = new Date('2026-10-17T10:00:00.000Z');
 const MINUTE = 60_000;
@@ -57,23 +57,30 @@ const completed: CheckoutOutcome = {
   orderNumber: 'BB-1',
 };
 
-describe('BkashReconciliationSweeper', () => {
+describe('PaymentReconciliationSweeper', () => {
   let payments: jest.Mocked<
     Pick<
       PaymentRepository,
-      'findPendingAttempts' | 'closeAttempt' | 'findRefundsOwed' | 'findStaleRefundClaims'
+      | 'findPendingAttempts'
+      | 'findClosedAttempts'
+      | 'findAcceptedRefunds'
+      | 'closeAttempt'
+      | 'completeRefund'
+      | 'markRefundTurnedDown'
+      | 'findRefundsOwed'
+      | 'findStaleRefundClaims'
     >
   >;
-  let checkout: jest.Mocked<Pick<BkashCheckoutService, 'settle' | 'refundNow'>>;
-  let gateway: jest.Mocked<Pick<PaymentGateway, 'queryCheckout'>>;
+  let checkout: jest.Mocked<Pick<HostedCheckoutService, 'settle' | 'refundNow'>>;
+  let gateway: jest.Mocked<Pick<PaymentGateway, 'queryCheckout' | 'queryRefund'>>;
   let logger: jest.Mocked<PinoLogger>;
   let provider: string;
-  let sweeper: BkashReconciliationSweeper;
+  let sweeper: PaymentReconciliationSweeper;
 
-  const build = (): BkashReconciliationSweeper =>
-    new BkashReconciliationSweeper(
+  const build = (): PaymentReconciliationSweeper =>
+    new PaymentReconciliationSweeper(
       payments as unknown as PaymentRepository,
-      checkout as unknown as BkashCheckoutService,
+      checkout as unknown as HostedCheckoutService,
       gateway as unknown as PaymentGateway,
       createMockConfig({ PAYMENT_PROVIDER: provider }),
       logger,
@@ -85,12 +92,19 @@ describe('BkashReconciliationSweeper', () => {
     provider = 'bkash';
     payments = {
       findPendingAttempts: jest.fn().mockResolvedValue([]),
+      findClosedAttempts: jest.fn().mockResolvedValue([]),
+      findAcceptedRefunds: jest.fn().mockResolvedValue([]),
+      completeRefund: jest.fn().mockResolvedValue(true),
+      markRefundTurnedDown: jest.fn().mockResolvedValue(true),
       closeAttempt: jest.fn().mockResolvedValue(true),
       findRefundsOwed: jest.fn().mockResolvedValue([]),
       findStaleRefundClaims: jest.fn().mockResolvedValue([]),
     };
     checkout = { settle: jest.fn().mockResolvedValue('paid'), refundNow: jest.fn() };
-    gateway = { queryCheckout: jest.fn().mockResolvedValue(completed) };
+    gateway = {
+      queryCheckout: jest.fn().mockResolvedValue(completed),
+      queryRefund: jest.fn().mockResolvedValue({ kind: 'pending' }),
+    };
     logger = createMockLogger();
     sweeper = build();
   });
@@ -152,6 +166,7 @@ describe('BkashReconciliationSweeper', () => {
       await sweeper.sweep();
 
       expect(payments.findPendingAttempts).toHaveBeenCalledWith(
+        'BKASH',
         new Date('2026-10-17T09:58:00.000Z'),
         50,
       );
@@ -222,7 +237,7 @@ describe('BkashReconciliationSweeper', () => {
       expect(checkout.settle).toHaveBeenCalledWith(old, unreadable);
       expect(logger.error).toHaveBeenCalledWith(
         { attemptId: 'a' },
-        'bKash could not say how an old attempt ended; keeping it for the next pass',
+        'The payment provider could not say how an old attempt ended; keeping it for the next pass',
       );
     });
 
@@ -287,7 +302,7 @@ describe('BkashReconciliationSweeper', () => {
       expect(checkout.settle).toHaveBeenCalledWith(young('b'), completed);
       expect(logger.error).toHaveBeenCalledWith(
         expect.objectContaining({ attemptId: 'a' }),
-        'Exception occurred in BkashReconciliationSweeper while reconciling an attempt',
+        'Exception occurred in PaymentReconciliationSweeper while reconciling an attempt',
       );
     });
 
@@ -302,7 +317,7 @@ describe('BkashReconciliationSweeper', () => {
       expect(checkout.settle).toHaveBeenCalledWith(young('b'), completed);
       expect(logger.info).toHaveBeenCalledWith(
         { examined: 2, settled: 1, refunded: 0, failed: 1 },
-        'bKash reconciliation finished',
+        'Payment reconciliation finished',
       );
     });
 
@@ -314,7 +329,7 @@ describe('BkashReconciliationSweeper', () => {
       await sweeper.sweep();
 
       expect(logger.warn).toHaveBeenCalledWith(
-        'bKash reconciliation could not read pending attempts; will retry',
+        'Payment reconciliation could not read pending attempts; will retry',
       );
       expect(checkout.refundNow).toHaveBeenCalledWith(owed('r1'));
     });
@@ -327,7 +342,7 @@ describe('BkashReconciliationSweeper', () => {
 
       await sweeper.sweep();
 
-      expect(payments.findRefundsOwed).toHaveBeenCalledWith(50);
+      expect(payments.findRefundsOwed).toHaveBeenCalledWith('BKASH', 50);
       expect(checkout.refundNow).toHaveBeenCalledTimes(2);
       expect(checkout.refundNow).toHaveBeenCalledWith(owed('r1'));
       expect(checkout.refundNow).toHaveBeenCalledWith(owed('r2'));
@@ -342,7 +357,7 @@ describe('BkashReconciliationSweeper', () => {
       expect(checkout.refundNow).toHaveBeenCalledTimes(2);
       expect(logger.info).toHaveBeenCalledWith(
         { examined: 2, settled: 0, refunded: 1, failed: 1 },
-        'bKash reconciliation finished',
+        'Payment reconciliation finished',
       );
     });
 
@@ -353,7 +368,7 @@ describe('BkashReconciliationSweeper', () => {
 
       expect(checkout.refundNow).not.toHaveBeenCalled();
       expect(logger.warn).toHaveBeenCalledWith(
-        'bKash reconciliation could not read refunds owed; will retry',
+        'Payment reconciliation could not read refunds owed; will retry',
       );
     });
   });
@@ -370,7 +385,7 @@ describe('BkashReconciliationSweeper', () => {
       payments.findRefundsOwed.mockResolvedValue([owed('bad'), owed('next')]);
       await sweeper.sweep();
 
-      expect(payments.findRefundsOwed).toHaveBeenCalledWith(51);
+      expect(payments.findRefundsOwed).toHaveBeenCalledWith('BKASH', 51);
       expect(checkout.refundNow).toHaveBeenCalledTimes(1);
       expect(checkout.refundNow).toHaveBeenCalledWith(owed('next'));
     });
@@ -398,7 +413,7 @@ describe('BkashReconciliationSweeper', () => {
       jest.setSystemTime(NOW.getTime() + 30 * MINUTE);
       await sweeper.sweep();
 
-      expect(payments.findRefundsOwed).toHaveBeenCalledWith(50);
+      expect(payments.findRefundsOwed).toHaveBeenCalledWith('BKASH', 50);
       expect(checkout.refundNow).toHaveBeenCalledWith(owed('bad'));
     });
 
@@ -437,7 +452,7 @@ describe('BkashReconciliationSweeper', () => {
       payments.findPendingAttempts.mockResolvedValue([...stuck, done]);
       await sweeper.sweep();
 
-      expect(payments.findPendingAttempts).toHaveBeenCalledWith(expect.any(Date), 100);
+      expect(payments.findPendingAttempts).toHaveBeenCalledWith('BKASH', expect.any(Date), 100);
       expect(checkout.settle).toHaveBeenCalledTimes(1);
       expect(checkout.settle).toHaveBeenCalledWith(done, completed);
     });
@@ -479,11 +494,14 @@ describe('BkashReconciliationSweeper', () => {
   });
 
   describe('stale refund claims', () => {
-    it('reads claims older than two minutes', async () => {
+    it('reads claims unanswered for two minutes, or accepted fourteen days ago', async () => {
       await sweeper.sweep();
 
       expect(payments.findStaleRefundClaims).toHaveBeenCalledWith(
-        new Date('2026-10-17T09:58:00.000Z'),
+        {
+          unansweredBefore: new Date('2026-10-17T09:58:00.000Z'),
+          acceptedBefore: new Date('2026-10-03T10:00:00.000Z'),
+        },
         50,
       );
     });
@@ -495,7 +513,7 @@ describe('BkashReconciliationSweeper', () => {
 
       expect(logger.error).toHaveBeenCalledWith(
         { count: 2, claimIds: ['c1', 'c2'] },
-        'bKash refund claims are stuck pending and need a person to reconcile them',
+        'Online refund claims are stuck pending and need a person to reconcile them',
       );
       expect(checkout.refundNow).not.toHaveBeenCalled();
       expect(payments.closeAttempt).not.toHaveBeenCalled();
@@ -513,7 +531,7 @@ describe('BkashReconciliationSweeper', () => {
       await sweeper.sweep();
 
       expect(logger.warn).toHaveBeenCalledWith(
-        'bKash reconciliation could not read stuck refund claims; will retry',
+        'Payment reconciliation could not read stuck refund claims; will retry',
       );
     });
   });
@@ -530,7 +548,7 @@ describe('BkashReconciliationSweeper', () => {
 
       expect(logger.error).toHaveBeenCalledWith(
         { count: 1, attemptIds: ['a'] },
-        'bKash attempts completed at bKash are stuck pending and need a person to reconcile them',
+        'Online attempts completed at the payment provider are stuck pending and need a person to reconcile them',
       );
     });
 
@@ -554,6 +572,236 @@ describe('BkashReconciliationSweeper', () => {
     });
   });
 
+  describe('attempts closed lately', () => {
+    const closed = (id: string): PaymentTransaction => ({
+      ...young(id),
+      method: PaymentMethod.SSLCOMMERZ,
+      status: PaymentTransactionStatus.FAILED,
+      failureReason: 'SSLCommerz reported the payment as FAILED.',
+    });
+
+    beforeEach(() => {
+      provider = 'sslcommerz';
+      sweeper = build();
+    });
+
+    it('asks about the ones closed in the last 24 hours, fifty at a time', async () => {
+      await sweeper.sweep();
+
+      expect(payments.findClosedAttempts).toHaveBeenCalledWith(
+        'SSLCOMMERZ',
+        new Date('2026-10-16T10:00:00.000Z'),
+        50,
+      );
+    });
+
+    it('asks nothing for bKash, where a closed payment cannot be paid', async () => {
+      provider = 'bkash';
+      sweeper = build();
+
+      await sweeper.sweep();
+
+      expect(payments.findClosedAttempts).not.toHaveBeenCalled();
+    });
+
+    it('settles one that was paid after all', async () => {
+      payments.findClosedAttempts.mockResolvedValue([closed('a')]);
+
+      await sweeper.sweep();
+
+      expect(gateway.queryCheckout).toHaveBeenCalledWith('PAYID-a');
+      expect(checkout.settle).toHaveBeenCalledWith(closed('a'), completed);
+      expect(logger.info).toHaveBeenCalledWith(
+        { examined: 1, settled: 1, refunded: 0, failed: 0 },
+        'Payment reconciliation finished',
+      );
+    });
+
+    it.each([
+      [{ kind: 'failed', reason: 'declined' }],
+      [{ kind: 'pending' }],
+      [{ kind: 'error', reason: 'timeout' }],
+    ] as [CheckoutOutcome][])('leaves it closed, and says nothing, on %j', async (outcome) => {
+      payments.findClosedAttempts.mockResolvedValue([closed('a')]);
+      gateway.queryCheckout.mockResolvedValue(outcome);
+
+      await sweeper.sweep();
+
+      expect(checkout.settle).not.toHaveBeenCalled();
+      expect(logger.info).not.toHaveBeenCalled();
+      expect(logger.error).not.toHaveBeenCalled();
+    });
+
+    it('waits thirty minutes before it asks about the same one again', async () => {
+      payments.findClosedAttempts.mockResolvedValue([closed('a')]);
+      gateway.queryCheckout.mockResolvedValue({ kind: 'failed', reason: 'declined' });
+      await sweeper.sweep();
+
+      jest.setSystemTime(NOW.getTime() + 30 * MINUTE - 1);
+      await sweeper.sweep();
+      expect(gateway.queryCheckout).toHaveBeenCalledTimes(1);
+      expect(payments.findClosedAttempts).toHaveBeenLastCalledWith(
+        'SSLCOMMERZ',
+        expect.any(Date),
+        51,
+      );
+
+      jest.setSystemTime(NOW.getTime() + 30 * MINUTE);
+      await sweeper.sweep();
+      expect(gateway.queryCheckout).toHaveBeenCalledTimes(2);
+    });
+
+    it('reports one that was paid but cannot be captured, for a person', async () => {
+      payments.findClosedAttempts.mockResolvedValue([closed('a')]);
+      checkout.settle.mockResolvedValue('failed');
+
+      await sweeper.sweep();
+
+      expect(logger.error).toHaveBeenCalledWith(
+        { count: 1, attemptIds: ['a'] },
+        'Online attempts completed at the payment provider are stuck pending and need a person to reconcile them',
+      );
+    });
+
+    it('tries a paid one again on the next pass when the ledger could not be written', async () => {
+      payments.findClosedAttempts.mockResolvedValue([closed('a')]);
+      checkout.settle.mockResolvedValueOnce(null);
+      await sweeper.sweep();
+
+      jest.setSystemTime(NOW.getTime() + 5 * MINUTE);
+      await sweeper.sweep();
+
+      expect(checkout.settle).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps going when one of them throws, and when they cannot be read', async () => {
+      payments.findClosedAttempts.mockResolvedValue([closed('a'), closed('b')]);
+      gateway.queryCheckout.mockRejectedValueOnce(new Error('boom'));
+
+      await sweeper.sweep();
+
+      expect(checkout.settle).toHaveBeenCalledWith(closed('b'), completed);
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.objectContaining({ attemptId: 'a' }),
+        'Exception occurred in PaymentReconciliationSweeper while rechecking a closed attempt',
+      );
+
+      payments.findClosedAttempts.mockResolvedValue(null);
+      await sweeper.sweep();
+      expect(logger.warn).toHaveBeenCalledWith(
+        'Payment reconciliation could not read closed attempts; will retry',
+      );
+      expect(payments.findRefundsOwed).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('refunds the provider accepted', () => {
+    const accepted = (id: string): PaymentTransaction => ({
+      ...claim(id),
+      method: PaymentMethod.SSLCOMMERZ,
+      gatewayTransactionId: `REF-${id}`,
+    });
+
+    beforeEach(() => {
+      provider = 'sslcommerz';
+      sweeper = build();
+      payments.findAcceptedRefunds.mockResolvedValue([accepted('r1')]);
+    });
+
+    it('asks by the refund id, and completes one the money went back for', async () => {
+      gateway.queryRefund.mockResolvedValue({ kind: 'refunded' });
+
+      await sweeper.sweep();
+
+      expect(payments.findAcceptedRefunds).toHaveBeenCalledWith('SSLCOMMERZ', 50);
+      expect(gateway.queryRefund).toHaveBeenCalledWith('REF-r1');
+      expect(payments.completeRefund).toHaveBeenCalledWith('r1', 'REF-r1', false);
+      expect(logger.info).toHaveBeenCalledWith(
+        { examined: 1, settled: 0, refunded: 1, failed: 0 },
+        'Payment reconciliation finished',
+      );
+    });
+
+    it.each([[{ kind: 'pending' }], [{ kind: 'error', reason: 'timeout' }]] as [RefundProgress][])(
+      'changes nothing on %j, and asks again after an hour',
+      async (progress) => {
+        gateway.queryRefund.mockResolvedValue(progress);
+        await sweeper.sweep();
+
+        expect(payments.completeRefund).not.toHaveBeenCalled();
+        expect(payments.markRefundTurnedDown).not.toHaveBeenCalled();
+        expect(logger.info).not.toHaveBeenCalled();
+
+        jest.setSystemTime(NOW.getTime() + HOUR - 1);
+        await sweeper.sweep();
+        expect(gateway.queryRefund).toHaveBeenCalledTimes(1);
+
+        jest.setSystemTime(NOW.getTime() + HOUR);
+        await sweeper.sweep();
+        expect(gateway.queryRefund).toHaveBeenCalledTimes(2);
+      },
+    );
+
+    it('hands one the provider turned down to a person, and never asks for it again by itself', async () => {
+      gateway.queryRefund.mockResolvedValue({ kind: 'refused', reason: 'cancelled there' });
+
+      await sweeper.sweep();
+
+      expect(payments.markRefundTurnedDown).toHaveBeenCalledWith('r1', 'cancelled there');
+      expect(payments.completeRefund).not.toHaveBeenCalled();
+      expect(checkout.refundNow).not.toHaveBeenCalled();
+      expect(logger.error).toHaveBeenCalledWith(
+        { refundId: 'r1', orderId: 'ord-r1', reason: 'cancelled there', marked: true },
+        'The payment provider turned down a refund it had accepted; a person has to settle it',
+      );
+    });
+
+    it('asks about them before it asks for new refunds', async () => {
+      payments.findRefundsOwed.mockResolvedValue([owed('new')]);
+      checkout.refundNow.mockResolvedValue(true);
+
+      await sweeper.sweep();
+
+      expect(gateway.queryRefund.mock.invocationCallOrder[0]).toBeLessThan(
+        checkout.refundNow.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('counts a finished refund it could not record as failed', async () => {
+      gateway.queryRefund.mockResolvedValue({ kind: 'refunded' });
+      payments.completeRefund.mockResolvedValue(null);
+
+      await sweeper.sweep();
+
+      expect(logger.info).toHaveBeenCalledWith(
+        { examined: 1, settled: 0, refunded: 0, failed: 1 },
+        'Payment reconciliation finished',
+      );
+    });
+
+    it('keeps going when one of them throws, and when they cannot be read', async () => {
+      payments.findAcceptedRefunds.mockResolvedValue([accepted('r1'), accepted('r2')]);
+      gateway.queryRefund
+        .mockRejectedValueOnce(new Error('boom'))
+        .mockResolvedValueOnce({ kind: 'refunded' });
+
+      await sweeper.sweep();
+
+      expect(payments.completeRefund).toHaveBeenCalledWith('r2', 'REF-r2', false);
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.objectContaining({ refundId: 'r1' }),
+        'Exception occurred in PaymentReconciliationSweeper while following a refund',
+      );
+
+      payments.findAcceptedRefunds.mockResolvedValue(null);
+      await sweeper.sweep();
+      expect(logger.warn).toHaveBeenCalledWith(
+        'Payment reconciliation could not read accepted refunds; will retry',
+      );
+      expect(payments.findRefundsOwed).toHaveBeenCalledTimes(2);
+    });
+  });
+
   describe('overlapping passes (M-7)', () => {
     /** A pending-attempts read that stays in flight until the test lets it finish. */
     const holdRead = (): (() => void) => {
@@ -574,7 +822,7 @@ describe('BkashReconciliationSweeper', () => {
 
       expect(payments.findPendingAttempts).toHaveBeenCalledTimes(1);
       expect(logger.warn).toHaveBeenCalledWith(
-        'bKash reconciliation is still running; skipping this tick',
+        'Payment reconciliation is still running; skipping this tick',
       );
 
       finish();
@@ -616,7 +864,7 @@ describe('BkashReconciliationSweeper', () => {
 
       expect(logger.info).toHaveBeenCalledWith(
         { examined: 5, settled: 1, refunded: 1, failed: 2 },
-        'bKash reconciliation finished',
+        'Payment reconciliation finished',
       );
     });
 
@@ -632,7 +880,7 @@ describe('BkashReconciliationSweeper', () => {
       await expect(sweeper.sweep()).resolves.toBeUndefined();
       expect(logger.error).toHaveBeenCalledWith(
         expect.objectContaining({ err: expect.any(Error) }),
-        'Exception occurred in BkashReconciliationSweeper.sweep',
+        'Exception occurred in PaymentReconciliationSweeper.sweep',
       );
     });
   });

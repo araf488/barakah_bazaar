@@ -8,7 +8,7 @@ import {
 } from '../../../infra/prisma/prisma-client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { DashboardBucket } from '../dashboard.constants';
-import { countedOrder, dhakaBucket, refundedPoysha, unpaidBkash, within } from '../dashboard.sql';
+import { countedOrder, dhakaBucket, refundedPoysha, unpaidOnline, within } from '../dashboard.sql';
 
 /** The orders placed in one hour or day. A bucket with none has no row. */
 export interface SalesBucketRow {
@@ -16,7 +16,7 @@ export interface SalesBucketRow {
   /** Orders that count as a sale, and what they are worth less refunds. */
   readonly orders: number;
   readonly salesPoysha: bigint;
-  /** Every order placed but unpaid bKash ones, and how many of those fell through. */
+  /** Every order placed but unpaid online ones, and how many of those fell through. */
   readonly placed: number;
   readonly cancelled: number;
 }
@@ -71,7 +71,7 @@ export class SalesRepository {
           COUNT(*)::int AS placed,
           (COUNT(*) FILTER (WHERE ${fellThrough()}))::int AS cancelled
         FROM orders o
-        WHERE ${within(PLACED_AT, from, to)} AND NOT ${unpaidBkash()}
+        WHERE ${within(PLACED_AT, from, to)} AND NOT ${unpaidOnline()}
         GROUP BY ${key}`);
     } catch (error) {
       this.logger.error({ err: error }, 'Exception occurred in SalesRepository.findBuckets');

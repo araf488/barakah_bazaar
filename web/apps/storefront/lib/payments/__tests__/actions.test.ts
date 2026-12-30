@@ -5,19 +5,19 @@ import { order } from '../../../test/checkout';
 const AWAY = new Error('NEXT_REDIRECT');
 
 vi.mock('next/cache', () => ({ refresh: vi.fn() }));
-vi.mock('next/navigation', () => ({
-  redirect: vi.fn(() => {
+vi.mock('../goToPayment', () => ({
+  goToPayment: vi.fn(async () => {
     throw AWAY;
   }),
 }));
 vi.mock('../../account/caller', () => ({ accountCaller: vi.fn() }));
-vi.mock('../api', () => ({ paymentsApi: { startBkash: vi.fn(), switchToCod: vi.fn() } }));
+vi.mock('../api', () => ({ paymentsApi: { start: vi.fn(), switchToCod: vi.fn() } }));
 
 const { orderPaymentAction } = await import('../actions');
 const { accountCaller } = await import('../../account/caller');
 const { paymentsApi } = await import('../api');
 const { refresh } = await import('next/cache');
-const { redirect } = await import('next/navigation');
+const { goToPayment } = await import('../goToPayment');
 
 const CALLER = { deviceId: 'd', accessToken: 'at' };
 const IDLE = { status: 'idle' } as const;
@@ -33,19 +33,19 @@ beforeEach(() => {
 });
 
 describe('orderPaymentAction', () => {
-  it('opens a new bKash attempt and sends the browser to it', async () => {
-    vi.mocked(paymentsApi.startBkash).mockResolvedValue({
+  it('opens a new attempt and sends the browser to it', async () => {
+    vi.mocked(paymentsApi.start).mockResolvedValue({
       ok: true,
-      data: { redirectUrl: 'https://pay.bkash.example/2', expiresInSeconds: 900 },
+      data: { redirectUrl: 'https://pay.example/2', expiresInSeconds: 900 },
     });
 
     await expect(orderPaymentAction(IDLE, form({ orderId: 'order-1' }))).rejects.toBe(AWAY);
-    expect(paymentsApi.startBkash).toHaveBeenCalledWith(CALLER, 'order-1');
-    expect(redirect).toHaveBeenCalledWith('https://pay.bkash.example/2');
+    expect(paymentsApi.start).toHaveBeenCalledWith(CALLER, 'order-1');
+    expect(goToPayment).toHaveBeenCalledWith('https://pay.example/2');
   });
 
-  it('says why bKash would not start, and redraws the page', async () => {
-    vi.mocked(paymentsApi.startBkash).mockResolvedValue({
+  it('says why the payment would not start, and redraws the page', async () => {
+    vi.mocked(paymentsApi.start).mockResolvedValue({
       ok: false,
       status: 409,
       message: 'The time to pay for this order has passed.',
@@ -56,18 +56,18 @@ describe('orderPaymentAction', () => {
       error: 'windowClosed',
     });
     expect(refresh).toHaveBeenCalled();
-    expect(redirect).not.toHaveBeenCalled();
+    expect(goToPayment).not.toHaveBeenCalled();
   });
 
   it('refuses to follow an address that is not a web page', async () => {
-    vi.mocked(paymentsApi.startBkash).mockResolvedValue({
+    vi.mocked(paymentsApi.start).mockResolvedValue({
       ok: true,
       data: { redirectUrl: 'javascript:alert(1)', expiresInSeconds: 900 },
     });
     await expect(orderPaymentAction(IDLE, form({ orderId: 'order-1' }))).resolves.toMatchObject({
       error: 'gateway',
     });
-    expect(redirect).not.toHaveBeenCalled();
+    expect(goToPayment).not.toHaveBeenCalled();
   });
 
   it('moves the order to cash on delivery and redraws the page', async () => {
@@ -77,7 +77,7 @@ describe('orderPaymentAction', () => {
       orderPaymentAction(IDLE, form({ orderId: 'order-1', intent: 'cod' })),
     ).resolves.toEqual({ status: 'switched' });
     expect(paymentsApi.switchToCod).toHaveBeenCalledWith(CALLER, 'order-1');
-    expect(paymentsApi.startBkash).not.toHaveBeenCalled();
+    expect(paymentsApi.start).not.toHaveBeenCalled();
     expect(refresh).toHaveBeenCalled();
   });
 
@@ -101,7 +101,7 @@ describe('orderPaymentAction', () => {
     await expect(
       orderPaymentAction(IDLE, form({ orderId: 'o', intent: 'cod' })),
     ).resolves.toMatchObject({ error: 'signedOut' });
-    expect(paymentsApi.startBkash).not.toHaveBeenCalled();
+    expect(paymentsApi.start).not.toHaveBeenCalled();
     expect(paymentsApi.switchToCod).not.toHaveBeenCalled();
   });
 });

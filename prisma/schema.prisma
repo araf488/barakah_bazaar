@@ -74,11 +74,13 @@ enum OrderStatus {
   REFUNDED
 }
 
-/// How the customer pays. BKASH exists as a seam: the column and the enum value are here so
-/// adopting a gateway is an adapter and a status transition, not a migration of every order.
+/// How the customer pays. Everything but CASH_ON_DELIVERY is paid online, on a provider's own page,
+/// and is offered only while PAYMENT_PROVIDER selects that provider. SSLCOMMERZ is the one chosen
+/// for launch; BKASH is the direct link, built and kept off.
 enum PaymentMethod {
   CASH_ON_DELIVERY
   BKASH
+  SSLCOMMERZ
 }
 
 enum PaymentStatus {
@@ -754,6 +756,9 @@ model Order {
   status        OrderStatus   @default(PLACED)
   paymentMethod PaymentMethod @map("payment_method")
   paymentStatus PaymentStatus @default(PENDING) @map("payment_status")
+  /// Set when the provider warned about the payment that confirmed the order, and cleared when staff
+  /// approve it. While it is set the order is not picked. Who approved it is in the audit log.
+  paymentHeldAt DateTime?     @map("payment_held_at")
 
   /// Which hub fulfils it. Set at placement so the reservation and the pick list agree.
   warehouseId String @map("warehouse_id") @db.Uuid
@@ -927,7 +932,8 @@ model PaymentTransaction {
   gatewayReference     String?                  @unique @map("gateway_reference")
   /// bKash's trxID. On a CHARGE it is set when the charge is CAPTURED, and a refund names it. On
   /// an automatic REFUND it is bKash's refundTrxID (null while the claim is PENDING, or when bKash
-  /// gave none). Unique when present, so one gateway transaction cannot back two ledger rows.
+  /// gave none). On a PENDING refund it means the provider accepted it and the sweep follows it.
+  /// Unique when present, so one gateway transaction cannot back two ledger rows.
   gatewayTransactionId String?                  @unique @map("gateway_transaction_id")
   /// Staff member who took the cash. Null for a gateway payment, which has no human.
   collectedBy          String?                  @map("collected_by") @db.Uuid

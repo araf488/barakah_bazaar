@@ -1,9 +1,4 @@
-import {
-  OrderStatus,
-  PaymentDirection,
-  PaymentMethod,
-  PaymentTransactionStatus,
-} from '../../infra/prisma/prisma-client';
+import { OrderStatus, PaymentDirection, PaymentMethod } from '../../infra/prisma/prisma-client';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { createMockLogger } from '../../../test/support/mocks';
 import { AuditLogRepository } from '../admin/audit-log.repository';
@@ -24,11 +19,16 @@ describe('a bKash attempt that completes after the order switched to cash on del
   let chargeUpdates: jest.Mock;
   let confirmations: jest.Mock;
 
-  /** Applies a Prisma `where` of plain equality terms to the shared row. */
+  /** Applies a Prisma `where` of equality and `not` terms to the shared row. */
   const matches = (where: Record<string, unknown>): boolean =>
     Object.entries(where)
       .filter(([key]) => key !== 'id')
-      .every(([key, value]) => (row as Record<string, unknown>)[key] === value);
+      .every(([key, value]) => {
+        const held = (row as Record<string, unknown>)[key];
+        return typeof value === 'object' && value !== null && 'not' in value
+          ? held !== value.not
+          : held === value;
+      });
 
   beforeEach(() => {
     row = { status: OrderStatus.PLACED, paymentMethod: PaymentMethod.BKASH };
@@ -92,7 +92,7 @@ describe('a bKash attempt that completes after the order switched to cash on del
     await orderRepository.switchToCod('ord-1', holdUntil);
     expect(row.paymentMethod).toBe(PaymentMethod.CASH_ON_DELIVERY);
 
-    await expect(paymentRepository.captureAttempt('pay-1', 'TRX1')).resolves.toEqual({
+    await expect(paymentRepository.captureAttempt('pay-1', 'TRX1', false)).resolves.toEqual({
       kind: 'refund-due',
       orderId: 'ord-1',
     });
@@ -101,7 +101,7 @@ describe('a bKash attempt that completes after the order switched to cash on del
       expect.objectContaining({
         where: expect.objectContaining({
           direction: PaymentDirection.CHARGE,
-          status: PaymentTransactionStatus.PENDING,
+          status: { in: ['PENDING', 'FAILED', 'CANCELLED'] },
         }) as object,
       }),
     );

@@ -161,9 +161,24 @@ describe('SalesService', () => {
     expect(data.hours[0]).toBe(0);
     expect(data.payments).toEqual([
       { method: 'CASH_ON_DELIVERY', orders: 3, salesPoysha: 75_001 },
-      { method: 'BKASH', orders: 0, salesPoysha: 0 },
+      { method: 'SSLCOMMERZ', orders: 0, salesPoysha: 0 },
     ]);
     expect(data.areas).toEqual([{ district: 'Dhaka', upazila: 'Savar', orders: 3 }]);
+  });
+
+  it('lists bKash after the others, and only in a period with orders paid by it', async () => {
+    sales.findPayments.mockResolvedValue([
+      { method: 'BKASH', orders: 1, salesPoysha: 20_000n },
+      { method: 'SSLCOMMERZ', orders: 2, salesPoysha: 55_001n },
+    ]);
+
+    const data = dataOf(await service.getSales('7d', UserRole.MARKETING));
+
+    expect(data.payments).toEqual([
+      { method: 'CASH_ON_DELIVERY', orders: 0, salesPoysha: 0 },
+      { method: 'SSLCOMMERZ', orders: 2, salesPoysha: 55_001 },
+      { method: 'BKASH', orders: 1, salesPoysha: 20_000 },
+    ]);
   });
 
   it('sends operations the counts and not one money field, nor new customers', async () => {

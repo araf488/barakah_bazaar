@@ -128,8 +128,9 @@ describe('OrderRepository', () => {
       expect(heldMinutes()).toBe(168 * 60);
     });
 
-    it('holds prepaid stock for half an hour, because the customer is at a payment screen', async () => {
-      await repository.place(placement({ paymentMethod: PaymentMethod.BKASH }));
+    it.each(['BKASH', 'SSLCOMMERZ'] as const)('holds %s stock for half an hour', async (method) => {
+      // The customer is at a payment screen.
+      await repository.place(placement({ paymentMethod: method }));
 
       expect(heldMinutes()).toBe(30);
     });
@@ -646,11 +647,15 @@ describe('OrderRepository', () => {
       jest.useRealTimers();
     });
 
-    it('swaps the method only while the order is still a PLACED bKash order', async () => {
+    it('swaps the method only while the order is still PLACED and paid online', async () => {
       await repository.switchToCod('ord-1', holdUntil);
 
       expect(tx.order.updateMany).toHaveBeenCalledWith({
-        where: { id: 'ord-1', status: OrderStatus.PLACED, paymentMethod: PaymentMethod.BKASH },
+        where: {
+          id: 'ord-1',
+          status: OrderStatus.PLACED,
+          paymentMethod: { not: 'CASH_ON_DELIVERY' },
+        },
         data: { paymentMethod: PaymentMethod.CASH_ON_DELIVERY },
       });
     });
@@ -727,14 +732,14 @@ describe('OrderRepository', () => {
   });
 
   describe('hasCapturedCharge', () => {
-    it('looks for a CAPTURED bKash charge on the order', async () => {
+    it('looks for a CAPTURED online charge on the order', async () => {
       prisma.paymentTransaction.count.mockResolvedValue(1);
 
       await expect(repository.hasCapturedCharge('ord-1')).resolves.toBe(true);
       expect(prisma.paymentTransaction.count).toHaveBeenCalledWith({
         where: {
           orderId: 'ord-1',
-          method: PaymentMethod.BKASH,
+          method: { not: 'CASH_ON_DELIVERY' },
           direction: 'CHARGE',
           status: 'CAPTURED',
         },
@@ -754,6 +759,32 @@ describe('OrderRepository', () => {
       expect(logger.error).toHaveBeenCalledWith(
         expect.objectContaining({ orderId: 'ord-1' }),
         'Exception occurred in OrderRepository.hasCapturedCharge',
+      );
+    });
+  });
+
+  describe('findRefundOnItsWay', () => {
+    it('reads what is on its way back for this order, whatever type the driver hands back', async () => {
+      prisma.$queryRaw.mockResolvedValue([{ coming_back_poysha: '256000' }]);
+
+      await expect(repository.findRefundOnItsWay('ord-1')).resolves.toBe(256000n);
+      const [query] = prisma.$queryRaw.mock.calls[0] as [{ values: unknown[] }];
+      expect(query.values).toContain('ord-1');
+    });
+
+    it('answers zero for an order that never took money online', async () => {
+      prisma.$queryRaw.mockResolvedValue([]);
+
+      await expect(repository.findRefundOnItsWay('ord-1')).resolves.toBe(0n);
+    });
+
+    it('answers null rather than zero when the read fails', async () => {
+      prisma.$queryRaw.mockRejectedValue(new Error('connection reset'));
+
+      await expect(repository.findRefundOnItsWay('ord-1')).resolves.toBeNull();
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.objectContaining({ orderId: 'ord-1' }),
+        'Exception occurred in OrderRepository.findRefundOnItsWay',
       );
     });
   });

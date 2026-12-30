@@ -1,10 +1,10 @@
-/** The words the API's bKash callback puts in `?outcome=` (BkashOutcome in the payment module). */
+/** The words the API's payment return route puts in `?outcome=` (PaymentOutcome in the payment module). */
 export const PAYMENT_OUTCOMES = ['paid', 'failed', 'cancelled', 'pending'] as const;
 
 export type PaymentOutcome = (typeof PAYMENT_OUTCOMES)[number];
 
 export interface PaymentResultParams {
-  /** The order number, e.g. `BB-20261125-000042`, or `null` when bKash sent none we know. */
+  /** The order number, e.g. `BB-20261125-000042`, or `null` when the provider sent none we know. */
   orderNumber: string | null;
   outcome: PaymentOutcome;
 }

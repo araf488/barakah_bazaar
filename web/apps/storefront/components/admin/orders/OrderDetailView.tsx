@@ -12,6 +12,7 @@ import { formatOrderDate, formatOrderMoment } from '../../../lib/orders/format';
 import { OrderPayments } from '../payments/OrderPayments';
 import { OrderMoves } from './OrderMoves';
 import { OrderStatusPill } from './OrderStatusPill';
+import { PaymentCheck } from './PaymentCheck';
 
 const LOCALE = 'en';
 const CARD = 'rounded-2xl border border-border bg-white p-5';
@@ -152,6 +153,7 @@ export function OrderDetailView({
       </div>
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         <div className="space-y-6">
+          <PaymentCheck order={order} />
           <section aria-labelledby="actions-title" className={`${CARD} space-y-4`}>
             <h2 id="actions-title" className={CARD_TITLE}>
               {ORDER_DETAIL_COPY.actions}

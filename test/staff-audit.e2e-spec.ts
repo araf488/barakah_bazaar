@@ -26,7 +26,7 @@ import {
   seedVerifiedUser,
   testPrisma,
 } from './support/auth-fixtures';
-import { clearStore, placeBkashOrder, seedStore } from './support/order-fixtures';
+import { clearStore, placeOrder, seedStore } from './support/order-fixtures';
 
 // Same module-scope environment as the other e2e suites: ConfigModule validates it when
 // app.module.ts is imported.
@@ -124,10 +124,11 @@ describe('Staff actions are audited (end to end)', () => {
   ): Promise<{ order: OrderDto; tokens: TokenPair }> => {
     await seedVerifiedUser(prisma, { email: CUSTOMER, password: PASSWORD });
     const tokens = await loginAs(app, CUSTOMER, PASSWORD, DEVICE);
-    const order = await placeBkashOrder(
+    const order = await placeOrder(
       app,
       { accessToken: tokens.accessToken, deviceId: DEVICE },
-      variant.id,
+      { variantId: variant.id, quantity: 1 },
+      'CASH_ON_DELIVERY',
     );
     await prisma.order.update({
       where: { id: order.id },

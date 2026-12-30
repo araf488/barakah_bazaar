@@ -6,7 +6,9 @@ import { CancelOrder } from '../../../../../components/orders/CancelOrder';
 import { OrderItems, OrderTotals } from '../../../../../components/orders/OrderContents';
 import { OrderStatusBadge } from '../../../../../components/orders/OrderStatusBadge';
 import { OrderTimeline } from '../../../../../components/orders/OrderTimeline';
-import { BkashPayPanel } from '../../../../../components/payments/BkashPayPanel';
+import { OnlinePayPanel } from '../../../../../components/payments/OnlinePayPanel';
+import { PaymentCheckNotice } from '../../../../../components/payments/PaymentCheckNotice';
+import { RefundNotice } from '../../../../../components/payments/RefundNotice';
 import type { StorefrontLocale } from '../../../../../i18n/messages';
 import { Link, redirect } from '../../../../../i18n/navigation';
 import { placeLine } from '../../../../../lib/account/format';
@@ -14,7 +16,11 @@ import { getCurrentUser } from '../../../../../lib/auth/session';
 import type { Order } from '../../../../../lib/checkout/api';
 import { getOrder } from '../../../../../lib/checkout/getOrder';
 import { formatOrderDate } from '../../../../../lib/orders/format';
-import { awaitsBkashPayment } from '../../../../../lib/payments/rules';
+import {
+  awaitsOnlinePayment,
+  paymentWord,
+  refundOnItsWay,
+} from '../../../../../lib/payments/rules';
 import { LIVE_PAGES, orderPath, ROUTES } from '../../../../../lib/routes';
 
 export const dynamic = 'force-dynamic';
@@ -64,16 +70,16 @@ async function PaymentCard({ order }: { order: Order }) {
         {t('payment')}
       </h2>
       <p className="text-sm font-medium text-ink">
-        {t(`paymentMethod.${order.paymentMethod}`)} · {t(`paymentStatus.${order.paymentStatus}`)}
+        {t(`paymentMethod.${order.paymentMethod}`)} · {t(`paymentStatus.${paymentWord(order)}`)}
       </p>
     </section>
   );
 }
 
 /**
- * One of the shopper's orders: where it is now and how it got there, a way to pay while a bKash
- * order waits for its money, the cancel button while the shop has not started packing, and what
- * was ordered at what price. Somebody else's order, or one that is gone, is a 404.
+ * One of the shopper's orders: where it is now and how it got there, a way to pay while an
+ * online order waits for its money, word of a refund on its way or a payment being checked, the cancel button while the shop
+ * has not started packing, and what was ordered at what price. Somebody else's order, or one that is gone, is a 404.
  */
 export default async function OrderPage({ params }: Props) {
   const { locale, id } = await params;
@@ -114,10 +120,12 @@ export default async function OrderPage({ params }: Props) {
           {t('placedOn', { date: formatOrderDate(order.placedAt, appLocale) })}
         </p>
       </div>
-      <BkashPayPanel
+      <RefundNotice refund={refundOnItsWay(order)} />
+      <PaymentCheckNotice held={order.paymentHeld} />
+      <OnlinePayPanel
         orderId={order.id}
         totalPoysha={order.totalPoysha}
-        awaiting={awaitsBkashPayment(order)}
+        awaiting={awaitsOnlinePayment(order)}
       />
       <div className="grid gap-6 lg:grid-cols-[1fr_1.1fr]">
         <section aria-labelledby="tracking-title" className={`${CARD} space-y-4 self-start`}>

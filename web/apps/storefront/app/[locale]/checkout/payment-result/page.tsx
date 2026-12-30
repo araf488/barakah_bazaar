@@ -1,7 +1,8 @@
 import { CircleAlert, CircleCheck, Clock } from 'lucide-react';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 
-import { BkashPayPanel } from '../../../../components/payments/BkashPayPanel';
+import { OnlinePayPanel } from '../../../../components/payments/OnlinePayPanel';
+import { RefundNotice } from '../../../../components/payments/RefundNotice';
 import type { StorefrontLocale } from '../../../../i18n/messages';
 import { Link, redirect } from '../../../../i18n/navigation';
 import { getCurrentUser } from '../../../../lib/auth/session';
@@ -12,7 +13,7 @@ import {
   type PaymentResultParams,
   parsePaymentResult,
 } from '../../../../lib/payments/outcome';
-import { awaitsBkashPayment } from '../../../../lib/payments/rules';
+import { awaitsOnlinePayment, refundOnItsWay } from '../../../../lib/payments/rules';
 import { orderPath, ROUTES } from '../../../../lib/routes';
 
 export const dynamic = 'force-dynamic';
@@ -31,7 +32,7 @@ export async function generateMetadata({ params }: Props) {
 }
 
 /**
- * A tick for money received, a clock while bKash decides, a warning when it failed. A payment the
+ * A tick for money received, a clock while the provider decides, a warning when it failed. A payment the
  * shopper cancelled is their own choice, not a fault, so its mark is quiet.
  */
 const OUTCOME_ICON: Record<PaymentOutcome, { Icon: typeof CircleCheck; tone: string }> = {
@@ -52,15 +53,19 @@ const selfPath = ({ orderNumber, outcome }: PaymentResultParams): string =>
   })}`;
 
 /**
- * Trying again makes sense only when bKash said the attempt did not complete and the order still
- * waits. While bKash is still deciding, a second attempt could take the money twice.
+ * Trying again makes sense only when the provider said the attempt did not complete and the order still
+ * waits. While it is still deciding, a second attempt could take the money twice.
  */
 const offersRetry = (outcome: PaymentOutcome, order: Order | null): boolean =>
-  order !== null && (outcome === 'failed' || outcome === 'cancelled') && awaitsBkashPayment(order);
+  order !== null && (outcome === 'failed' || outcome === 'cancelled') && awaitsOnlinePayment(order);
+
+/** What to say about it. A paid order whose payment is still being checked is not being packed yet. */
+const bodyOf = (outcome: PaymentOutcome, order: Order | null) =>
+  outcome === 'paid' && order?.paymentHeld ? 'paid.checking' : (`${outcome}.body` as const);
 
 /**
- * Where the API's bKash callback sends the shopper back to, with the order number and one word
- * for how the payment ended. The word comes from bKash and the ledger, never from the browser,
+ * Where the API's payment return route sends the shopper back to, with the order number and one word
+ * for how the payment ended. The word comes from the provider and the ledger, never from the browser,
  * but it is still only shown, never acted on: the order page reads the order itself.
  */
 export default async function PaymentResultPage({ params, searchParams }: Props) {
@@ -96,10 +101,11 @@ export default async function PaymentResultPage({ params, searchParams }: Props)
             </span>
           </p>
         ) : null}
-        <p className="text-ink">{t(`${result.outcome}.body`)}</p>
+        <p className="text-ink">{t(bodyOf(result.outcome, order))}</p>
       </div>
+      {order ? <RefundNotice refund={refundOnItsWay(order)} /> : null}
       {order ? (
-        <BkashPayPanel
+        <OnlinePayPanel
           orderId={order.id}
           totalPoysha={order.totalPoysha}
           awaiting={offersRetry(result.outcome, order)}

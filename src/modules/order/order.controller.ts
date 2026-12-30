@@ -153,14 +153,14 @@ export class OrderController {
   @Patch(':id/payment-method')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Switch my bKash order to cash on delivery, while it can still be paid',
+    summary: 'Switch my online order to cash on delivery, while it can still be paid',
   })
   @ApiResponse({ status: HttpStatus.OK, type: OrderDto })
   @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Payment method other than COD' })
   @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Not signed in' })
   @ApiResponse({
     status: HttpStatus.CONFLICT,
-    description: 'Not a bKash order, no longer open, already paid, or past its payment window',
+    description: 'Not paid online, no longer open, already paid, or past its payment window',
   })
   @ApiResponse({ status: HttpStatus.NOT_FOUND })
   @ApiResponse({ status: HttpStatus.SERVICE_UNAVAILABLE, description: 'Order could not be read' })

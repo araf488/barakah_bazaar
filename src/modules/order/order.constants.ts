@@ -29,7 +29,7 @@ export const OrderConstants = {
   /** Unit conversion for the COD hold window. */
   MillisecondsPerHour: 3_600_000,
   /**
-   * Order event note when the customer moves an order from bKash to cash on delivery. Owned
+   * Order event note when the customer moves an order paid online to cash on delivery. Owned
    * here, not by the payment module: the switch is an order write, and the payment module
    * already imports from this one, so importing back would make the two modules cyclic.
    */
@@ -109,17 +109,32 @@ export const OrderMessages = {
     'Cancelled automatically: the order was not confirmed in time and the stock was returned.',
   /**
    * Returned (409) by `PATCH /orders/:id/payment-method` when the order cannot move to cash
-   * on delivery: not a bKash order, no longer PLACED, already paid, past its hold, or holding
-   * a captured bKash charge.
+   * on delivery: not paid online, no longer PLACED, already paid, past its hold, or holding a
+   * captured online charge.
    */
   CannotSwitchToCod: 'This order can no longer switch to cash on delivery.',
   /**
-   * Returned (409) when staff try to move a bKash order PLACED → CONFIRMED before it is paid. The
+   * Returned (409) when staff try to move an order paid online PLACED → CONFIRMED before it is paid. The
    * payment confirms it; a hand-confirmed unpaid order could neither be paid nor switched, and a
    * late payment would only be refunded.
    */
-  UnpaidBkashOrderCannotBeConfirmed:
-    'A bKash order is confirmed when its payment arrives. Wait for the payment, or have the customer switch it to cash on delivery.',
+  UnpaidOnlineOrderCannotBeConfirmed:
+    'An order paid online is confirmed when its payment arrives. Wait for the payment, or have the customer switch it to cash on delivery.',
+  /**
+   * Returned (409) when staff start picking an order whose payment the provider warned about, and
+   * nobody has approved it.
+   */
+  PaymentNeedsApproval:
+    'This payment needs a check before the order is picked. Approve the payment, or cancel the order to refund it.',
+  /** Returned (409) when an order names an online method that is not switched on. */
+  PaymentMethodUnavailable:
+    'That payment method is not available right now. Choose cash on delivery.',
+  /**
+   * Returned (409) when an order is too small or too large for the online method it names.
+   * {0} and {1} = the smallest and largest order it takes, in taka.
+   */
+  OnlineAmountOutOfRangeTemplate:
+    'Online payment takes orders from {0} to {1} taka. Choose cash on delivery.',
   /** A customer tried to cancel an order that has already left. */
   TooLateToCancel:
     'This order has already been dispatched and can no longer be cancelled. Contact support.',

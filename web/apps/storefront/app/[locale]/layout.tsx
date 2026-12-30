@@ -13,6 +13,7 @@ import { fetchTopCategories } from '../../lib/api/catalog';
 import { getCurrentUser } from '../../lib/auth/session';
 import { getCart } from '../../lib/cart/getCart';
 import { getDeliveryContext } from '../../lib/checkout/deliveryContext';
+import { fetchTakesOnlinePayment } from '../../lib/payments/shopOffer';
 import type { StorefrontLocale } from '../../i18n/messages';
 import { fontVariables } from '../fonts';
 import '../globals.css';
@@ -50,8 +51,9 @@ export async function generateMetadata({ params }: LocaleParams): Promise<Metada
 export default async function LocaleLayout({ children, params }: LocaleLayoutProps) {
   const locale = await requireLocale(params);
   setRequestLocale(locale);
-  const [categories, user, cart, delivery, t] = await Promise.all([
+  const [categories, takesOnline, user, cart, delivery, t] = await Promise.all([
     fetchTopCategories(),
+    fetchTakesOnlinePayment(),
     getCurrentUser(),
     getCart(),
     getDeliveryContext(),
@@ -73,7 +75,7 @@ export default async function LocaleLayout({ children, params }: LocaleLayoutPro
           <main id={MAIN_CONTENT_ID} tabIndex={-1} className="flex-1 focus:outline-none">
             {children}
           </main>
-          <SiteFooter categories={categories} />
+          <SiteFooter categories={categories} takesOnline={takesOnline} />
           <BottomNav cartCount={cart.itemCount} signedIn={user !== null} />
         </NextIntlClientProvider>
       </body>

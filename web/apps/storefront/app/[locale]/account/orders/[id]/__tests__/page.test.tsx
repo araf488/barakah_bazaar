@@ -35,7 +35,10 @@ const { getCurrentUser } = await import('../../../../../../lib/auth/session');
 const { getOrder } = await import('../../../../../../lib/checkout/getOrder');
 const { redirect } = await import('../../../../../../i18n/navigation');
 const { CancelOrder } = await import('../../../../../../components/orders/CancelOrder');
-const { BkashPayPanel } = await import('../../../../../../components/payments/BkashPayPanel');
+const { OnlinePayPanel } = await import('../../../../../../components/payments/OnlinePayPanel');
+const { RefundNotice } = await import('../../../../../../components/payments/RefundNotice');
+const { PaymentCheckNotice } =
+  await import('../../../../../../components/payments/PaymentCheckNotice');
 const { OrderTimeline } = await import('../../../../../../components/orders/OrderTimeline');
 const { OrderItems, OrderTotals } =
   await import('../../../../../../components/orders/OrderContents');
@@ -112,25 +115,73 @@ describe('order page', () => {
     });
   });
 
+  it.each([true, false])('passes on whether the payment is being checked (%s)', async (held) => {
+    vi.mocked(getOrder).mockResolvedValue(order({ status: 'CONFIRMED', paymentHeld: held }));
+    const notice = (await render()).find((el) => el.type === PaymentCheckNotice);
+    expect(notice?.props).toEqual({ held });
+  });
+
   it('leaves the note out when there is none', async () => {
     expect(textOf(await render())).not.toContain('t:note');
   });
 
-  it('offers to pay a bKash order that still waits for its money', async () => {
-    vi.mocked(getOrder).mockResolvedValue(order({ paymentMethod: 'BKASH' }));
-    const panel = (await render()).find((el) => el.type === BkashPayPanel);
+  it('offers to pay an online order that still waits for its money', async () => {
+    vi.mocked(getOrder).mockResolvedValue(order({ paymentMethod: 'SSLCOMMERZ' }));
+    const panel = (await render()).find((el) => el.type === OnlinePayPanel);
     expect(panel?.props).toEqual({ orderId: 'order-1', totalPoysha: 256000, awaiting: true });
   });
 
-  it('offers no bKash payment for a cash order or a paid one', async () => {
-    let panel = (await render()).find((el) => el.type === BkashPayPanel);
+  it('offers no online payment for a cash order or a paid one', async () => {
+    let panel = (await render()).find((el) => el.type === OnlinePayPanel);
     expect(panel?.props.awaiting).toBe(false);
 
     vi.mocked(getOrder).mockResolvedValue(
-      order({ paymentMethod: 'BKASH', paymentStatus: 'PAID', status: 'CONFIRMED' }),
+      order({ paymentMethod: 'SSLCOMMERZ', paymentStatus: 'PAID', status: 'CONFIRMED' }),
     );
-    panel = (await render()).find((el) => el.type === BkashPayPanel);
+    panel = (await render()).find((el) => el.type === OnlinePayPanel);
     expect(panel?.props.awaiting).toBe(false);
+  });
+
+  const noticeOf = (tree: Awaited<ReturnType<typeof render>>) =>
+    tree.find((el) => el.type === RefundNotice)?.props.refund;
+
+  it('says a refund is on its way until the API calls the order refunded', async () => {
+    const cancelled = { paymentMethod: 'SSLCOMMERZ', status: 'CANCELLED' } as const;
+    vi.mocked(getOrder).mockResolvedValue(order({ ...cancelled, paymentStatus: 'PAID' }));
+    let tree = await render();
+    expect(noticeOf(tree)).toEqual({ poysha: null, cancelled: true });
+    expect(textOf(tree)).toContain('t:paymentMethod.SSLCOMMERZ');
+    expect(textOf(tree)).toContain('t:paymentStatus.REFUND_ON_ITS_WAY');
+    expect(textOf(tree)).not.toContain('t:paymentStatus.PAID');
+
+    vi.mocked(getOrder).mockResolvedValue(order({ ...cancelled, paymentStatus: 'REFUNDED' }));
+    tree = await render();
+    expect(noticeOf(tree)).toBeNull();
+    expect(textOf(tree)).toContain('t:paymentStatus.REFUNDED');
+  });
+
+  it('says money that came in after the cancellation is going back, though never marked paid', async () => {
+    vi.mocked(getOrder).mockResolvedValue(
+      order({ paymentMethod: 'SSLCOMMERZ', status: 'CANCELLED', refundOnItsWayPoysha: 256000 }),
+    );
+    const tree = await render();
+    expect(noticeOf(tree)).toEqual({ poysha: 256000, cancelled: true });
+    expect(textOf(tree)).toContain('t:paymentStatus.REFUND_ON_ITS_WAY');
+    expect(textOf(tree)).not.toContain('t:paymentStatus.PENDING');
+  });
+
+  it('says so for part of a delivered order, which is still paid', async () => {
+    vi.mocked(getOrder).mockResolvedValue(
+      order({
+        paymentMethod: 'SSLCOMMERZ',
+        status: 'DELIVERED',
+        paymentStatus: 'PAID',
+        refundOnItsWayPoysha: 10000,
+      }),
+    );
+    const tree = await render();
+    expect(noticeOf(tree)).toEqual({ poysha: 10000, cancelled: false });
+    expect(textOf(tree)).toContain('t:paymentStatus.PAID');
   });
 
   it('leads a delivered order to reviewing its products', async () => {

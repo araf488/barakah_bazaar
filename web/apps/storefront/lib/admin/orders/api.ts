@@ -22,6 +22,8 @@ export interface OrderListQuery {
   page: number;
   status?: OrderStatus;
   search?: string;
+  /** Only orders waiting for staff to approve their payment. */
+  paymentHeld?: true;
 }
 
 const ADMIN_ORDERS_PATH = '/admin/orders';
@@ -41,6 +43,9 @@ export const listStaffOrders = cache(async (query: OrderListQuery): Promise<Load
   if (query.search) {
     params.set('search', query.search);
   }
+  if (query.paymentHeld) {
+    params.set('paymentHeld', 'true');
+  }
   return callApi<OrderPage>('GET', `${ADMIN_ORDERS_PATH}?${params}`, caller);
 });
 
@@ -54,7 +59,7 @@ export const getStaffOrder = cache(async (id: string): Promise<Loaded<Order>> =>
 });
 
 export const staffOrdersApi = {
-  /** Keeps the refusal's message: illegal moves and unpaid bKash confirmations say why. */
+  /** Keeps the refusal's message: illegal moves and unpaid online confirmations say why. */
   transition: (
     caller: Parameters<typeof callApi>[2],
     id: string,

@@ -15,7 +15,7 @@ import type { QuoteOutcome } from '../../lib/checkout/delivery';
 import type { PaymentMethod } from '../../lib/checkout/api';
 import type { CheckoutErrorKey } from '../../lib/checkout/errors';
 import { totalOf } from '../../lib/checkout/rules';
-import { BKASH, CASH_ON_DELIVERY, parsePaymentMethod } from '../../lib/payments/rules';
+import { CASH_ON_DELIVERY, isOnlineMethod, parsePaymentMethod } from '../../lib/payments/rules';
 import { PLACE_ORDER_FORM_ID } from './formId';
 import { PromoBox } from './PromoBox';
 import { submitKeepingChoices } from './submitKeepingChoices';
@@ -110,7 +110,7 @@ function PlaceButton({ blocked, pending, describedBy, method }: PlaceButtonProps
       aria-describedby={describedBy}
       className="flex min-h-12 w-full items-center justify-center rounded-2xl bg-brand px-6 font-semibold text-white shadow-lg shadow-brand/20 transition hover:bg-brand-light active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
     >
-      {pending ? t('placing') : t(method === BKASH ? 'placeBkash' : 'place')}
+      {pending ? t('placing') : t(isOnlineMethod(method) ? 'placeOnline' : 'place')}
     </button>
   );
 }
@@ -121,14 +121,20 @@ export interface OrderSummaryProps {
   quote: QuoteOutcome | null;
   /** Why the order cannot be placed as the page stands (no hub, stock); `null` when it can. */
   blocker: CheckoutErrorKey | null;
+  /** The methods the page's payment step offers for this order. */
+  methods: readonly PaymentMethod[];
 }
 
 /**
  * The payment method chosen on the page. The radios sit in the page's payment step, joined to the
- * place-order form by its id, so the summary listens for their changes on the document.
+ * place-order form by its id, so the summary listens for their changes on the document. When a
+ * redraw takes the chosen method away its radio is gone, and the choice is cash again.
  */
-const useChosenMethod = (): PaymentMethod => {
+const useChosenMethod = (offered: readonly PaymentMethod[]): PaymentMethod => {
   const [method, setMethod] = useState<PaymentMethod>(CASH_ON_DELIVERY);
+  if (method !== CASH_ON_DELIVERY && !offered.includes(method)) {
+    setMethod(CASH_ON_DELIVERY);
+  }
   useEffect(() => {
     const onChange = (event: Event) => {
       const field = event.target;
@@ -150,13 +156,13 @@ const useChosenMethod = (): PaymentMethod => {
  * The summary column: lines, promo code, totals and the place-order form. The totals are what
  * the shopper should expect; the API prices the order again when it is placed.
  */
-export function OrderSummary({ cart, addressId, quote, blocker }: OrderSummaryProps) {
+export function OrderSummary({ cart, addressId, quote, blocker, methods }: OrderSummaryProps) {
   const t = useTranslations('checkout');
   const locale = useLocale();
   const [promo, promoAction, checkingPromo] = useActionState(previewPromoAction, PROMO_IDLE);
   const [placed, placeAction, placing] = useActionState(placeOrderAction, PLACE_IDLE);
   const hintId = useId();
-  const method = useChosenMethod();
+  const method = useChosenMethod(methods);
   const feePoysha = quote?.ok ? quote.quote.feePoysha : 0;
   const discountPoysha = promo.status === 'applied' ? promo.promo.discountPoysha : 0;
   const totalPoysha = totalOf(cart.subtotalPoysha, feePoysha, discountPoysha);
@@ -229,7 +235,7 @@ export function OrderSummary({ cart, addressId, quote, blocker }: OrderSummaryPr
           method={method}
         />
         <p id={hintId} className="text-center text-xs text-subtle">
-          {t(method === BKASH ? 'placeHintBkash' : 'placeHint', {
+          {t(isOnlineMethod(method) ? 'placeHintOnline' : 'placeHint', {
             total: formatPoysha(totalPoysha, locale),
           })}
         </p>

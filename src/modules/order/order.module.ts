@@ -11,6 +11,7 @@ import { NotificationModule } from '../notification/notification.module';
 import { PromotionModule } from '../promotion/promotion.module';
 import { CheckoutSources } from './checkout-sources';
 import { OrderService } from './order.service';
+import { PaymentOptions } from './payment-options';
 import { ReservationSweeper } from './reservation-sweeper.service';
 
 /**
@@ -31,7 +32,7 @@ import { ReservationSweeper } from './reservation-sweeper.service';
     PromotionModule,
   ],
   controllers: [OrderController, AdminOrderController],
-  providers: [OrderService, OrderRepository, CheckoutSources, ReservationSweeper],
+  providers: [OrderService, OrderRepository, CheckoutSources, PaymentOptions, ReservationSweeper],
   exports: [OrderService],
 })
 export class OrderModule {}

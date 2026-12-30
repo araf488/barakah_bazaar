@@ -97,5 +97,7 @@ export const BkashFailure = {
   /** `{0}` is one of the `BkashApi.Status` words. */
   StatusTemplate: 'bKash reported the payment as {0}.',
   IncompleteCompletion: 'bKash completed the payment without usable details.',
+  /** bKash finishes a refund in the call that asks for it, so none is ever left to follow. */
+  NothingToFollow: 'bKash has no refund in progress.',
   MissingTransactionId: 'There is no bKash transaction id to refund.',
 } as const;

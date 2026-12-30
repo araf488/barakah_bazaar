@@ -64,14 +64,14 @@ export class TodayService {
         return TodayService.unavailable();
       }
 
-      const { unpaidBkash, ...problems } = counts;
+      const { unpaidOnline, heldPayments, ...problems } = counts;
       if (role === UserRole.SUPPORT) {
         return serviceOk(problems);
       }
 
       const stuckRefunds = await this.payments.countStuckRefunds();
       return stuckRefunds.ok
-        ? serviceOk({ ...problems, unpaidBkash, stuckRefunds: stuckRefunds.data })
+        ? serviceOk({ ...problems, unpaidOnline, heldPayments, stuckRefunds: stuckRefunds.data })
         : TodayService.unavailable();
     } catch (error) {
       this.logger.error({ err: error }, 'Exception occurred in TodayService.getProblems');
@@ -133,7 +133,7 @@ export class TodayService {
       unconfirmedBefore: ago(DashboardThresholds.Unconfirmed),
       pickingBefore: ago(DashboardThresholds.Picking),
       dispatchedBefore: ago(DashboardThresholds.Dispatched),
-      unpaidBefore: ago(DashboardThresholds.UnpaidBkash),
+      unpaidBefore: ago(DashboardThresholds.UnpaidOnline),
       failedAfter: ago(DashboardThresholds.FailedMessages),
     };
   }

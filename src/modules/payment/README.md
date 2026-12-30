@@ -4,7 +4,10 @@
 `PAYMENT_PROVIDER=bkash`; the default `noop` refuses every online payment. The bKash wire shapes
 are unverified (ruling R7: developer.bka.sh was unreachable), so the sandbox run in
 [The sandbox gate](#the-sandbox-gate) is mandatory before `bkash` is set anywhere real. The
-payment provider chosen for launch is **SSLCommerz** (decided 2026-12-29); it is planned, not built.
+payment provider chosen for launch is **SSLCommerz** (decided 2026-12-29). Its adapter, settings, return
+route, IPN route, sweep and refunds are built and an order can name it (`SSLCOMMERZ`). The checkout
+page's choice and the staff screens are not, so do not set `PAYMENT_PROVIDER=sslcommerz` outside a
+test. See [The SSLCommerz adapter](#the-sslcommerz-adapter).
 
 The record of money moving, in both directions.
 
@@ -26,21 +29,25 @@ the ledger row behind it (`PaymentRepository.settle`, `captureAttempt`, `complet
 - a captured row against an order still `PENDING` sends the customer a second demand for money
   they already handed over.
 
-## The ledger: append-only, with exactly two exceptions
+## The ledger: append-only, with a few exceptions
 
 A failed attempt stays FAILED and a second attempt is a second row, so the history of a difficult
-payment survives. Two writes are the only exceptions, and both are conditional on the row still
-being `PENDING`:
+payment survives. These writes are the only exceptions, and each is conditional on the status it
+starts from:
 
 1. **A PENDING row reaches a terminal status exactly once.** A bKash CHARGE attempt moves
    PENDING → CAPTURED, FAILED or CANCELLED (`captureAttempt`, `captureMismatched`,
    `closeAttempt`). An automatic bKash REFUND claim moves PENDING → CAPTURED (`completeRefund`).
    Each is an `updateMany … where status = PENDING`, so a replayed or concurrent settle finds
    nothing to change and only the first one wins.
+   **A closed attempt can still become CAPTURED**, from FAILED or CANCELLED, when the provider says
+   it was paid after all: money that moved outweighs what we thought. CAPTURED is final.
 2. **A PENDING automatic REFUND claim is deleted** when bKash _definitively_ refuses the refund,
    or when a SUPER_ADMIN resolves it as not refunded (`releaseRefundClaim`). That frees the
    charge for a later refund pass. Only a PENDING REFUND row is ever deleted; a CAPTURED row is
    never changed or removed.
+3. **A PENDING REFUND the provider accepted** takes the provider's refund id (`acceptRefund`), and
+   the reason if the provider then turns it down (`markRefundTurnedDown`). It stays PENDING.
 
 What the columns mean on each kind of row:
 
@@ -72,32 +79,65 @@ handled the notes. Cash may only be recorded on a COD order that is `DISPATCHED`
 
 Outstanding is `total − captured + refunded`, computed from the ledger.
 
+## Online payments: one core, one adapter per provider
+
+Everything but cash is paid on a provider's own page and shares one path. Only the adapter knows
+which provider it talks to:
+
+| Shared by every provider                                    | Belongs to one provider                                                       |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `HostedCheckoutService`: start, attempt cap, settle, refund | the adapter in `gateways/`                                                    |
+| `HostedCheckoutController`: the methods list and the start  | its callback route and controller (`BkashController`, `SslcommerzController`) |
+| `PaymentReconciliationSweeper`                              | its signature check, when it sends notifications                              |
+| the ledger queries in `PaymentRepository`                   | its settings (`PAYMENT_*`)                                                    |
+
+`hosted-payment.ts` is the one place that lists the online methods, each one's callback and
+notification routes, amount range, order note and stored reasons, and which method each
+`PAYMENT_PROVIDER` takes. Its tables are `Record`s, so a new `PaymentMethod` or provider does not
+compile until it is added there. An attempt is filed under its
+order's method, and a refund under its charge's.
+
+A method's `mismatchReason` is stored on ledger rows **and matched on** by the capture query, so its
+wording must never change. The API messages in `PaymentMessages` name no provider, and the storefront
+matches fragments of them (`web/apps/storefront/lib/payments/errors.ts`), so the two change together.
+The staff portal names no provider either, except where staff must open one's merchant portal. The
+dashboard's sales split always lists cash and SSLCommerz, and bKash only in a period with orders paid by it.
+
+The sections below describe the shared rules with bKash, the first provider built, as the example.
+What SSLCommerz does differently is in [its own section](#the-sslcommerz-adapter).
+
 ## bKash Tokenized Checkout
 
 The customer pays on bKash's own page. Four routes take part.
 
 ### `GET /payments/methods` — what checkout may offer (public)
 
-`{ methods: [...] }`: `CASH_ON_DELIVERY` always, plus `BKASH` only when `PAYMENT_PROVIDER` is not
-`noop`. The storefront offers bKash only when it is listed, because under the noop gateway every
-start is refused with `BkashUnavailable` and the order could never be paid. It does not stop an
-API client from placing a bKash order under noop; such an order can still switch to cash on
-delivery or lapse.
+`{ methods: [...] }`: `CASH_ON_DELIVERY` always, plus the one method `PAYMENT_PROVIDER` takes: `BKASH`
+under `bkash`, `SSLCOMMERZ` under `sslcommerz`, none under `noop`. When that method has limits, as
+SSLCommerz does, `onlineAmountRange: { minPoysha, maxPoysha }` says which orders it takes.
 
-### `POST /orders/:id/payments/bkash` — start a payment (customer)
+`POST /orders` holds to the same list (`PaymentOptions` in the order module): a method that is not on,
+or a total outside its range, answers 409 and writes nothing, since an order nobody can pay would
+hold stock for nothing. An order placed before the provider was switched off can still move to cash
+on delivery or lapse.
+
+### `POST /orders/:id/payments` — start a payment (customer)
+
+One route for every provider: the order's own method decides. It names no provider, so nothing the
+storefront calls changes with `PAYMENT_PROVIDER`.
 
 The caller is first resolved with `AuthService.resolveActiveUserId`, like every other order route
 (M-4), so a disabled user gets the same answer here as elsewhere. Owner-scoped: someone else's
 order, or no order, answers 404 `'Order was not found.'`, the same words as the order routes. Refusals, in
 this order:
 
-1. not a bKash order → 409 `PaymentMessages.NotBkashOrder`;
+1. cash on delivery → 409 `PaymentMessages.NotOnlineOrder`;
 2. not `PLACED` → 409 `OrderNotPayable`;
 3. already `PAID` → 409 `AlreadyPaid`;
 4. the stock hold cannot be read → 503 `Unavailable`; it has lapsed → 409 `PaymentWindowClosed`;
-5. `PAYMENT_PROVIDER=noop` → 503 `BkashUnavailable`;
-6. **attempt cap (M-10, R21)**: the order already opened `MaxBkashAttemptsPerOrder` (5) bKash
-   attempts within `BkashAttemptCapWindowHours` (a rolling 24 hours on the **database clock**) →
+5. the order's method is not the one `PAYMENT_PROVIDER` takes → 503 `OnlinePaymentUnavailable`;
+6. **attempt cap (M-10, R21)**: the order already opened `MaxAttemptsPerOrder` (5) bKash
+   attempts within `AttemptCapWindowHours` (a rolling 24 hours on the **database clock**) →
    409 `TooManyAttempts`; the count cannot be read → 503 `Unavailable`. Counted before bKash is
    called, because every start costs a bKash create call.
 
@@ -105,7 +145,7 @@ Then bKash creates the checkout (a refusal or fault → 502 `GatewayUnavailable`
 transaction takes a per-order advisory lock, counts the attempts again (two starts that raced past
 the early count cannot both be recorded: the loser → 409 `TooManyAttempts`), opens the PENDING
 attempt row and pushes the order's live stock hold forward to
-15 minutes from now (`BkashAttemptWindowMinutes`; forwards only, never shortened). A repeated
+15 minutes from now (`AttemptWindowMinutes`; forwards only, never shortened). A repeated
 `paymentID` → 502; a failed write → 503. The answer is only `{ redirectUrl, expiresInSeconds: 900 }`.
 
 Never trusted from the client: the amount (always the order total), the callback URL (built from
@@ -117,8 +157,8 @@ payer reference (the order number, never a phone number).
 
 Always a **302** to `APP_PUBLIC_BASE_URL/checkout/payment-result?order=<number>&outcome=<word>`,
 never an error page, never a URL taken from the request. The logic is in
-`BkashCheckoutService.handleCallback` (R13); the controller only validates the query and builds
-the URL.
+`HostedCheckoutService.handleCallback` (R13); the controller only validates the query, and
+`payment-result.ts` builds the URL for every provider.
 
 - The query string only chooses **which call** to make: `status=success` executes the payment,
   any other status queries it. The outcome always comes from bKash and the ledger.
@@ -139,7 +179,8 @@ the URL.
 
 **Throttle (R20).** The callback is in its own bucket, `ThrottleBuckets.PaymentCallback`
 (`payment-callback`), at `PAYMENT_CALLBACK_RATE_LIMIT` per minute per IP (default 60), not the
-10/min `auth-ip` bucket it used to share. Many Bangladeshi mobile subscribers sit behind one
+10/min `auth-ip` bucket it used to share. SSLCommerz's two routes use the same bucket, each with its own count.
+Many Bangladeshi mobile subscribers sit behind one
 carrier NAT address, and a throttled callback is a payment never executed: a lost sale. Over the
 limit it answers the standard JSON 429.
 
@@ -152,28 +193,28 @@ over-count lets a client spoof its IP past every per-IP limit.
 
 ### `PATCH /orders/:id/payment-method` — switch to cash on delivery (customer)
 
-Owner-scoped, in the order module. Allowed only for a `PLACED`, unpaid bKash order whose hold is
-live and that has no captured bKash charge; otherwise 409 `OrderMessages.CannotSwitchToCod`. A
-failed read → 503. The swap is conditional on `PLACED` + `BKASH` under the order row, so losing a
+Owner-scoped, in the order module. Allowed only for a `PLACED`, unpaid online order whose hold is
+live and that has no captured online charge; otherwise 409 `OrderMessages.CannotSwitchToCod`. A
+failed read → 503. The swap is conditional on `PLACED` + not cash under the order row, so losing a
 race to a capture, a cancel or a second switch is also 409. It moves the hold to 168 hours and
 writes an event with `OrderConstants.SwitchedToCodNote`. It never touches a payment row: an
 attempt still open that later completes is captured and refunded, because the order is no longer
-a bKash order.
+paid online.
 
-## Settling what bKash says (`BkashCheckoutService.settle`)
+## Settling what bKash says (`HostedCheckoutService.settle`)
 
 The single path an outcome takes, from the callback or the sweep. The callback passes
 `detachRefund = true` (M-8); the sweep waits for its refunds.
 
-Payment's own capture is the only way a bKash order reaches `CONFIRMED` while unpaid orders wait:
-staff `PATCH /admin/orders/:id/status` from `PLACED` to `CONFIRMED` on a bKash order that is not
-`PAID` answers 409 `OrderMessages.UnpaidBkashOrderCannotBeConfirmed` (M-13, R21). Cash on delivery
-orders are unaffected; staff may still cancel an unpaid bKash order.
+Payment's own capture is the only way an online order reaches `CONFIRMED` while unpaid orders wait:
+staff `PATCH /admin/orders/:id/status` from `PLACED` to `CONFIRMED` on an online order that is
+not `PAID` answers 409 `OrderMessages.UnpaidOnlineOrderCannotBeConfirmed` (M-13, R21). Cash on delivery
+orders are unaffected; staff may still cancel an unpaid online order.
 
 | bKash outcome                                        | What happens                                                                                                                                                                                                                                                                                                                                               |
 | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `completed`, matching amount, `BDT` and order number | `captureAttempt`: attempt PENDING → CAPTURED with the trxID; then, under the order row lock, the order goes `PLACED` → `CONFIRMED` + `PAID` **only** if it is still `PLACED`, still bKash, and no other (non-mismatch) bKash charge is captured. The CONFIRMED SMS goes out. Otherwise the capture commits alone as **refund-due** and is refunded at once |
-| `completed`, anything mismatched (R19)               | `captureMismatched`: captured at the amount **bKash reported**, `failure_reason = AmountMismatchReason`, logged at error, the order is never touched, and that amount is refunded at once. Money is never kept and never silently closed FAILED                                                                                                            |
+| `completed`, anything mismatched (R19)               | `captureMismatched`: captured at the amount **bKash reported**, `failure_reason` = the method's `mismatchReason`, logged at error, the order is never touched, and that amount is refunded at once. Money is never kept and never silently closed FAILED                                                                                                   |
 | `failed`, `expired`                                  | attempt → FAILED with the reason                                                                                                                                                                                                                                                                                                                           |
 | `cancelled`                                          | attempt → CANCELLED                                                                                                                                                                                                                                                                                                                                        |
 | `pending`, `error`                                   | nothing is decided; the attempt stays PENDING                                                                                                                                                                                                                                                                                                              |
@@ -194,28 +235,52 @@ that is ≤ 0 or larger than the charge.
 
 ### Definitive vs ambiguous (R12)
 
-| bKash answer                                                                                                                               | Claim                                                                                                                                                                | Log                                                                  |
-| ------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `Completed` (a `refundTrxID` is optional)                                                                                                  | `completeRefund`: PENDING → CAPTURED with the refund trxID; order `payment_status` → `REFUNDED` when `markRefunded` and no other claim on the order is PENDING (M-9) | —                                                                    |
-| Completed but the write failed                                                                                                             | **kept** PENDING — the money went back                                                                                                                               | error: `bKash refund succeeded but could not be recorded`            |
-| Positive refusal: an `errorCode`, a non-`'0000'` `statusCode`, a 4xx with a body, or `transactionStatus Failed`; or the request never left | **deleted** (`releaseRefundClaim`), so a later pass retries                                                                                                          | error: `bKash automatic refund failed`                               |
-| Anything else: a lost answer, a timeout, a 5xx, any other 2xx shape                                                                        | **kept** PENDING                                                                                                                                                     | error: `bKash refund outcome unknown; claim left for reconciliation` |
+| bKash answer                                                                                                                               | Claim                                                                                                                                                                | Log                                                                   |
+| ------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `Completed` (a `refundTrxID` is optional)                                                                                                  | `completeRefund`: PENDING → CAPTURED with the refund trxID; order `payment_status` → `REFUNDED` when `markRefunded` and no other claim on the order is PENDING (M-9) | —                                                                     |
+| Completed but the write failed                                                                                                             | **kept** PENDING — the money went back                                                                                                                               | error: `Online refund succeeded but could not be recorded`            |
+| Positive refusal: an `errorCode`, a non-`'0000'` `statusCode`, a 4xx with a body, or `transactionStatus Failed`; or the request never left | **deleted** (`releaseRefundClaim`), so a later pass retries                                                                                                          | error: `Automatic online refund failed`                               |
+| Anything else: a lost answer, a timeout, a 5xx, any other 2xx shape                                                                        | **kept** PENDING                                                                                                                                                     | error: `Online refund outcome unknown; claim left for reconciliation` |
 
 A refund is definitive only on a positive refusal. Anything that might have moved money keeps the
 claim, because releasing it could pay out twice.
+
+### Refunds the provider only accepts
+
+SSLCommerz takes a refund now and finishes it days later (`ok: true, pending: true`). Such a refund,
+automatic or by staff, stays a PENDING row with the provider's refund id in `gateway_transaction_id`,
+and the sweep asks about it once an hour (`RefundFollowUpMinutes`) through `queryRefund`:
+
+| The provider says   | What happens                                                                                                                         |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| refunded            | `completeRefund`. The order becomes `REFUNDED` only now: when it is cancelled and owed nothing, or paid and holding nothing any more |
+| still working on it | nothing                                                                                                                              |
+| cancelled           | the reason goes on the row, logged at error. It is **not** asked for again by itself: a person settles it with the resolve route     |
+| anything unreadable | nothing; asked again an hour later                                                                                                   |
+
+A PENDING refund already counts as given back, so meanwhile neither staff nor the sweep can refund the
+same money again. After 14 days (`RefundOverdueDays`) it is reported as stuck, and still asked about.
+
+**What the customer is told.** `GET /orders/:id` carries `refundOnItsWayPoysha`: the PENDING online refunds
+of the order, plus what the next sweep will start refunding (`comingBackQuery` in `owed.sql.ts`, built on the
+owed rule below). It covers what `payment_status` cannot say: money that came in after the order was
+cancelled, a staff refund on a delivered order, and online money on an order moved to cash. It is 0 when
+nothing is coming back, and absent when it could not be read.
 
 ### What is owed (R8, R11)
 
 ```text
 kept = order.total   if the order is CONFIRMED, PICKING, DISPATCHED, DELIVERED or REFUNDED,
-                     paid by BKASH and payment_status = PAID;   else 0
-owed = Σ CAPTURED bKash charges − Σ (CAPTURED + PENDING) bKash refunds − kept
+                     paid online and payment_status = PAID;   else 0
+owed = Σ CAPTURED online charges − Σ (CAPTURED + PENDING) online refunds − kept
 ```
 
 PENDING claims are netted as already given back (R11): otherwise, while the newest charge's
 refund is in flight, the next charge would look owed too. The candidate is the newest CAPTURED
 bKash charge with a trxID and no `'refund:' + trxID` row of any status. The refund amount is
-`min(owed, charge)` (R8), so a partial staff refund taken earlier is never paid out again.
+`min(owed, charge)` (R8), so a partial staff refund taken earlier is never paid out again. The sweep offers only charges
+the configured provider took, and `refundNow` refuses any other: no provider can give back what
+another one holds.
 `markRefunded` = the order is `CANCELLED` and the amount ≥ owed.
 
 **Two claims on one order (M-9).** `completeRefund` locks the order row and marks it `REFUNDED`
@@ -236,22 +301,41 @@ next sweep refunds the whole charge and marks the order `REFUNDED`. Nobody press
 is deliberate (spec §1 decision 5: no money kept without an order) and is pinned by the e2e case
 "refunds a paid order in full once the customer cancels it".
 
+## A payment the provider warned about
+
+A gateway may complete a payment with `risky: true`. SSLCommerz does so for `risk_level` 1; bKash gives no such
+warning. The order is confirmed and paid as usual, so the money and the stock are settled, but the capture also
+sets `orders.payment_held_at`. While that is set and the order is `CONFIRMED`:
+
+- `PATCH /admin/orders/:id/status` to `PICKING` answers 409 `OrderMessages.PaymentNeedsApproval`;
+- the order reads `paymentHeld: true`, `GET /admin/orders?paymentHeld=true` lists it, and the dashboard counts it
+  under `heldPayments` instead of among the orders to send.
+
+SUPER_ADMIN or OPS then either approves it with `POST /admin/payments/orders/:orderId/approval`, which clears the
+column and writes a `payment.approved` audit row in one transaction, or cancels the order, which the sweep refunds
+like any other. A second approval is a 409 `PaymentMessages.PaymentNotHeld`. Nothing releases a held order by itself.
+
+The customer is told that we are checking the payment, not that the provider warned about it.
+
 ## Staff and the bKash money (R12b, R16)
 
 Staff refund (`POST /admin/payments/orders/:orderId/refund`) and cash collection count only the
 rows in the order's **current** payment method (R16):
 
-- **refundable** = captured − refunded in that method, minus PENDING automatic bKash refund
-  claims (those may already have paid out);
+- **refundable** = captured − refunded in that method, minus PENDING online refunds (those may
+  already have paid out);
 - **outstanding** (cash) = total − captured + refunded, in cash rows only.
 
 So a bKash capture on an order switched to cash on delivery belongs to the automatic refund
 alone. It neither pays for the cash order (the rider's cash can still be recorded) nor can be
 handed back as cash (a staff refund on that order sees nothing refundable → 409 `NothingToRefund`).
 
-A staff refund on a bKash order calls bKash by the charge's trxID. Any non-`ok` answer is a 502;
+A staff refund on an online order asks the provider by the charge's transaction id, passing over a
+charge the automatic refund has claimed. A charge taken by a provider that is not the configured one is
+refused (502 `RefundProviderOff`). One SSLCommerz accepts answers 201 with `status: PENDING`, and leaves the
+order `PAID` until the sweep finishes it. Any non-`ok` answer is a 502;
 the staff path does not distinguish ambiguous from definitive, so a 502 after a timeout may still
-have paid out. Check the bKash portal before trying again. Staff refunds take no claim, so they are
+have paid out. Check the provider's portal before trying again. Staff refunds take no claim, so they are
 not serialised against an automatic refund of the same order: bKash's cumulative cap per trxID is
 what bounds that (sandbox item 12).
 
@@ -266,19 +350,25 @@ and none is invented for it.
 
 ## Stuck refund claims: the resolve route (R18)
 
-A claim older than 2 minutes that is still PENDING was left by an ambiguous answer or an
-unrecordable success. The sweep reports these every pass and never touches them. They are listed
-through the ledger, `GET /admin/payments?status=PENDING&direction=REFUND`. A claim's
-`gatewayReference` is `refund:<charge trxID>`, which names the bKash transaction to look up; the
-ledger DTO also shows every row's `gatewayTransactionId`.
+Three kinds of PENDING refund need a person: one with no refund id after 2 minutes, left by an
+ambiguous answer or an unrecordable success; one the provider accepted and then turned down
+(`failure_reason` says why); and one accepted 14 days ago that has not ended. `refund-claim.ts` holds the
+rule. One the sweep is still following is none of these, and resolving it answers 409
+`RefundClaimInProgress`: releasing it could pay the customer twice. The sweep reports these every pass and never touches them.
+
+`GET /admin/payments?refundProgress=NEEDS_CHECK` lists them, the same ones the dashboard counts as
+`stuckRefunds`; `?refundProgress=ON_ITS_WAY` lists the unfinished ones nobody has to act on. Every ledger row
+carries its own `refundProgress`, null unless it is an unfinished online refund, and the portal offers the
+settle form only on `NEEDS_CHECK`. A claim's `gatewayReference` is `refund:<charge transaction id>`, which
+names the transaction to look up; the ledger DTO also shows every row's `gatewayTransactionId`.
 
 **Runbook.**
 
 1. Never release a stuck claim blindly, and never by hand-written SQL.
-2. Look the charge trxID up in the bKash merchant portal and see whether a refund was made.
+2. Look the charge's transaction id up in the provider's merchant portal and see whether a refund was made.
 3. Resolve it as SUPER_ADMIN:
    `POST /admin/payments/refund-claims/:id/resolve` with
-   `{ "outcome": "refunded", "refundTransactionId": "<bKash refund trxID, optional>" }` or
+   `{ "outcome": "refunded", "refundTransactionId": "<the provider's refund id, optional>" }` or
    `{ "outcome": "not-refunded" }`.
    - `refunded` → `completeRefund`; the order becomes `REFUNDED` by the same rule the sweep uses.
    - `not-refunded` → `releaseRefundClaim`; the next sweep refunds the charge again.
@@ -287,37 +377,44 @@ ledger DTO also shows every row's `gatewayTransactionId`.
      longer PENDING or the refund trxID is already on another row; 400 for a trxID on
      `not-refunded`.
 
-## The reconciliation sweeper (`BkashReconciliationSweeper`)
+## The reconciliation sweeper (`PaymentReconciliationSweeper`)
 
 Every 5 minutes, per instance, never rethrowing. **One pass at a time per instance (M-7):** a pass
 can outlast the interval (50 queries, then 50 refunds), so a tick that finds the previous pass still
-running logs a warn (`bKash reconciliation is still running; skipping this tick`) and skips; an
+running logs a warn (`Payment reconciliation is still running; skipping this tick`) and skips; an
 in-instance flag, reset in `finally`. Replicas can still overlap, which claims and conditional
 writes keep safe. It **returns at once under `noop`**, so open
 attempts and owed refunds freeze while the provider is `noop`. Never switch `PAYMENT_PROVIDER`
-back to `noop` while attempts are open or refunds are owed.
+back to `noop` while attempts are open or refunds are owed. The same holds for changing from one
+provider to another: every read below is limited to the configured provider's own method, so the
+other one's rows wait until it is configured again.
 
 1. **Pending attempts** older than 2 minutes, oldest first, 50 a pass. Each is _queried_ (never
    executed) and settled through `settle`. An attempt older than 24 hours is closed FAILED
-   (`AbandonedAttemptReason`) **only** when bKash explicitly answers `pending` (R14). An `error`
+   (the method's `abandonedReason`) **only** when bKash explicitly answers `pending` (R14). An `error`
    answer never closes anything; past 24 hours it is logged at error each time it is asked. An
    attempt left undecided is set aside for 10 minutes (`ReconcileRetryCooldownMinutes`), and the
    query over-fetches by the set-aside count so those cannot starve the batch (R15).
-2. **Refunds owed**, 50 a pass, through `refundNow`. A charge whose refund did not complete is set
+2. **Attempts closed in the last 24 hours**, for a provider with `paysAfterClosing` (SSLCommerz): asked
+   again every 30 minutes, because the customer may have paid with another card after we closed the
+   attempt. Only a paid answer changes anything. The IPN and the customer's return do the same, sooner.
+3. **Refunds the provider accepted**, 50 a pass, each once an hour. See
+   [above](#refunds-the-provider-only-accepts).
+4. **Refunds owed**, 50 a pass, through `refundNow`. A charge whose refund did not complete is set
    aside for 30 minutes (`RefundRetryCooldownMinutes`), with the same over-fetch.
-3. **Stuck work**: attempts bKash answered `completed` that are still PENDING after `settle` (the
+5. **Stuck work**: attempts bKash answered `completed` that are still PENDING after `settle` (the
    capture could not be written: a trxID already on another row, logged at error by
-   `captureAttempt`, M-6) are logged at error with their ids (`bKash attempts completed at bKash
-are stuck pending and need a person to reconcile them`) and set aside like undecided attempts.
-   PENDING REFUND claims older than 2 minutes are logged at error
-   (`bKash refund claims are stuck pending and need a person to reconcile them`) with their ids.
+   `captureAttempt`, M-6) are logged at error with their ids (`Online attempts completed at the payment
+provider are stuck pending and need a person to reconcile them`) and set aside like undecided attempts.
+   The PENDING refunds that need a person are logged at error
+   (`Online refund claims are stuck pending and need a person to reconcile them`) with their ids.
    Only reported, never released.
 
 The set-asides are in memory: a restart only means an early retry, never a duplicate, because
 every write is conditional or claim-guarded.
 
-**Runbook: an attempt bKash cannot be read for after 24 hours** (`bKash could not say how an old
-attempt ended`). bKash may have completed a payment whose reply we cannot parse (shape drift, R-a):
+**Runbook: an attempt bKash cannot be read for after 24 hours** (`The payment provider could not say how
+an old attempt ended`). bKash may have completed a payment whose reply we cannot parse (shape drift, R-a):
 the customer is charged and nothing settles. Look the `paymentID` up in the bKash portal. If it was
 paid, fix the field mapping in `gateways/bkash.api.ts`; the next sweep then settles and, since the
 hold has lapsed, refunds it.
@@ -342,6 +439,111 @@ apply the `gateway_transaction_id` migration. The checklist must settle, among o
 `PAYMENT_API_URL` includes the version segment, e.g. `https://tokenized.sandbox.bka.sh/v1.2.0-beta`.
 In staging and production with `PAYMENT_PROVIDER=bkash` it must begin with `https://` (M-5): the
 token grant sends the app secret and the merchant password to it.
+
+## The SSLCommerz adapter
+
+`SslcommerzPaymentGateway` (`gateways/sslcommerz-payment.gateway.ts`), with every wire name in
+`gateways/sslcommerz.api.ts`. Where it differs from bKash:
+
+- **The attempt id is ours.** SSLCommerz gives none, so the adapter makes `tran_id`: the order number,
+  then ten random hex characters, 30 characters at most.
+- **A payment is proved in two calls.** The transaction query by `tran_id` finds the paid try, and the
+  validation call by its `val_id` proves it. The amount, currency and order number are read from the
+  validation answer alone. The browser and the IPN only say which payment to ask about. `executeCheckout` and `queryCheckout` ask the same thing, because the money moved on
+  SSLCommerz's page and there is nothing left to capture.
+- **Several tries can share one `tran_id`.** One paid try settles it. More than one is logged at error
+  for a person, because the ledger can hold only one of them. With none paid, the attempt ends only
+  when every try has ended in a word we know; anything else reads `pending`.
+- **An accepted refund is not a finished one.** It answers `ok: true, pending: true` with
+  `refund_ref_id` as the reference, which `queryRefund` asks about later. Only an answer that names the
+  same `refund_ref_id` and says `refunded`, `processing` or `cancelled` counts; anything else decides
+  nothing.
+- **The credentials travel in the query string** of every call but the first. No URL is logged,
+  redirects are refused, and an answer that repeats anything we sent is not quoted.
+- **Only what SSLCommerz makes mandatory about the customer is sent**: name, phone, address, city, post
+  code and email. The basket is not: every order is a "Grocery order". `PAYMENT_FALLBACK_EMAIL`
+  stands in for a customer with no email, or with one over 50 characters.
+- Payments run from 10 to 500,000 taka; anything outside is refused without a call.
+
+### `POST /payments/sslcommerz/callback` — where SSLCommerz sends the browser back (public)
+
+SSLCommerz sends the browser back with a form **POST**, to one address for success, failure and
+cancellation. Only `tran_id` is read from the form. The answer is always a **303**, so the browser
+follows it with a GET and never posts the form again; the rest is the bKash callback's rules, with one
+difference: an attempt already closed is asked about again, and reads `pending` when SSLCommerz cannot
+say, so that nobody pays twice. The
+form is read as `unknown`, not a DTO: the global validation refuses fields it does not know, and
+SSLCommerz posts some thirty.
+
+### `POST /payments/sslcommerz/ipn` — SSLCommerz's own server reports a payment (public)
+
+Finds a payment whose customer never came back, minutes before the sweep would. The address goes out
+with every checkout as `ipn_url`. In order:
+
+1. the signature: `verify_sign` is the MD5 of the fields named in `verify_key`, in name order, together
+   with the MD5 of the store password. Checked by the adapter (`paymentIdFromNotification`) and
+   tested against a real signed sample of SSLCommerz's. Wrong or missing → 400, and nothing is looked
+   up. `tran_id` must be among the signed fields: the sender writes that list and nothing in the
+   signed text is escaped, so otherwise a customer could reuse the signature on their own receipt to
+   name another payment;
+2. an attempt we never started, or one already paid → 200, nothing changes. One closed as failed or
+   cancelled is asked about like an open one;
+3. SSLCommerz is asked. **Only a paid answer is settled.** A failed try leaves the attempt open, because
+   the customer may still be on the page with another card; the return or the sweep closes it;
+4. our own database failing → 503, so that SSLCommerz sends it again if it repeats failures.
+
+MD5 is weak, and is SSLCommerz's choice. It only keeps strangers from making us ask about payments: a
+forged notification that passed could not mark anything paid, since the answer comes from step 3.
+
+Both routes leave the `writes` bucket (`@SkipThrottle`) for `payment-callback`. All notifications come
+from a few SSLCommerz addresses, so more than `PAYMENT_CALLBACK_RATE_LIMIT` payments in one minute
+would leave some to the sweep; raise it before the shop is that busy.
+
+### Settings and the sandbox gate
+
+Production refuses to boot with `sandbox.sslcommerz.com` as `PAYMENT_API_URL`: a test card would mark
+a real order paid. Staging may use it.
+
+**Sandbox gate.** The built app was run against SSLCommerz's sandbox on 2026-12-30, with its test
+cards, a local database and a public address for the two routes. What it settled:
+
+1. **Query.** `APIConnect: DONE` with an `element` list. A page opened and not paid is `PROCESSING`, an
+   unknown `tran_id` is one `INVALID` element; both read as pending. Then `VALIDATED` (`VALID` before the
+   validation call), `FAILED` or `CANCELLED`.
+2. **Refund.** `status: success` with a `refund_ref_id`, or `failed` with an `errorReason`. No id of ours
+   (`refund_trans_id`) is needed.
+3. **Paying again.** The old page opens again after a failed or a paid try, but the `tran_id` keeps its first
+   ending: no second payment was recorded.
+4. **Customer details.** The `01XXXXXXXXX` phone form, a Bangla name and address and a missing post code all
+   open a page. So does an amount under 10 taka; only we refuse that.
+5. **Risk.** "Success with risk" is a paid payment with `risk_level` 1. We confirm the order, hold it and log a
+   warning: see "A payment the provider warned about". The hold was run there the same day: held from the
+   browser's return, from the IPN alone and from the sweep, approved and picked, and cancelled with the refund
+   accepted. An ordinary payment (`risk_level` 0) was not held. The same IPN sent again after the approval did
+   not hold the order again, and one with a changed `risk_level` was refused.
+6. **Refund access.** The sandbox store takes refunds with no IP address registered.
+7. **Return.** The browser comes back with a form POST carrying `tran_id` in all three endings.
+8. **IPN.** It reaches the `ipn_url` we send, for all three endings, about two seconds before the browser, and
+   passes the signature check. A repeated one changes nothing; one with a changed field is refused.
+9. **Refund query.** It repeats `refund_ref_id` and says `processing`, then `refunded`. The sandbox finishes a
+   refund when it is asked about a few minutes later, and still answers `processing` that time.
+10. **Part refunds.** SSLCommerz takes **one refund at a time** for a payment. While one is under way another
+    is answered `processing`, "Already refund initiated!", with the first one's id, and nothing is started.
+    We read that as a refusal: staff see a 502 with those words, and the sweep asks again after 30 minutes
+    (`RefundRetryCooldownMinutes`). Once the first has finished the next is taken. More than was paid is
+    refused.
+11. **Ways to pay.** Visa, Mastercard and Amex, bKash, Nagad and Rocket, and net banking (Islami Bank and City
+    Touch) were each paid. Net banking opens the same test page and is reported as a Visa card, so the sandbox
+    says nothing about what a real bank does.
+12. **A lost notification.** SSLCommerz did not repeat an IPN answered 503 in the 20 minutes we watched.
+    The sweep found that payment. Do not count on a repeat.
+
+Still open before real money, because the sandbox could not show it:
+
+- the refund query's word for a refund SSLCommerz turned down after accepting it (`cancelled`). With a wrong
+  word such a refund is reported after 14 days;
+- whether the live store has refunds switched on and wants our server's IP address registered;
+- which ways to pay the live store is given.
 
 ## The noop gateway refuses
 
@@ -369,7 +571,8 @@ through the order endpoints. The wire format withholds `collectedBy`.
 ## Logging rules
 
 - Never a token, credential, header, request or response body, PIN, card number or phone number.
-  The bKash adapter logs the operation and coerced status codes only.
+  The bKash adapter logs the operation and coerced status codes only; the SSLCommerz adapter logs the
+  operation, the HTTP status and a reason reduced to letters and basic punctuation.
 - Remote codes pass through `safeCode` (letters and digits, at most 16 characters) before they
   reach a log or `failure_reason`.
 - A thrown error inside the adapter is logged by `error.name` only, since a fetch error message can
@@ -380,7 +583,7 @@ through the order endpoints. The wire format withholds `collectedBy`.
 
 - bKash IPN (server-to-server notification) and agreement (saved-wallet) payments.
 - A report of mismatched captures beyond the error log (R19 refunds them automatically).
-- SSLCommerz, the chosen payment provider.
+- For SSLCommerz: the customer and staff screens.
 
 ## Conventions this module follows
 

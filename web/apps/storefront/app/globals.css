@@ -19,13 +19,14 @@
 }
 
 /*
- * Two parts of one bar in the staff dashboard, told apart by colour-blind readers too (checked
+ * The parts of one bar in the staff dashboard, told apart by colour-blind readers too (checked
  * for lightness, chroma, contrast on white and protan, deutan and tritan separation). The brand
  * green and gold are too close to grey for that.
  */
 @theme {
   --color-chart-green: #22794a;
   --color-chart-gold: #ba7f00;
+  --color-chart-plum: #8a4fb0;
 }
 
 @layer base {

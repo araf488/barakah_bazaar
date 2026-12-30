@@ -47,7 +47,7 @@ export const DashboardThresholds = {
   Unconfirmed: 30,
   Picking: 2 * 60,
   Dispatched: 6 * 60,
-  UnpaidBkash: 15,
+  UnpaidOnline: 15,
   /** How far back undelivered messages are counted. */
   FailedMessages: 24 * 60,
   /** A slot starting sooner than this with orders still in the hub is flagged. */

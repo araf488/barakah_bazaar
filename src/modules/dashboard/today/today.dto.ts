@@ -11,7 +11,7 @@ export class SlotTodayDto {
   @ApiProperty({ description: 'Orders holding a place. Cancelled and refunded ones do not.' })
   booked!: number;
   @ApiProperty() capacity!: number;
-  @ApiProperty({ description: 'Orders still to be sent out, unpaid bKash ones aside.' })
+  @ApiProperty({ description: 'Orders still to be sent out, unpaid online ones aside.' })
   open!: number;
   @ApiProperty({ description: 'Minutes left to order into it. Zero or less once closed.' })
   minutesToCutoff!: number;
@@ -48,7 +48,8 @@ export class ProblemsDto {
   @ApiProperty() pickingTooLong!: number;
   @ApiProperty() dispatchedTooLong!: number;
   @ApiProperty() failedMessages!: number;
-  @ApiPropertyOptional() unpaidBkash?: number;
+  @ApiPropertyOptional() unpaidOnline?: number;
+  @ApiPropertyOptional() heldPayments?: number;
   @ApiPropertyOptional() stuckRefunds?: number;
 }
 

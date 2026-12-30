@@ -63,7 +63,7 @@ import { UserModule } from './modules/user/user.module';
     // verification against brute force — one keyed by caller IP, the other by the submitted
     // email, so neither a distributed attempt on one account nor one IP working many accounts
     // slips past — both only where a route asks with @RateLimit. 'payment-callback' is the looser
-    // per-IP bucket on the bKash browser callback. 'writes' is the baseline
+    // per-IP bucket on the payment providers' callbacks. 'writes' is the baseline
     // ceiling on every state-changing request, and reads are left unlimited at this layer.
     ThrottlerModule.forRootAsync({
       inject: [ConfigService],

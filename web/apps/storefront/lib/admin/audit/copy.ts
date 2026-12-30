@@ -70,7 +70,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   feePoysha: 'Delivery fee',
   freeAbovePoysha: 'Free delivery from',
   fullName: 'Name',
-  gatewayReference: 'bKash reference',
+  gatewayReference: 'Provider reference',
   healedFallbacks: 'Unusable values replaced',
   healedFrom: 'Unusable values before',
   imageUrl: 'Picture',

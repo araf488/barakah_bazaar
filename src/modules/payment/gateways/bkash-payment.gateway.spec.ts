@@ -7,7 +7,7 @@ const BASE_URL = 'https://tokenized.sandbox.bka.sh/v1.2.0-beta';
 const APP_KEY = 'app-key-value';
 const APP_SECRET = 'app-secret-value';
 const USERNAME = 'merchant-user';
-// eslint-disable-next-line sonarjs/no-hardcoded-passwords -- a fixture value, not a credential
+
 const PASSWORD = 'merchant-pass';
 const NOW = 1_800_000_000_000;
 
@@ -22,7 +22,16 @@ const checkoutRequest = {
   amountPoysha: 123_450n,
   orderNumber: 'BB-1001',
   callbackUrl: 'https://api.example.com/api/v1/payments/bkash/callback',
+  notifyUrl: null,
   payerReference: 'customer-7',
+  customer: {
+    name: 'Rahima Khatun',
+    phone: '+8801712345678',
+    email: 'rahima@example.com',
+    address: 'House 12, Road 5, Dhanmondi',
+    city: 'Dhaka',
+    postCode: '1209',
+  },
 };
 
 const grantAnswer = (token: string, overrides: Record<string, unknown> = {}) => ({
@@ -147,6 +156,17 @@ describe('BkashPaymentGateway', () => {
         'Content-Type': 'application/json',
         Accept: 'application/json',
       });
+    });
+
+    it('tells bKash nothing about the customer, since bKash does not ask', async () => {
+      answer(CREATE_PATH, { statusCode: '0000', paymentID: 'P', bkashURL: 'https://pay.bka.sh/x' });
+
+      await build().createCheckout(checkoutRequest);
+
+      const text = JSON.stringify(fetchSpy.mock.calls);
+      for (const detail of ['Rahima', '1712345678', 'rahima@example.com', 'Dhanmondi', 'Dhaka']) {
+        expect(text).not.toContain(detail);
+      }
     });
 
     it('joins the path with exactly one slash when the base URL ends in a slash', async () => {
@@ -536,6 +556,17 @@ describe('BkashPaymentGateway', () => {
       answer(path, ['Completed']);
 
       await expect(run()).resolves.toMatchObject({ kind: 'error' });
+    });
+  });
+
+  it('recognises no payment notification, since none is asked for', () => {
+    expect(build().paymentIdFromNotification()).toBeNull();
+  });
+
+  it('has no refund to follow, because bKash finishes one in the call that asks for it', async () => {
+    await expect(build().queryRefund()).resolves.toEqual({
+      kind: 'error',
+      reason: 'bKash has no refund in progress.',
     });
   });
 

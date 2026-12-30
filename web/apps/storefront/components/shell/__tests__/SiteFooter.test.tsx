@@ -18,7 +18,7 @@ describe('SiteFooter', () => {
   afterEach(() => restoreLivePages());
 
   it('lists the first six categories under Shop', () => {
-    renderWithIntl(<SiteFooter categories={SEVEN_CATEGORIES} />);
+    renderWithIntl(<SiteFooter categories={SEVEN_CATEGORIES} takesOnline={false} />);
 
     const links = within(column('Shop')).getAllByRole('link');
     expect(links).toHaveLength(6);
@@ -27,7 +27,7 @@ describe('SiteFooter', () => {
   });
 
   it('offers only help pages the storefront has', () => {
-    renderWithIntl(<SiteFooter categories={[]} />);
+    renderWithIntl(<SiteFooter categories={[]} takesOnline={false} />);
 
     expect(
       within(column('Help'))
@@ -39,20 +39,23 @@ describe('SiteFooter', () => {
     ]);
   });
 
-  it('accepts only the payment methods the API supports', () => {
-    renderWithIntl(<SiteFooter categories={[]} />);
+  it.each([
+    [true, ['Cash on delivery', 'Online payment']],
+    [false, ['Cash on delivery']],
+  ])('with online payment %s, says the shop accepts %j', (takesOnline, accepted) => {
+    renderWithIntl(<SiteFooter categories={[]} takesOnline={takesOnline} />);
 
     expect(
       within(column('We accept'))
         .getAllByRole('listitem')
         .map((li) => li.textContent),
-    ).toEqual(['Cash on delivery', 'bKash']);
-    expect(screen.queryByText(/Nagad|Rocket|SSLCommerz|Pathao|RedX|Steadfast/)).toBeNull();
+    ).toEqual(accepted);
+    expect(screen.queryByText(/bKash|Nagad|Rocket|Visa|Pathao|RedX|Steadfast/)).toBeNull();
   });
 
   it('leaves out the Shop and Help columns while their pages do not exist', () => {
     setLivePages([]);
-    renderWithIntl(<SiteFooter categories={SEVEN_CATEGORIES} />);
+    renderWithIntl(<SiteFooter categories={SEVEN_CATEGORIES} takesOnline={false} />);
 
     expect(screen.queryByRole('heading', { name: 'Shop' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Help' })).not.toBeInTheDocument();
@@ -62,7 +65,7 @@ describe('SiteFooter', () => {
 
   it('shows only the help links whose pages exist', () => {
     setLivePages(['orders']);
-    renderWithIntl(<SiteFooter categories={[]} />);
+    renderWithIntl(<SiteFooter categories={[]} takesOnline={false} />);
 
     expect(
       within(column('Help'))
@@ -72,7 +75,7 @@ describe('SiteFooter', () => {
   });
 
   it('dates the copyright to the current year, in Bangla on a Bangla page', () => {
-    renderWithIntl(<SiteFooter categories={[]} />, 'bn');
+    renderWithIntl(<SiteFooter categories={[]} takesOnline={false} />, 'bn');
 
     expect(
       screen.getByText(`© ${new Date().getFullYear()} বারাকাহ বাজার। সর্বস্বত্ব সংরক্ষিত।`),

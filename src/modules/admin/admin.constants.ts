@@ -128,17 +128,19 @@ export const AdminAuditActions = {
   SlotCreated: 'delivery_slot.created',
   SlotUpdated: 'delivery_slot.updated',
   /**
-   * A SUPER_ADMIN settled an automatic bKash refund claim left PENDING, after checking the bKash
-   * merchant portal: `after.outcome` says whether bKash had refunded it (ruling R18).
+   * A SUPER_ADMIN settled an online refund left PENDING, after checking the provider's merchant
+   * portal: `after.outcome` says whether the provider had refunded it (ruling R18).
    */
   PaymentRefundClaimResolved: 'payment.refund_claim_resolved',
   /** Staff recorded cash a customer handed over. */
   PaymentCashCollected: 'payment.cash_collected',
   /**
-   * Staff sent money back. The only record of who did, for bKash: its ledger row names no person.
+   * Staff sent money back. The only record of who did, for an online refund: its ledger row names no person.
    * The automatic refunds the sweeper makes have no staff actor and are not audited.
    */
   PaymentRefunded: 'payment.refunded',
+  /** Staff let an order go ahead whose payment the provider had warned about. */
+  PaymentApproved: 'payment.approved',
   ReviewPublished: 'review.published',
   ReviewRejected: 'review.rejected',
 

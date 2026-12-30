@@ -13,6 +13,7 @@ import {
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { consumeFefo } from '../inventory/batch-consumption';
 import { lockStockLevels, sellableUnits, StockLevels } from '../inventory/sellable-stock';
+import { comingBackQuery } from '../payment/owed.sql';
 import { OrderConstants } from './order.constants';
 
 export type OrderResult = Order | null | undefined;
@@ -22,6 +23,12 @@ export const orderInclude = {
   items: true,
   events: { orderBy: { createdAt: 'asc' } },
 } satisfies Prisma.OrderInclude;
+
+/** An order waiting for staff to approve its payment. A cancelled one is past needing that. */
+export const PAYMENT_HELD = {
+  status: OrderStatus.CONFIRMED,
+  paymentHeldAt: { not: null },
+} satisfies Prisma.OrderWhereInput;
 
 export type OrderWithDetail = Prisma.OrderGetPayload<{ include: typeof orderInclude }>;
 
@@ -536,7 +543,7 @@ export class OrderRepository {
   }
 
   /**
-   * Whether any bKash charge on the order has been CAPTURED: money is already held for it.
+   * Whether any online charge on the order has been CAPTURED: money is already held for it.
    * `null` means the read failed, so a caller never mistakes a fault for "no charge".
    */
   async hasCapturedCharge(orderId: string): Promise<boolean | null> {
@@ -544,7 +551,7 @@ export class OrderRepository {
       const captured = await this.prisma.paymentTransaction.count({
         where: {
           orderId,
-          method: PaymentMethod.BKASH,
+          method: { not: PaymentMethod.CASH_ON_DELIVERY },
           direction: PaymentDirection.CHARGE,
           status: PaymentTransactionStatus.CAPTURED,
         },
@@ -561,14 +568,35 @@ export class OrderRepository {
   }
 
   /**
-   * Moves a PLACED bKash order to cash on delivery, stretches its stock hold to `holdUntil`,
+   * How much of the order's online money is on its way back to the customer, in poysha: refunds the
+   * provider has not finished, and money the sweep is about to refund. Zero when there is none. `null`
+   * means the read failed, so a caller never mistakes a fault for "nothing is coming back".
+   */
+  async findRefundOnItsWay(orderId: string): Promise<bigint | null> {
+    try {
+      const [row] = await this.prisma.$queryRaw<{ coming_back_poysha: bigint }[]>(
+        comingBackQuery(orderId),
+      );
+
+      return row ? BigInt(row.coming_back_poysha) : 0n;
+    } catch (error) {
+      this.logger.error(
+        { err: error, orderId },
+        'Exception occurred in OrderRepository.findRefundOnItsWay',
+      );
+      return null;
+    }
+  }
+
+  /**
+   * Moves a PLACED online order to cash on delivery, stretches its stock hold to `holdUntil`,
    * and records the switch, in one transaction.
    *
-   * The swap is conditional on the order still being a PLACED bKash order, so a payment that
+   * The swap is conditional on the order still being a PLACED online order, so a payment that
    * confirmed it, a cancel, or a second switch gets {@link TRANSITION_STALE} and nothing else
    * is written. Touches only the order row, its reservations and its event: never a payment
-   * attempt. A bKash attempt still open then settles through `captureAttempt`, which refunds
-   * it because the order is no longer a bKash order.
+   * attempt. An attempt still open then settles through `captureAttempt`, which refunds
+   * it because the order is no longer paid that way.
    *
    * Lock order: the order row (the conditional update), then the reservations. `captureAttempt`
    * locks the attempt row and then the order row, so the two meet only on the order row and
@@ -584,7 +612,7 @@ export class OrderRepository {
           where: {
             id: orderId,
             status: OrderStatus.PLACED,
-            paymentMethod: PaymentMethod.BKASH,
+            paymentMethod: { not: PaymentMethod.CASH_ON_DELIVERY },
           },
           data: { paymentMethod: PaymentMethod.CASH_ON_DELIVERY },
         });

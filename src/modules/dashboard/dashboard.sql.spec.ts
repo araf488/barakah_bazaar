@@ -27,6 +27,7 @@ describe('dashboard SQL fragments', () => {
       'REFUNDED',
       'REFUNDED',
       'BKASH',
+      'SSLCOMMERZ',
       'PENDING',
       'FAILED',
     ]);

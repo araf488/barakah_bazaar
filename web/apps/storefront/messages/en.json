@@ -56,7 +56,8 @@
     "weAccept": "We accept",
     "cashOnDelivery": "Cash on delivery",
     "location": "Dhaka, Bangladesh",
-    "copyright": "© {year} Barakah Bazaar. All rights reserved."
+    "copyright": "© {year} Barakah Bazaar. All rights reserved.",
+    "onlinePayment": "Online payment"
   },
   "product": {
     "fromPrice": "from {price}",
@@ -99,8 +100,10 @@
       "coldChainBody": "Chilled and frozen items only go out in delivery slots with a cold van.",
       "slotTitle": "Pick your delivery slot",
       "slotBody": "Choose the day and time that suits you when you check out.",
-      "paymentTitle": "Cash on delivery or bKash",
-      "paymentBody": "Pay the rider in cash, or pay online with bKash."
+      "paymentTitle": "Cash on delivery or online",
+      "paymentBody": "Pay the rider in cash, or pay online when you order.",
+      "cashTitle": "Cash on delivery",
+      "cashBody": "Pay the rider in cash when your order arrives."
     },
     "promo": {
       "doiEyebrow": "Kept chilled",
@@ -146,7 +149,7 @@
       "eyebrow": "Halal · Wholesome · Home-delivered",
       "factHalal": "A halal-first marketplace for Bangladesh",
       "factCold": "Cold-chain delivery for doi and rosmalai",
-      "factPay": "Pay on delivery or with bKash"
+      "factPay": "Pay in cash when your order arrives"
     },
     "fields": {
       "fullName": "Full name",
@@ -492,7 +495,8 @@
       "signedOut": "Your session ended. Sign in again to place the order.",
       "unavailable": "We could not reach the shop just now. Please try again in a moment.",
       "failed": "That did not work. Please try again.",
-      "bkashUnavailable": "bKash is not available right now. Choose cash on delivery."
+      "onlineUnavailable": "Online payment is not available right now. Choose cash on delivery.",
+      "onlineAmount": "The total of this order cannot be paid online. Choose cash on delivery."
     },
     "placed": {
       "title": "Order placed",
@@ -508,8 +512,11 @@
     "bkash": "bKash",
     "bkashHint": "Pay now on bKash's own page. You come back here when it is done.",
     "methodLabel": "How would you like to pay?",
-    "placeHintBkash": "Next, bKash opens to take {total}.",
-    "placeBkash": "Place order and pay with bKash"
+    "placeHintOnline": "Next, the payment page opens to take {total}.",
+    "placeOnline": "Place order and pay online",
+    "online": "Pay online",
+    "onlineHint": "Pay now on SSLCommerz's payment page, then come back here. SSLCommerz receives your name, contact details and address for this.",
+    "onlineRange": "Online payment is for orders from {min} to {max}."
   },
   "orders": {
     "title": "My orders",
@@ -561,13 +568,15 @@
       "payment": "Payment",
       "paymentMethod": {
         "CASH_ON_DELIVERY": "Cash on delivery",
-        "BKASH": "bKash"
+        "BKASH": "bKash",
+        "SSLCOMMERZ": "Online payment"
       },
       "paymentStatus": {
         "PENDING": "Not paid yet",
         "PAID": "Paid",
         "REFUNDED": "Refunded",
-        "FAILED": "Payment did not go through"
+        "FAILED": "Payment did not go through",
+        "REFUND_ON_ITS_WAY": "Refund on its way"
       },
       "note": "Your note",
       "reason": "Reason",
@@ -601,23 +610,23 @@
   },
   "payment": {
     "pay": {
-      "title": "Waiting for your bKash payment",
-      "body": "We hold your items for a short time only, so please pay soon. If you would rather not use bKash, pay in cash when it arrives.",
-      "button": "Pay {total} with bKash",
-      "paying": "Opening bKash…",
+      "title": "Waiting for your payment",
+      "body": "We hold your items for a short time only, so please pay soon. If you would rather not pay online, pay in cash when it arrives.",
+      "button": "Pay {total} online",
+      "paying": "Opening the payment page…",
       "switch": "Pay in cash on delivery instead",
       "switching": "Switching…",
       "switched": "Done. You will pay in cash when the order arrives."
     },
-    "paidBkash": "Paid {total} with bKash.",
+    "paidOnline": "Paid {total} online.",
     "errors": {
-      "notBkash": "This order is not paid by bKash.",
+      "notOnline": "This order is not paid online.",
       "notPayable": "This order can no longer be paid. It may have been cancelled or already confirmed.",
       "alreadyPaid": "This order is already paid.",
       "windowClosed": "The time to pay for this order has passed. Please place a new order.",
-      "tooManyAttempts": "This order has had too many bKash attempts today. Pay in cash on delivery instead, or try again tomorrow.",
-      "bkashUnavailable": "bKash is not available right now. Pay in cash on delivery instead.",
-      "gateway": "bKash could not start the payment. Please try again.",
+      "tooManyAttempts": "This order has had too many payment attempts today. Pay in cash on delivery instead, or try again tomorrow.",
+      "onlineUnavailable": "Online payment is not available right now. Pay in cash on delivery instead.",
+      "gateway": "The payment page could not be opened. Please try again.",
       "cannotSwitch": "This order can no longer switch to cash on delivery.",
       "tooFast": "Too many tries in a short time. Please wait a minute and try again.",
       "signedOut": "Your session has ended. Sign in again to pay.",
@@ -629,24 +638,35 @@
       "title": "Payment result",
       "paid": {
         "heading": "Payment received",
-        "body": "Thank you. We have your bKash payment and are getting the order ready."
+        "body": "Thank you. We have your payment and are getting the order ready.",
+        "checking": "Thank you. We have your payment. Our team checks it before we start packing, and your order page shows when that begins."
       },
       "pending": {
         "heading": "Confirming your payment",
-        "body": "bKash has not told us the result yet. It usually settles within a few minutes, and your order page will show it. Please do not pay twice."
+        "body": "We do not have the result yet. It usually settles within a few minutes, and your order page will show it. Please do not pay twice."
       },
       "failed": {
         "heading": "The payment did not go through",
-        "body": "If bKash took any money for this attempt, it goes back to your account automatically. You can try bKash again or pay in cash on delivery."
+        "body": "If any money was taken, we will find it and either count it towards this order or send it back. If your order is still waiting, you can try again or pay in cash on delivery."
       },
       "cancelled": {
         "heading": "You cancelled the payment",
-        "body": "Your order is still waiting. You can try bKash again or pay in cash on delivery."
+        "body": "Your order is still waiting. You can try again or pay in cash on delivery."
       },
       "order": "Order",
       "seeOrder": "See your order",
       "allOrders": "See my orders",
       "noOrder": "We could not tell which order this payment was for. Your orders page shows where each one stands."
+    },
+    "check": {
+      "title": "We are checking your payment",
+      "body": "We have received it. A member of our team looks at it before we start packing. You do not need to do anything."
+    },
+    "refund": {
+      "title": "Your refund is on its way",
+      "cancelled": "This order is cancelled, so we are sending your money back to the card or account you paid from.",
+      "other": "We are sending this money back to the card or account you paid from.",
+      "wait": "It can take several days. This message stays here until the money has gone back."
     }
   },
   "reviews": {

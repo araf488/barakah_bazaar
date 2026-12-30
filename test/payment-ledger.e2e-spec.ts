@@ -243,7 +243,7 @@ describe('Payment ledger (end to end)', () => {
       const refundedCharge = await seedCharge(alreadyRefunded, 'PAY-R', 'TRX-R');
       await refundCharge(alreadyRefunded, refundedCharge, ORDER_TOTAL, 'RFD-R', true);
 
-      const owed = await repository.findRefundsOwed(50);
+      const owed = await repository.findRefundsOwed('BKASH', 50);
 
       expect(owed).toHaveLength(3);
       expect(owed).toEqual(
@@ -288,7 +288,7 @@ describe('Payment ledger (end to end)', () => {
         amountPoysha: ORDER_TOTAL,
         collectedBy: null,
       });
-      await expect(repository.findRefundsOwed(50)).resolves.toEqual([]);
+      await expect(repository.findRefundsOwed('BKASH', 50)).resolves.toEqual([]);
       await expect(
         prisma.order.findUniqueOrThrow({ where: { id: cancelled } }),
       ).resolves.toMatchObject({ paymentStatus: PaymentStatus.REFUNDED });
@@ -305,12 +305,12 @@ describe('Payment ledger (end to end)', () => {
       const newer = await seedCharge(cancelled, 'PAY-NEW', 'TRX-NEW', 5);
 
       // Both charges are owed: the first refund must not mark the order REFUNDED yet.
-      await expect(repository.findRefundsOwed(50)).resolves.toEqual([
+      await expect(repository.findRefundsOwed('BKASH', 50)).resolves.toEqual([
         { orderId: cancelled, charge: newer, amountPoysha: ORDER_TOTAL, markRefunded: false },
       ]);
       await refundCharge(cancelled, newer, ORDER_TOTAL, 'RFD-NEW', false);
 
-      await expect(repository.findRefundsOwed(50)).resolves.toEqual([
+      await expect(repository.findRefundsOwed('BKASH', 50)).resolves.toEqual([
         { orderId: cancelled, charge: older, amountPoysha: ORDER_TOTAL, markRefunded: true },
       ]);
     });
@@ -334,12 +334,12 @@ describe('Payment ledger (end to end)', () => {
         },
       });
 
-      await expect(repository.findRefundsOwed(50)).resolves.toEqual([
+      await expect(repository.findRefundsOwed('BKASH', 50)).resolves.toEqual([
         { orderId: cancelled, charge, amountPoysha: 15000n, markRefunded: true },
       ]);
       await refundCharge(cancelled, charge, 15000n, 'RFD-C', true);
 
-      await expect(repository.findRefundsOwed(50)).resolves.toEqual([]);
+      await expect(repository.findRefundsOwed('BKASH', 50)).resolves.toEqual([]);
       await expect(
         prisma.order.findUniqueOrThrow({ where: { id: cancelled } }),
       ).resolves.toMatchObject({ paymentStatus: PaymentStatus.REFUNDED });
@@ -361,7 +361,7 @@ describe('Payment ledger (end to end)', () => {
       );
       await seedCharge(cancelled, 'PAY-C', 'TRX-C', 1);
 
-      const owed = await repository.findRefundsOwed(1);
+      const owed = await repository.findRefundsOwed('BKASH', 1);
 
       expect(owed?.map((entry) => entry.orderId)).toEqual([cancelled]);
     });
@@ -387,7 +387,7 @@ describe('Payment ledger (end to end)', () => {
       });
       // The newer charge is claimed, so the older one is next; with the claim netted, the
       // older refund is the one that clears the order.
-      await expect(repository.findRefundsOwed(50)).resolves.toEqual([
+      await expect(repository.findRefundsOwed('BKASH', 50)).resolves.toEqual([
         { orderId: cancelled, charge: older, amountPoysha: ORDER_TOTAL, markRefunded: true },
       ]);
     });
@@ -399,8 +399,8 @@ describe('Payment ledger (end to end)', () => {
 
       await repository.claimRefund(paid, second, ORDER_TOTAL);
 
-      await expect(repository.findRefundsOwed(50)).resolves.toEqual([]);
-      await expect(repository.findRefundOwedForOrder(paid)).resolves.toBeUndefined();
+      await expect(repository.findRefundsOwed('BKASH', 50)).resolves.toEqual([]);
+      await expect(repository.findRefundOwedForOrder('BKASH', paid)).resolves.toBeUndefined();
     });
 
     it('lets exactly one caller claim a charge, and counts no money until it completes', async () => {
@@ -466,10 +466,10 @@ describe('Payment ledger (end to end)', () => {
         ORDER_TOTAL,
       )) as PaymentTransaction;
 
-      await expect(repository.findRefundsOwed(50)).resolves.toEqual([]);
+      await expect(repository.findRefundsOwed('BKASH', 50)).resolves.toEqual([]);
       await expect(repository.releaseRefundClaim(claim.id)).resolves.toBe(true);
 
-      await expect(repository.findRefundsOwed(50)).resolves.toEqual([
+      await expect(repository.findRefundsOwed('BKASH', 50)).resolves.toEqual([
         { orderId: cancelled, charge, amountPoysha: ORDER_TOTAL, markRefunded: true },
       ]);
     });
@@ -490,7 +490,7 @@ describe('Payment ledger (end to end)', () => {
       );
       const charge = await seedCharge(cancelled, 'PAY-LATE', 'TRX-LATE', 1);
 
-      await expect(repository.findRefundOwedForOrder(cancelled)).resolves.toEqual({
+      await expect(repository.findRefundOwedForOrder('BKASH', cancelled)).resolves.toEqual({
         orderId: cancelled,
         charge,
         amountPoysha: ORDER_TOTAL,
@@ -502,7 +502,7 @@ describe('Payment ledger (end to end)', () => {
       const paid = await seedOrder(OrderStatus.CONFIRMED, PaymentMethod.BKASH, PaymentStatus.PAID);
       await seedCharge(paid, 'PAY-KEPT', 'TRX-KEPT');
 
-      await expect(repository.findRefundOwedForOrder(paid)).resolves.toBeUndefined();
+      await expect(repository.findRefundOwedForOrder('BKASH', paid)).resolves.toBeUndefined();
     });
   });
 
@@ -515,8 +515,8 @@ describe('Payment ledger (end to end)', () => {
       );
       const attempt = await seedCharge(orderId, 'PAY-1', null);
 
-      const first = await repository.captureAttempt(attempt.id, 'TRX-1');
-      const second = await repository.captureAttempt(attempt.id, 'TRX-1');
+      const first = await repository.captureAttempt(attempt.id, 'TRX-1', false);
+      const second = await repository.captureAttempt(attempt.id, 'TRX-1', false);
 
       expect(first).toMatchObject({
         kind: 'confirmed',
@@ -542,7 +542,7 @@ describe('Payment ledger (end to end)', () => {
       );
       const attempt = await seedCharge(orderId, 'PAY-1', null);
 
-      await expect(repository.captureAttempt(attempt.id, 'TRX-1')).resolves.toEqual({
+      await expect(repository.captureAttempt(attempt.id, 'TRX-1', false)).resolves.toEqual({
         kind: 'refund-due',
         orderId,
       });
@@ -552,7 +552,7 @@ describe('Payment ledger (end to end)', () => {
         status: OrderStatus.CANCELLED,
         paymentStatus: PaymentStatus.PENDING,
       });
-      await expect(repository.findRefundsOwed(50)).resolves.toEqual([
+      await expect(repository.findRefundsOwed('BKASH', 50)).resolves.toEqual([
         expect.objectContaining({ orderId, markRefunded: true }),
       ]);
     });
@@ -566,7 +566,7 @@ describe('Payment ledger (end to end)', () => {
       await seedCharge(orderId, 'PAY-OLD', 'TRX-1');
       const attempt = await seedCharge(orderId, 'PAY-NEW', null);
 
-      await expect(repository.captureAttempt(attempt.id, 'TRX-1')).resolves.toEqual({
+      await expect(repository.captureAttempt(attempt.id, 'TRX-1', false)).resolves.toEqual({
         kind: 'already-settled',
       });
     });
@@ -596,7 +596,7 @@ describe('Payment ledger (end to end)', () => {
 
       await expect(
         repository.createAttempt(
-          { orderId, amountPoysha: ORDER_TOTAL, paymentId: 'PAY-1' },
+          { orderId, method: PaymentMethod.BKASH, amountPoysha: ORDER_TOTAL, paymentId: 'PAY-1' },
           holdUntil,
         ),
       ).resolves.toMatchObject({
@@ -605,7 +605,7 @@ describe('Payment ledger (end to end)', () => {
       });
       await expect(
         repository.createAttempt(
-          { orderId, amountPoysha: ORDER_TOTAL, paymentId: 'PAY-1' },
+          { orderId, method: PaymentMethod.BKASH, amountPoysha: ORDER_TOTAL, paymentId: 'PAY-1' },
           holdUntil,
         ),
       ).resolves.toBe('duplicate');

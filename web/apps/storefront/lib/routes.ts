@@ -15,7 +15,7 @@ export const ROUTES = {
   resetPassword: '/reset-password',
   verifyEmail: '/verify-email',
   checkout: '/checkout',
-  /** Where the API's bKash callback sends the browser (PaymentConstants.ResultPath). */
+  /** Where the API's payment return route sends the browser (PaymentConstants.ResultPath). */
   paymentResult: '/checkout/payment-result',
 } as const;
 

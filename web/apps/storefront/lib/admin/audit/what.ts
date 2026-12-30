@@ -96,7 +96,13 @@ const GROUPS: readonly Group[] = [
     acts: [
       {
         noun: 'an order',
-        actions: actionsOf('payment', 'cash_collected', 'refunded', 'refund_claim_resolved'),
+        actions: actionsOf(
+          'payment',
+          'cash_collected',
+          'approved',
+          'refunded',
+          'refund_claim_resolved',
+        ),
       },
     ],
   },

@@ -90,7 +90,8 @@ describe('AuthShell', () => {
     );
 
     expect(screen.getByText('Cold-chain delivery for doi and rosmalai')).toBeInTheDocument();
-    expect(screen.queryByText(/certified|same-day|member since/i)).not.toBeInTheDocument();
+    expect(screen.getByText('Pay in cash when your order arrives')).toBeInTheDocument();
+    expect(screen.queryByText(/certified|same-day|member since|bKash/i)).not.toBeInTheDocument();
     expect(screen.getByText('form')).toBeInTheDocument();
   });
 });

@@ -18,6 +18,9 @@ and settles them but never redefines them.
 - **State machine.** `ORDER_TRANSITIONS` in `order.constants.ts` is the only definition of
   what may follow what: `PLACED → CONFIRMED → PICKING → DISPATCHED → DELIVERED`, with
   `CANCELLED` and `REFUNDED` as terminal branches. Transitions are validated, not assigned.
+- **A held payment stops picking.** An order whose payment the provider warned about stays
+  `CONFIRMED` until staff approve the payment or cancel the order. See "A payment the provider
+  warned about" in the payment README.
 - **Checkout is one transaction.** The order, its lines, the stock holds, the mirrored
   `quantity_reserved` counters, the `RESERVED` movements, the opening event and the cart
   clear all commit together or not at all.
@@ -36,10 +39,10 @@ and settles them but never redefines them.
 The hold window depends on what the order is waiting for, which is not the same for every
 payment method:
 
-| Payment method                          | Hold       | Because                                                                                 |
-| --------------------------------------- | ---------- | --------------------------------------------------------------------------------------- |
-| `CASH_ON_DELIVERY`                      | 168 hours  | There is no payment step. The order waits on staff to confirm it, which can take a day. |
-| `BKASH` (and any future prepaid method) | 30 minutes | The customer is sitting at a payment screen.                                            |
+| Payment method                      | Hold       | Because                                                                                 |
+| ----------------------------------- | ---------- | --------------------------------------------------------------------------------------- |
+| `CASH_ON_DELIVERY`                  | 168 hours  | There is no payment step. The order waits on staff to confirm it, which can take a day. |
+| `BKASH`, `SSLCOMMERZ` (paid online) | 30 minutes | The customer is sitting at a payment screen.                                            |
 
 Applying the prepaid window to COD would release stock for perfectly good orders after half
 an hour and then sell those units twice. The COD window is a backstop against an order nobody

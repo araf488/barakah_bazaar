@@ -14,9 +14,10 @@ export interface ProblemRow {
 /** Each problem in the order it is shown, with its page. Undelivered messages have none yet. */
 const PROBLEM_PAGES: readonly { key: keyof Problems; href: string | null }[] = [
   { key: 'unconfirmed', href: ordersHref({ page: 1, status: 'PLACED' }) },
+  { key: 'heldPayments', href: ordersHref({ page: 1, paymentHeld: true }) },
   { key: 'pickingTooLong', href: ordersHref({ page: 1, status: 'PICKING' }) },
   { key: 'dispatchedTooLong', href: ordersHref({ page: 1, status: 'DISPATCHED' }) },
-  { key: 'unpaidBkash', href: ordersHref({ page: 1, status: 'PLACED' }) },
+  { key: 'unpaidOnline', href: ordersHref({ page: 1, status: 'PLACED' }) },
   { key: 'stuckRefunds', href: ledgerHref(STUCK_CLAIMS) },
   { key: 'failedMessages', href: null },
 ];

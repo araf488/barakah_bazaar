@@ -5,6 +5,9 @@ import { category } from '../../../test/fixtures';
 
 vi.mock('next-intl/server', () => ({ setRequestLocale: vi.fn() }));
 vi.mock('../../../lib/api/catalog', () => ({ fetchTopCategories: vi.fn() }));
+vi.mock('../../../lib/payments/shopOffer', () => ({
+  fetchTakesOnlinePayment: vi.fn(async () => true),
+}));
 
 const { default: HomePage } = await import('../page');
 const { setRequestLocale } = await import('next-intl/server');
@@ -48,6 +51,11 @@ describe('home page', () => {
     const [, tiles, arrivals] = sections(await render({}));
     expect(tiles?.props.categories).toBe(CATEGORIES);
     expect(arrivals?.props.categories).toBe(CATEGORIES);
+  });
+
+  it('tells the delivery facts whether the shop takes online payment', async () => {
+    const [, , , facts] = sections(await render({}));
+    expect(facts?.props.takesOnline).toBe(true);
   });
 
   it('applies the filter named in the query string', async () => {

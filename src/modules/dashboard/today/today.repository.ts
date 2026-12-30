@@ -3,13 +3,13 @@ import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import {
   NotificationStatus,
   OrderStatus,
-  PaymentMethod,
   PaymentStatus,
   Prisma,
   ReviewStatus,
 } from '../../../infra/prisma/prisma-client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
-import { Counted, splitTotal, unpaidBkash } from '../dashboard.sql';
+import { HOSTED_METHODS_SQL } from '../../payment/owed.sql';
+import { Counted, splitTotal, unpaidOnline } from '../dashboard.sql';
 
 export interface SlotRow {
   readonly id: string;
@@ -48,7 +48,9 @@ export interface ProblemCounts {
   readonly pickingTooLong: number;
   readonly dispatchedTooLong: number;
   readonly failedMessages: number;
-  readonly unpaidBkash: number;
+  readonly unpaidOnline: number;
+  /** Confirmed orders waiting for staff to approve their payment. */
+  readonly heldPayments: number;
 }
 
 export interface WaitingReviews {
@@ -64,14 +66,18 @@ const orderStatus = (status: OrderStatus): Prisma.Sql => Prisma.sql`${status}::"
 const messageStatus = (status: NotificationStatus): Prisma.Sql =>
   Prisma.sql`${status}::"NotificationStatus"`;
 
-/** Still in the hub, and someone can act on it. An unpaid bKash order cannot be confirmed. */
+/**
+ * Still in the hub, and someone can move it on: an unpaid online order cannot be confirmed, and one
+ * whose payment waits for approval cannot be picked.
+ */
 const toSend = (): Prisma.Sql => Prisma.sql`(
   o.status IN (
     ${orderStatus(OrderStatus.PLACED)},
     ${orderStatus(OrderStatus.CONFIRMED)},
     ${orderStatus(OrderStatus.PICKING)}
   )
-  AND NOT ${unpaidBkash()}
+  AND NOT ${unpaidOnline()}
+  AND o.payment_held_at IS NULL
 )`;
 
 /** When the order last entered this status. One with no history falls back to when it was placed. */
@@ -147,7 +153,7 @@ export class TodayRepository {
           (SELECT COUNT(*)::int FROM orders o
             WHERE o.status = ${orderStatus(OrderStatus.PLACED)}
               AND o.placed_at < ${cutoffs.unconfirmedBefore}
-              AND NOT ${unpaidBkash()}) AS unconfirmed,
+              AND NOT ${unpaidOnline()}) AS unconfirmed,
           (SELECT COUNT(*)::int FROM orders o
             WHERE o.status = ${orderStatus(OrderStatus.PICKING)}
               AND ${enteredAt(OrderStatus.PICKING)} < ${cutoffs.pickingBefore})
@@ -164,9 +170,12 @@ export class TodayRepository {
               AND n.created_at > ${cutoffs.failedAfter}) AS "failedMessages",
           (SELECT COUNT(*)::int FROM orders o
             WHERE o.status = ${orderStatus(OrderStatus.PLACED)}
-              AND o.payment_method::text = ${PaymentMethod.BKASH}
+              AND o.payment_method::text IN (${HOSTED_METHODS_SQL})
               AND o.payment_status::text = ${PaymentStatus.PENDING}
-              AND o.placed_at < ${cutoffs.unpaidBefore}) AS "unpaidBkash"`);
+              AND o.placed_at < ${cutoffs.unpaidBefore}) AS "unpaidOnline",
+          (SELECT COUNT(*)::int FROM orders o
+            WHERE o.status = ${orderStatus(OrderStatus.CONFIRMED)}
+              AND o.payment_held_at IS NOT NULL) AS "heldPayments"`);
 
       return counts;
     } catch (error) {

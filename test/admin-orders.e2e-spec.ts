@@ -17,7 +17,7 @@ import {
   seedVerifiedUser,
   testPrisma,
 } from './support/auth-fixtures';
-import { clearStore, placeBkashOrder, seedStore } from './support/order-fixtures';
+import { clearStore, placeOrder, seedStore } from './support/order-fixtures';
 
 // Same module-scope environment as the other e2e suites: ConfigModule validates it when
 // app.module.ts is imported.
@@ -108,7 +108,12 @@ describe('Admin order routes (end to end)', () => {
     const { variant } = await seedStore(prisma);
     await seedVerifiedUser(prisma, { email: CUSTOMER_EMAIL, password: PASSWORD });
     const tokens = await loginAs(app, CUSTOMER_EMAIL, PASSWORD, DEVICE);
-    return placeBkashOrder(app, { accessToken: tokens.accessToken, deviceId: DEVICE }, variant.id);
+    return placeOrder(
+      app,
+      { accessToken: tokens.accessToken, deviceId: DEVICE },
+      { variantId: variant.id, quantity: 1 },
+      'CASH_ON_DELIVERY',
+    );
   };
 
   const list = (headers: Record<string, string>, search: string) =>

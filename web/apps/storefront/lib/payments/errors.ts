@@ -1,11 +1,11 @@
 /** Message keys under `payment.errors`. */
 export type PaymentErrorKey =
-  | 'notBkash'
+  | 'notOnline'
   | 'notPayable'
   | 'alreadyPaid'
   | 'windowClosed'
   | 'tooManyAttempts'
-  | 'bkashUnavailable'
+  | 'onlineUnavailable'
   | 'gateway'
   | 'cannotSwitch'
   | 'tooFast'
@@ -16,12 +16,12 @@ export type PaymentErrorKey =
 
 /** Every key, for checking a key that arrives in a URL. */
 export const PAYMENT_ERROR_KEYS: readonly PaymentErrorKey[] = [
-  'notBkash',
+  'notOnline',
   'notPayable',
   'alreadyPaid',
   'windowClosed',
   'tooManyAttempts',
-  'bkashUnavailable',
+  'onlineUnavailable',
   'gateway',
   'cannotSwitch',
   'tooFast',
@@ -37,13 +37,13 @@ export const PAYMENT_ERROR_KEYS: readonly PaymentErrorKey[] = [
  * or 503, so only the message tells them apart. Checked in order; the first match wins.
  */
 const MESSAGE_FRAGMENTS: ReadonlyArray<readonly [string, PaymentErrorKey]> = [
-  ['not paid by bKash', 'notBkash'],
+  ['not paid online', 'notOnline'],
   ['can no longer be paid', 'notPayable'],
   ['already been paid', 'alreadyPaid'],
   ['time to pay for this order has passed', 'windowClosed'],
-  ['limit of bKash payment attempts', 'tooManyAttempts'],
-  ['bKash payment is not available', 'bkashUnavailable'],
-  ['bKash could not start the payment', 'gateway'],
+  ['limit of online payment attempts', 'tooManyAttempts'],
+  ['Online payment is not available', 'onlineUnavailable'],
+  ['online payment could not be started', 'gateway'],
   ['can no longer switch to cash on delivery', 'cannotSwitch'],
 ];
 

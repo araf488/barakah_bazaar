@@ -207,7 +207,8 @@ describe('Dashboard today sections (end to end)', () => {
         pickingTooLong: 0,
         dispatchedTooLong: 0,
         failedMessages: 0,
-        unpaidBkash: 0,
+        unpaidOnline: 0,
+        heldPayments: 0,
         stuckRefunds: 0,
       });
       const none = { total: 0, items: [] };
@@ -246,6 +247,14 @@ describe('Dashboard today sections (end to end)', () => {
       await seed('sent', { ...slot(morning.id, 0), status: 'DISPATCHED' });
       await seed('cancelled', { ...slot(morning.id, 0), status: 'CANCELLED' });
       await seed('bKash unpaid', { ...slot(morning.id, 0), paymentMethod: 'BKASH' });
+      await seed('SSLCommerz unpaid', { ...slot(morning.id, 0), paymentMethod: 'SSLCOMMERZ' });
+      await seed('payment to check', {
+        ...slot(morning.id, 0),
+        status: 'CONFIRMED',
+        paymentMethod: 'SSLCOMMERZ',
+        paymentStatus: 'PAID',
+        paymentHeldAt: minutesAgo(1),
+      });
       await seed('bKash paid', {
         ...slot(evening.id, 0),
         paymentMethod: 'BKASH',
@@ -279,9 +288,10 @@ describe('Dashboard today sections (end to end)', () => {
         false,
         false,
       ]);
-      // Morning holds the two open orders, the sent one and the unpaid one. Only two are to send.
+      // Morning holds the two open orders, the sent one, the two unpaid ones and the one
+      // whose payment is to be checked. Only two are to send.
       expect(slots).toEqual([
-        expect.objectContaining({ id: morning.id, booked: 4, open: 2, capacity: 20 }),
+        expect.objectContaining({ id: morning.id, booked: 6, open: 2, capacity: 20 }),
         expect.objectContaining({ id: evening.id, booked: 2, open: 2 }),
       ]);
     });
@@ -375,12 +385,17 @@ describe('Dashboard today sections (end to end)', () => {
       await inStatusFor('DISPATCHED', 361);
       await seedOrder({ ...bkash, placedAt: minutesAgo(14) });
       await seedOrder({ ...bkash, placedAt: minutesAgo(16) });
+      await seedOrder({ paymentMethod: 'SSLCOMMERZ', placedAt: minutesAgo(16) });
       // Never paid and since cancelled: nothing left to chase.
       await seedOrder({ ...bkash, placedAt: minutesAgo(500), status: 'CANCELLED' });
       await seedMessage('FAILED', 24 * 60 - 1);
       await seedMessage('ABANDONED', 60);
       await seedMessage('FAILED', 24 * 60 + 1);
       await seedMessage('SENT', 60);
+      const held = { paymentStatus: 'PAID', paymentHeldAt: minutesAgo(1) } as const;
+      await seedOrder({ ...bkash, ...held, status: 'CONFIRMED' });
+      // Cancelled instead of approved: nobody has to look at it any more.
+      await seedOrder({ ...bkash, ...held, status: 'CANCELLED' });
       const refunded = await seedOrder({ ...bkash, status: 'CANCELLED', paymentStatus: 'PAID' });
       await prisma.paymentTransaction.createMany({
         data: [1, 3].map((minutes) => ({
@@ -405,7 +420,7 @@ describe('Dashboard today sections (end to end)', () => {
         dispatchedTooLong: 1,
         failedMessages: 2,
       };
-      expect(ops.body).toEqual({ ...shared, unpaidBkash: 1, stuckRefunds: 1 });
+      expect(ops.body).toEqual({ ...shared, unpaidOnline: 2, heldPayments: 1, stuckRefunds: 1 });
       expect(support.body).toEqual(shared);
     });
   });

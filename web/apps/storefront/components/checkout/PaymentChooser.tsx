@@ -1,30 +1,54 @@
-import { Banknote, Smartphone } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { formatPoysha } from '@barakah/ui';
+import { Banknote, CreditCard, Smartphone } from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
 
-import type { PaymentMethod } from '../../lib/checkout/api';
+import type { OnlineAmountRange } from '../../lib/payments/api';
+import type { OrderPaymentChoice } from '../../lib/payments/methods';
 import { CASH_ON_DELIVERY } from '../../lib/payments/rules';
 import { PLACE_ORDER_FORM_ID } from './formId';
 
-/** A phone for the mobile wallet, banknotes for cash: what each method asks the shopper to hold. */
-const ICON = { CASH_ON_DELIVERY: Banknote, BKASH: Smartphone } as const;
-const LABEL_KEY = { CASH_ON_DELIVERY: 'cod', BKASH: 'bkash' } as const;
-const HINT_KEY = { CASH_ON_DELIVERY: 'codHint', BKASH: 'bkashHint' } as const;
+/** Banknotes for cash, a phone for the bKash wallet, a card for the page that takes several ways. */
+const ICON = { CASH_ON_DELIVERY: Banknote, BKASH: Smartphone, SSLCOMMERZ: CreditCard } as const;
+const LABEL_KEY = { CASH_ON_DELIVERY: 'cod', BKASH: 'bkash', SSLCOMMERZ: 'online' } as const;
+const HINT_KEY = {
+  CASH_ON_DELIVERY: 'codHint',
+  BKASH: 'bkashHint',
+  SSLCOMMERZ: 'onlineHint',
+} as const;
+
+/** Why paying online is missing for this order, so the shopper does not go looking for it. */
+function OutsideRange({ range }: { range: OnlineAmountRange }) {
+  const t = useTranslations('checkout');
+  const locale = useLocale();
+  return (
+    <p className="text-sm text-subtle">
+      {t('onlineRange', {
+        min: formatPoysha(range.minPoysha, locale),
+        max: formatPoysha(range.maxPoysha, locale),
+      })}
+    </p>
+  );
+}
 
 /**
  * How the shopper pays. With cash on delivery the only method on offer there is nothing to choose,
- * so it is stated; otherwise each method is a radio joined to the place-order form, cash first.
+ * so it is stated, with the reason when only this order's total rules paying online out; otherwise
+ * each method is a radio joined to the place-order form, cash first.
  */
-export function PaymentChooser({ methods }: { methods: readonly PaymentMethod[] }) {
+export function PaymentChooser({ methods, outsideRange }: OrderPaymentChoice) {
   const t = useTranslations('checkout');
   if (methods.length <= 1) {
     return (
-      <p className="flex items-center gap-3 rounded-2xl border-2 border-brand bg-white p-4">
-        <Banknote aria-hidden="true" size={22} className="shrink-0 text-brand" />
-        <span>
-          <span className="block font-semibold text-ink">{t('cod')}</span>
-          <span className="block text-sm text-subtle">{t('codHint')}</span>
-        </span>
-      </p>
+      <div className="space-y-2">
+        <p className="flex items-center gap-3 rounded-2xl border-2 border-brand bg-white p-4">
+          <Banknote aria-hidden="true" size={22} className="shrink-0 text-brand" />
+          <span>
+            <span className="block font-semibold text-ink">{t('cod')}</span>
+            <span className="block text-sm text-subtle">{t('codHint')}</span>
+          </span>
+        </p>
+        {outsideRange ? <OutsideRange range={outsideRange} /> : null}
+      </div>
     );
   }
   return (

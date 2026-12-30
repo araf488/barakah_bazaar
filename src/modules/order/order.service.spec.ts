@@ -18,6 +18,7 @@ import { DeliveryService } from '../delivery/delivery.service';
 import { PromotionService } from '../promotion/promotion.service';
 import { NotificationService } from '../notification/notification.service';
 import { CheckoutSources } from './checkout-sources';
+import { PaymentOptions } from './payment-options';
 import { OrderRepository, StockShortfall } from './order.repository';
 import { OrderService } from './order.service';
 
@@ -63,6 +64,7 @@ const order = (overrides = {}) => ({
   status: OrderStatus.PLACED,
   paymentMethod: PaymentMethod.CASH_ON_DELIVERY,
   paymentStatus: 'PENDING',
+  paymentHeldAt: null,
   warehouseId: 'wh-1',
   recipientName: 'Rahim',
   phone: '+8801712345678',
@@ -98,6 +100,7 @@ describe('OrderService', () => {
   let cartRepository: Record<string, jest.Mock>;
   let addressRepository: Record<string, jest.Mock>;
   let inventoryRepository: Record<string, jest.Mock>;
+  let paymentOptions: { refusalFor: jest.Mock };
   let authService: { resolveActiveUserId: jest.Mock };
   let notifications: { notifyOrderStatus: jest.Mock };
   let delivery: { resolveFee: jest.Mock; assertSlotBookable: jest.Mock; listSlots: jest.Mock };
@@ -114,6 +117,7 @@ describe('OrderService', () => {
       transition: jest.fn().mockResolvedValue(order({ status: OrderStatus.CONFIRMED })),
       holdActive: jest.fn().mockResolvedValue(true),
       hasCapturedCharge: jest.fn().mockResolvedValue(false),
+      findRefundOnItsWay: jest.fn().mockResolvedValue(0n),
       switchToCod: jest
         .fn()
         .mockResolvedValue(order({ paymentMethod: PaymentMethod.CASH_ON_DELIVERY })),
@@ -137,6 +141,7 @@ describe('OrderService', () => {
         return hubs.flatMap(({ id }) => variantIds.map((variantId) => sellable(id, 50, variantId)));
       }),
     };
+    paymentOptions = { refusalFor: jest.fn().mockReturnValue(null) };
     authService = {
       resolveActiveUserId: jest.fn().mockResolvedValue({ ok: true, data: 'user-1' }),
     };
@@ -158,6 +163,7 @@ describe('OrderService', () => {
         cartRepository as unknown as CartRepository,
         addressRepository as unknown as AddressRepository,
         inventoryRepository as unknown as InventoryRepository,
+        paymentOptions as unknown as PaymentOptions,
       ),
       authService as unknown as AuthService,
       notifications as unknown as NotificationService,
@@ -207,6 +213,53 @@ describe('OrderService', () => {
         status: HttpStatus.NOT_FOUND,
         message: 'That delivery address is no longer available.',
       });
+      expect(repository.place).not.toHaveBeenCalled();
+    });
+
+    it('asks whether the method takes the final total, and places the order when it does', async () => {
+      promotions.apply.mockResolvedValue({
+        ok: true,
+        data: { discountPoysha: 6000n, promotion: { id: 'promo-1' } },
+      });
+
+      const result = await service.placeOrder(
+        customer,
+        placeDto({ paymentMethod: PaymentMethod.SSLCOMMERZ, promotionCode: 'EID' }),
+      );
+
+      expect(result.ok).toBe(true);
+      expect(paymentOptions.refusalFor).toHaveBeenCalledWith('SSLCOMMERZ', 250000n);
+      expect(repository.place).toHaveBeenCalledWith(
+        expect.objectContaining({ paymentMethod: 'SSLCOMMERZ', totalPoysha: 250000n }),
+      );
+    });
+
+    it('takes an order that names no method as cash on delivery', async () => {
+      await service.placeOrder(customer, placeDto());
+
+      expect(paymentOptions.refusalFor).toHaveBeenCalledWith('CASH_ON_DELIVERY', 256000n);
+    });
+
+    it('writes no order when its payment method is refused', async () => {
+      const refusal = { ok: false, status: HttpStatus.CONFLICT, message: 'Not that method.' };
+      paymentOptions.refusalFor.mockReturnValue(refusal);
+
+      const result = await service.placeOrder(
+        customer,
+        placeDto({ paymentMethod: PaymentMethod.SSLCOMMERZ }),
+      );
+
+      expect(result).toEqual(refusal);
+      expect(repository.place).not.toHaveBeenCalled();
+      expect(notifications.notifyOrderStatus).not.toHaveBeenCalled();
+    });
+
+    it('answers 503 when the address cannot be read', async () => {
+      addressRepository.findOneForUser.mockResolvedValue(null);
+
+      const result = await service.placeOrder(customer, placeDto());
+
+      expect(!result.ok && result.status).toBe(HttpStatus.SERVICE_UNAVAILABLE);
       expect(repository.place).not.toHaveBeenCalled();
     });
 
@@ -343,13 +396,17 @@ describe('OrderService', () => {
       expect(repository.transition).toHaveBeenCalledWith('ord-1', from, to, 'user-1', null);
     });
 
-    describe('confirming a bKash order (M-13)', () => {
-      it.each(['PENDING', 'FAILED', 'REFUNDED'])(
-        'refuses PLACED → CONFIRMED on a bKash order whose payment is %s, moving nothing',
-        async (paymentStatus) => {
-          repository.findById.mockResolvedValue(
-            order({ paymentMethod: PaymentMethod.BKASH, paymentStatus }),
-          );
+    describe('confirming an order paid online (M-13)', () => {
+      it.each([
+        ['BKASH', 'PENDING'],
+        ['BKASH', 'FAILED'],
+        ['BKASH', 'REFUNDED'],
+        ['SSLCOMMERZ', 'PENDING'],
+        ['SSLCOMMERZ', 'FAILED'],
+      ])(
+        'refuses PLACED → CONFIRMED on a %s order whose payment is %s, moving nothing',
+        async (paymentMethod, paymentStatus) => {
+          repository.findById.mockResolvedValue(order({ paymentMethod, paymentStatus }));
 
           const result = await service.transitionOrder(staff, 'ord-1', {
             status: OrderStatus.CONFIRMED,
@@ -359,31 +416,32 @@ describe('OrderService', () => {
             ok: false,
             status: HttpStatus.CONFLICT,
             message:
-              'A bKash order is confirmed when its payment arrives. Wait for the payment, or have the customer switch it to cash on delivery.',
+              'An order paid online is confirmed when its payment arrives. Wait for the payment, or have the customer switch it to cash on delivery.',
           });
           expect(repository.transition).not.toHaveBeenCalled();
           expect(notifications.notifyOrderStatus).not.toHaveBeenCalled();
         },
       );
 
-      it('lets staff confirm a paid bKash order', async () => {
-        repository.findById.mockResolvedValue(
-          order({ paymentMethod: PaymentMethod.BKASH, paymentStatus: 'PAID' }),
-        );
+      it.each(['BKASH', 'SSLCOMMERZ'])(
+        'lets staff confirm a paid %s order',
+        async (paymentMethod) => {
+          repository.findById.mockResolvedValue(order({ paymentMethod, paymentStatus: 'PAID' }));
 
-        const result = await service.transitionOrder(staff, 'ord-1', {
-          status: OrderStatus.CONFIRMED,
-        });
+          const result = await service.transitionOrder(staff, 'ord-1', {
+            status: OrderStatus.CONFIRMED,
+          });
 
-        expect(result.ok).toBe(true);
-        expect(repository.transition).toHaveBeenCalledWith(
-          'ord-1',
-          OrderStatus.PLACED,
-          OrderStatus.CONFIRMED,
-          'user-1',
-          null,
-        );
-      });
+          expect(result.ok).toBe(true);
+          expect(repository.transition).toHaveBeenCalledWith(
+            'ord-1',
+            OrderStatus.PLACED,
+            OrderStatus.CONFIRMED,
+            'user-1',
+            null,
+          );
+        },
+      );
 
       it('leaves a cash on delivery order unaffected', async () => {
         repository.findById.mockResolvedValue(order({ paymentStatus: 'PENDING' }));
@@ -405,6 +463,55 @@ describe('OrderService', () => {
         });
 
         expect(result.ok).toBe(true);
+      });
+    });
+
+    describe('an order whose payment waits for approval', () => {
+      const held = (status: OrderStatus = OrderStatus.CONFIRMED) =>
+        order({
+          status,
+          paymentMethod: PaymentMethod.SSLCOMMERZ,
+          paymentStatus: 'PAID',
+          paymentHeldAt: new Date(),
+        });
+
+      it('is not picked', async () => {
+        repository.findById.mockResolvedValue(held());
+
+        const result = await service.transitionOrder(staff, 'ord-1', {
+          status: OrderStatus.PICKING,
+        });
+
+        expect(result).toEqual({
+          ok: false,
+          status: HttpStatus.CONFLICT,
+          message:
+            'This payment needs a check before the order is picked. Approve the payment, or cancel the order to refund it.',
+        });
+        expect(repository.transition).not.toHaveBeenCalled();
+        expect(notifications.notifyOrderStatus).not.toHaveBeenCalled();
+      });
+
+      it('can still be cancelled', async () => {
+        repository.findById.mockResolvedValue(held());
+
+        const result = await service.transitionOrder(staff, 'ord-1', {
+          status: OrderStatus.CANCELLED,
+        });
+
+        expect(result.ok).toBe(true);
+      });
+
+      it.each([
+        ['true while it is confirmed', held(), true],
+        ['false once it is cancelled', held(OrderStatus.CANCELLED), false],
+        ['false for any other order', order({ status: OrderStatus.CONFIRMED }), false],
+      ])('is told to staff as paymentHeld: %s', async (_case, found, paymentHeld) => {
+        repository.findById.mockResolvedValue(found);
+
+        const result = await service.getOrderForStaff('ord-1');
+
+        expect(result.ok && result.data.paymentHeld).toBe(paymentHeld);
       });
     });
 
@@ -1143,7 +1250,9 @@ describe('OrderService', () => {
       jest.useRealTimers();
     });
 
-    it('switches a payable bKash order and answers the updated order', async () => {
+    it.each(['BKASH', 'SSLCOMMERZ'])('switches a payable %s order', async (paymentMethod) => {
+      repository.findForUser.mockResolvedValue(bkashOrder({ paymentMethod }));
+
       const result = await service.switchToCod(customer, 'ord-1');
 
       expect(result.ok && result.data).toMatchObject({
@@ -1168,7 +1277,7 @@ describe('OrderService', () => {
       expect(notifications.notifyOrderStatus).not.toHaveBeenCalled();
     });
 
-    it('refuses an order that is not paid by bKash', async () => {
+    it('refuses an order that is already cash on delivery', async () => {
       repository.findForUser.mockResolvedValue(
         bkashOrder({ paymentMethod: PaymentMethod.CASH_ON_DELIVERY }),
       );
@@ -1346,6 +1455,22 @@ describe('OrderService', () => {
       expect(where()).toMatchObject({ status: OrderStatus.PLACED });
     });
 
+    it('narrows to payments waiting for approval, whatever else is asked for', async () => {
+      await service.listAllOrders(
+        Object.assign(new AdminOrderQueryDto(), {
+          paymentHeld: true,
+          status: OrderStatus.PICKING,
+          search: 'Rahim',
+        }),
+      );
+
+      expect(where()).toMatchObject({
+        status: OrderStatus.PICKING,
+        AND: { status: 'CONFIRMED', paymentHeldAt: { not: null } },
+      });
+      expect(where().OR).toHaveLength(2);
+    });
+
     it('shows staff one order with its history', async () => {
       const result = await service.getOrderForStaff('order-1');
 
@@ -1375,6 +1500,57 @@ describe('OrderService', () => {
         status: HttpStatus.INTERNAL_SERVER_ERROR,
       });
       expect(logger.error.mock.calls.at(-1)?.[0]).toMatchObject({ orderId: 'order-1' });
+    });
+  });
+
+  describe('getMyOrder', () => {
+    it('says how much money is on its way back', async () => {
+      repository.findRefundOnItsWay.mockResolvedValue(256000n);
+
+      const result = await service.getMyOrder(customer, 'ord-1');
+
+      expect(result).toMatchObject({ ok: true, data: { refundOnItsWayPoysha: 256000 } });
+      expect(repository.findForUser).toHaveBeenCalledWith('user-1', 'ord-1');
+      expect(repository.findRefundOnItsWay).toHaveBeenCalledWith('ord-1');
+    });
+
+    it('says zero when nothing is', async () => {
+      const result = await service.getMyOrder(customer, 'ord-1');
+
+      expect(result).toMatchObject({ ok: true, data: { refundOnItsWayPoysha: 0 } });
+    });
+
+    it('still shows the order when only the refund could not be read, leaving the figure out', async () => {
+      repository.findRefundOnItsWay.mockResolvedValue(null);
+
+      const result = await service.getMyOrder(customer, 'ord-1');
+
+      expect(result).toMatchObject({ ok: true, data: { id: 'ord-1' } });
+      expect(result.ok && 'refundOnItsWayPoysha' in result.data).toBe(false);
+    });
+
+    it.each([
+      ['missing, or somebody else’s', undefined, HttpStatus.NOT_FOUND],
+      ['unreadable', null, HttpStatus.SERVICE_UNAVAILABLE],
+    ])('asks nothing about money on an order that is %s', async (_case, found, status) => {
+      repository.findForUser.mockResolvedValue(found);
+
+      const result = await service.getMyOrder(customer, 'ord-1');
+
+      expect(result).toMatchObject({ ok: false, status });
+      expect(repository.findRefundOnItsWay).not.toHaveBeenCalled();
+    });
+
+    it('answers 500 and logs when something throws', async () => {
+      repository.findRefundOnItsWay.mockRejectedValue(new Error('boom'));
+
+      const result = await service.getMyOrder(customer, 'ord-1');
+
+      expect(result).toMatchObject({ ok: false, status: HttpStatus.INTERNAL_SERVER_ERROR });
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.objectContaining({ orderId: 'ord-1' }),
+        'Exception occurred in OrderService.getMyOrder',
+      );
     });
   });
 });

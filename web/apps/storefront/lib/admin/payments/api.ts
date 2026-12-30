@@ -8,6 +8,8 @@ import { staffCaller } from '../session';
 // The staff payment routes (src/modules/payment/admin-payment.controller.ts).
 
 export type TransactionDirection = 'CHARGE' | 'REFUND';
+/** Where an online refund that is not finished stands. Only `NEEDS_CHECK` is for a person to settle. */
+export type RefundProgress = 'ON_ITS_WAY' | 'NEEDS_CHECK';
 export type TransactionStatus = 'PENDING' | 'CAPTURED' | 'FAILED' | 'CANCELLED';
 
 /** One ledger row. Amounts are always positive; the direction says which way money went. */
@@ -21,6 +23,8 @@ export interface PaymentTransaction {
   gatewayReference: string | null;
   gatewayTransactionId: string | null;
   failureReason: string | null;
+  /** Set only on an unfinished online refund. */
+  refundProgress: RefundProgress | null;
   capturedAt: string | null;
   createdAt: string;
 }
@@ -46,6 +50,7 @@ export interface LedgerQuery {
   page: number;
   status?: TransactionStatus;
   direction?: TransactionDirection;
+  refundProgress?: RefundProgress;
 }
 
 export type ClaimOutcome = 'refunded' | 'not-refunded';
@@ -81,6 +86,9 @@ export const listLedger = cache(async (query: LedgerQuery): Promise<Loaded<Payme
   if (query.direction) {
     params.set('direction', query.direction);
   }
+  if (query.refundProgress) {
+    params.set('refundProgress', query.refundProgress);
+  }
   return callApi<PaymentPage>('GET', `${ADMIN_PAYMENTS_PATH}?${params}`, caller);
 });
 
@@ -106,6 +114,8 @@ export const staffPaymentsApi = {
       ...(amountPoysha === null ? {} : { amountPoysha }),
       ...(reason ? { reason } : {}),
     }),
+  approve: (caller: CallerContext, orderId: string) =>
+    callApiExplained<PaymentTransaction>('POST', `${orderPath(orderId)}/approval`, caller),
   resolveClaim: (
     caller: CallerContext,
     claimId: string,

@@ -125,9 +125,9 @@ describe('ProblemsCard', () => {
     expect(
       screen.getByRole('link', { name: '3 orders not confirmed after 30 minutes' }),
     ).toHaveAttribute('href', '/admin/orders?status=PLACED');
-    expect(screen.getByRole('link', { name: '1 bKash refund stuck' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '1 refund to check' })).toHaveAttribute(
       'href',
-      '/admin/payments?status=PENDING&direction=REFUND',
+      '/admin/payments?status=PENDING&direction=REFUND&refundProgress=NEEDS_CHECK',
     );
     expect(screen.getAllByRole('listitem')).toHaveLength(3);
     expect(screen.getAllByRole('listitem')[2]).toHaveTextContent(

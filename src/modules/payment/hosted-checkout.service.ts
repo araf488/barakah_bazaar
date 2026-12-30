@@ -7,6 +7,7 @@ import {
   ErrorMessages,
   formatMessage,
 } from '../../common/constants/error-messages.constants';
+import { Money } from '../../common/money/money';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { ServiceResponse, serviceFail, serviceOk } from '../../common/types/service-response';
 import { AppConfigService } from '../../config';
@@ -21,10 +22,21 @@ import { AuthService } from '../auth/auth.service';
 import { NotificationService } from '../notification/notification.service';
 import { OrderConstants } from '../order/order.constants';
 import { OrderRepository, OrderWithDetail } from '../order/order.repository';
-import { BkashCheckoutStartedDto, PaymentMethodsDto } from './dto/bkash.dto';
 import {
-  BkashOutcome,
-  BkashOutcomeWord,
+  CheckoutStartedDto,
+  NotificationReceivedDto,
+  PaymentMethodsDto,
+} from './dto/hosted-checkout.dto';
+import {
+  HOSTED_PAYMENTS,
+  HostedPaymentMethod,
+  hostedMethodFor,
+  hostedProfileOf,
+  isHostedMethod,
+} from './hosted-payment';
+import {
+  PaymentOutcome,
+  PaymentOutcomeWord,
   PaymentConstants,
   PaymentMessages,
   PaymentTokens,
@@ -44,33 +56,39 @@ import { CheckoutOutcome, GatewayRefundResult, PaymentGateway } from './ports/pa
 
 /** What the callback tells the storefront: how the payment ended, and which order it was. */
 export interface CallbackResult {
-  outcome: BkashOutcomeWord;
-  /** Null when no attempt could be found for the `paymentID`, so there is nothing to quote. */
+  outcome: PaymentOutcomeWord;
+  /** Null when no attempt could be found for the payment id, so there is nothing to quote. */
   orderNumber: string | null;
 }
 
 type CompletedOutcome = Extract<CheckoutOutcome, { kind: 'completed' }>;
 
-/** The order fields a bKash payment is checked against. */
+/** The order fields an online payment is checked against. */
 type PayableOrder = Pick<
   OrderWithDetail,
   'id' | 'orderNumber' | 'status' | 'paymentMethod' | 'paymentStatus' | 'totalPoysha'
 >;
 
-/** Seconds a bKash attempt stays open: what the customer is told, and how far the hold moves. */
+/** The order fields a provider may ask for about the customer. */
+type OrderRecipient = Pick<
+  OrderWithDetail,
+  'recipientName' | 'phone' | 'addressLine' | 'district' | 'postCode'
+>;
+
+/** Seconds an online attempt stays open: what the customer is told, and how far the hold moves. */
 const ATTEMPT_WINDOW_SECONDS =
-  PaymentConstants.BkashAttemptWindowMinutes * PaymentConstants.SecondsPerMinute;
+  PaymentConstants.AttemptWindowMinutes * PaymentConstants.SecondsPerMinute;
 
 /**
- * bKash Tokenized Checkout: starting a payment, settling what bKash says happened, and giving
- * back money an order could not keep.
+ * Checkout on a payment provider's own page: starting a payment, settling what the provider says
+ * happened, and giving back money an order could not keep.
  *
  * `settle` is the single path an outcome takes, whether the customer's browser brought it back
- * through the callback or the reconciliation sweep asked bKash. Every step is conditional in the
- * repository, so a replayed or concurrent outcome changes nothing the first one did not.
+ * through the callback or the reconciliation sweep asked the provider. Every step is conditional in
+ * the repository, so a replayed or concurrent outcome changes nothing the first one did not.
  */
 @Injectable()
-export class BkashCheckoutService {
+export class HostedCheckoutService {
   constructor(
     private readonly payments: PaymentRepository,
     private readonly orders: OrderRepository,
@@ -78,42 +96,52 @@ export class BkashCheckoutService {
     private readonly notifications: NotificationService,
     private readonly authService: AuthService,
     @Inject(ConfigService) private readonly config: AppConfigService,
-    @InjectPinoLogger(BkashCheckoutService.name) private readonly logger: PinoLogger,
+    @InjectPinoLogger(HostedCheckoutService.name) private readonly logger: PinoLogger,
   ) {}
 
   /**
-   * The payment methods checkout may offer: cash on delivery always, bKash only when a real gateway
-   * is configured. Offering bKash under the noop gateway would place orders that can never be
-   * paid, because every start is refused with `BkashUnavailable`.
+   * The payment methods checkout may offer: cash on delivery always, the online one only when a
+   * real gateway is configured. Offering it under the noop gateway would place orders that can
+   * never be paid, because every start is refused with `OnlinePaymentUnavailable`.
    */
   availableMethods(): ServiceResponse<PaymentMethodsDto> {
     try {
-      const bkashLive =
-        this.config.get('PAYMENT_PROVIDER', { infer: true }) !== PaymentConstants.NoopProvider;
+      const online = this.configuredMethod();
+      if (online === null) {
+        return serviceOk({ methods: [PaymentMethod.CASH_ON_DELIVERY] });
+      }
+
+      const range = HOSTED_PAYMENTS[online].amountRange;
       return serviceOk({
-        methods: bkashLive
-          ? [PaymentMethod.CASH_ON_DELIVERY, PaymentMethod.BKASH]
-          : [PaymentMethod.CASH_ON_DELIVERY],
+        methods: [PaymentMethod.CASH_ON_DELIVERY, online],
+        ...(range
+          ? {
+              onlineAmountRange: {
+                minPoysha: Money.toJsonNumber(range.minPoysha),
+                maxPoysha: Money.toJsonNumber(range.maxPoysha),
+              },
+            }
+          : {}),
       });
     } catch (error) {
       this.logger.error(
         { err: error },
-        'Exception occurred in BkashCheckoutService.availableMethods',
+        'Exception occurred in HostedCheckoutService.availableMethods',
       );
       return serviceFail(HttpStatus.INTERNAL_SERVER_ERROR, ErrorMessages.UnexpectedError);
     }
   }
 
   /**
-   * Starts a bKash payment for the customer's own order (spec §4): resolves the caller as an
+   * Starts an online payment for the customer's own order (spec §4): resolves the caller as an
    * active user like every other order route, checks the order can still be paid and has not hit
-   * its attempt cap, asks bKash for a hosted checkout, and opens the attempt with the stock hold
-   * stretched to cover it. The response carries only where to go and for how long.
+   * its attempt cap, asks the provider for a hosted checkout, and opens the attempt with the stock
+   * hold stretched to cover it. The response carries only where to go and for how long.
    */
   async start(
     user: AuthenticatedUser,
     orderId: string,
-  ): Promise<ServiceResponse<BkashCheckoutStartedDto>> {
+  ): Promise<ServiceResponse<CheckoutStartedDto>> {
     try {
       const owner = await this.authService.resolveActiveUserId(user);
       if (!owner.ok) {
@@ -134,26 +162,31 @@ export class BkashCheckoutService {
         );
       }
 
+      const method = order.paymentMethod;
+      if (!isHostedMethod(method)) {
+        return serviceFail(HttpStatus.CONFLICT, PaymentMessages.NotOnlineOrder);
+      }
+
       const refusal = await this.refusalFor(order);
       if (refusal) {
         return refusal;
       }
 
-      return await this.open(order);
+      return await this.open(order, method, user.email);
     } catch (error) {
       this.logger.error(
         { err: error, orderId },
-        'Exception occurred in BkashCheckoutService.start',
+        'Exception occurred in HostedCheckoutService.start',
       );
       return serviceFail(HttpStatus.INTERNAL_SERVER_ERROR, ErrorMessages.UnexpectedError);
     }
   }
 
   /**
-   * Everything the browser callback does (spec §4): finds the attempt by bKash's `paymentID`,
-   * answers a terminal attempt from the ledger, otherwise asks bKash and settles. The query
+   * Everything the browser callback does (spec §4): finds the attempt by the provider's payment id,
+   * answers an attempt that is over from the ledger, otherwise asks the provider and settles. The query
    * string only picks the call: `status` of `success` executes the payment, anything else reads
-   * it. The outcome always comes from bKash and the ledger.
+   * it. The outcome always comes from the provider and the ledger.
    *
    * Never throws. An unknown id or a failed lookup is `failed` with no order. Once the attempt
    * is found, a fault decides nothing, so it reads `pending` and the sweep finishes the job.
@@ -163,7 +196,7 @@ export class BkashCheckoutService {
       const found = await this.payments.findAttemptWithOrderNumber(paymentId);
 
       if (!found) {
-        return { outcome: BkashOutcome.Failed, orderNumber: null };
+        return { outcome: PaymentOutcome.Failed, orderNumber: null };
       }
 
       return {
@@ -173,66 +206,142 @@ export class BkashCheckoutService {
     } catch (error) {
       this.logger.error(
         { err: error },
-        'Exception occurred in BkashCheckoutService.handleCallback',
+        'Exception occurred in HostedCheckoutService.handleCallback',
       );
-      return { outcome: BkashOutcome.Failed, orderNumber: null };
+      return { outcome: PaymentOutcome.Failed, orderNumber: null };
     }
   }
 
   /**
-   * Settles a found attempt and words the result for the customer. A `pending` result is
-   * checked against the ledger once more: a second, simultaneous callback finds bKash refusing
-   * to execute a payment the first one already captured, and must still be told `paid`.
+   * What a provider's server-to-server notification does: finds a payment whose customer never came
+   * back, minutes before the sweep would. It says only which payment to ask about, and only once the
+   * adapter has checked its signature.
+   *
+   * A fault of ours is a 503, so a provider that repeats a failed notification repeats this one. A
+   * genuine one that changes nothing is a 200.
+   */
+  async handleNotification(
+    notification: unknown,
+  ): Promise<ServiceResponse<NotificationReceivedDto>> {
+    try {
+      const paymentId = this.gateway.paymentIdFromNotification(notification);
+
+      if (paymentId === null) {
+        return serviceFail(HttpStatus.BAD_REQUEST, PaymentMessages.NotificationRefused);
+      }
+
+      return (await this.settleNotified(paymentId))
+        ? serviceOk({ received: true })
+        : serviceFail(HttpStatus.SERVICE_UNAVAILABLE, PaymentMessages.Unavailable);
+    } catch (error) {
+      this.logger.error(
+        { err: error },
+        'Exception occurred in HostedCheckoutService.handleNotification',
+      );
+      return serviceFail(HttpStatus.INTERNAL_SERVER_ERROR, ErrorMessages.UnexpectedError);
+    }
+  }
+
+  /**
+   * Settles a notified payment when, and only when, the provider says it was paid. A failed try is
+   * left open: the customer may still be on the provider's page, about to try another card, and the
+   * return or the sweep closes it. False means a read or write of ours failed.
+   */
+  private async settleNotified(paymentId: string): Promise<boolean> {
+    const attempt = await this.payments.findAttemptByPaymentId(paymentId);
+
+    if (attempt === null) {
+      return false;
+    }
+
+    if (attempt === undefined) {
+      this.logger.warn({ paymentId }, 'A payment notification names a payment we never started');
+      return true;
+    }
+
+    if (!this.mayStillBePaid(attempt)) {
+      return true;
+    }
+
+    const outcome = await this.gateway.queryCheckout(paymentId);
+    return outcome.kind !== 'completed' || (await this.settle(attempt, outcome, true)) !== null;
+  }
+
+  /**
+   * Whether asking the provider about an attempt can still find money: one that is open, or one we
+   * closed while the provider's page lets the customer try again. Never one another provider opened,
+   * since the configured one cannot know it.
+   */
+  private mayStillBePaid(attempt: PaymentTransaction): boolean {
+    if (attempt.method !== this.configuredMethod()) {
+      return false;
+    }
+
+    return (
+      attempt.status === PaymentTransactionStatus.PENDING ||
+      (attempt.status !== PaymentTransactionStatus.CAPTURED &&
+        hostedProfileOf(attempt.method).paysAfterClosing)
+    );
+  }
+
+  /**
+   * Settles a found attempt and words the result for the customer. A `pending` result is checked
+   * against the ledger once more: a second, simultaneous callback finds the provider refusing to
+   * execute a payment the first one already captured, and must still be told `paid`.
+   *
+   * Not for an attempt that was already closed: the ledger would say `failed` about a try the provider
+   * has not decided, and the customer might pay again.
    */
   private async callbackOutcome(
     attempt: PaymentTransaction,
     paymentId: string,
     status: string | undefined,
-  ): Promise<BkashOutcomeWord> {
+  ): Promise<PaymentOutcomeWord> {
     try {
-      if (attempt.status !== PaymentTransactionStatus.PENDING) {
-        return BkashCheckoutService.wordFor(await this.resultOf(attempt));
+      if (!this.mayStillBePaid(attempt)) {
+        return HostedCheckoutService.wordFor(await this.resultOf(attempt));
       }
 
-      const outcome = await this.askBkash(paymentId, status);
+      const wasOpen = attempt.status === PaymentTransactionStatus.PENDING;
+      const outcome = await this.askGateway(paymentId, status);
       // The browser is waiting on this request: a refund is started, never awaited (M-8).
       const result = await this.settle(attempt, outcome, true);
 
-      return BkashCheckoutService.wordFor(
-        result === SettleResults.Pending ? await this.reread(attempt) : result,
+      return HostedCheckoutService.wordFor(
+        result === SettleResults.Pending && wasOpen ? await this.reread(attempt) : result,
       );
     } catch (error) {
       this.logger.error(
         { err: error, attemptId: attempt.id },
-        'Exception occurred in BkashCheckoutService.handleCallback while settling',
+        'Exception occurred in HostedCheckoutService.handleCallback while settling',
       );
-      return BkashOutcome.Pending;
+      return PaymentOutcome.Pending;
     }
   }
 
   /** Executes only when the browser says `success`; any other status just reads. */
-  private askBkash(paymentId: string, status: string | undefined): Promise<CheckoutOutcome> {
+  private askGateway(paymentId: string, status: string | undefined): Promise<CheckoutOutcome> {
     return status === PaymentConstants.CallbackSuccessStatus
       ? this.gateway.executeCheckout(paymentId)
       : this.gateway.queryCheckout(paymentId);
   }
 
   /** `refunded` is money given back, so the customer is told `failed`; a fault reads `pending`. */
-  private static wordFor(result: SettleResult | null): BkashOutcomeWord {
+  private static wordFor(result: SettleResult | null): PaymentOutcomeWord {
     if (result === null) {
-      return BkashOutcome.Pending;
+      return PaymentOutcome.Pending;
     }
 
-    return result === SettleResults.Refunded ? BkashOutcome.Failed : result;
+    return result === SettleResults.Refunded ? PaymentOutcome.Failed : result;
   }
 
   /**
-   * Settles what bKash said about an attempt (spec §5) and answers how it ended. `null` means
-   * nothing could be decided (a read or write failed), so the attempt is left for the sweep.
+   * Settles what the provider said about an attempt (spec §5) and answers how it ended. `null`
+   * means nothing could be decided (a read or write failed), so the attempt is left for the sweep.
    *
    * `detachRefund` is for the browser callback: a capture the order cannot keep is still decided
    * here, but its refund runs after the answer instead of holding the redirect for up to three
-   * bKash calls. The claim-before-call refund (R9) and the sweep still see it through. The sweep
+   * provider calls. The claim-before-call refund (R9) and the sweep still see it through. The sweep
    * itself leaves it false and waits for the refund.
    */
   async settle(
@@ -266,7 +375,7 @@ export class BkashCheckoutService {
     } catch (error) {
       this.logger.error(
         { err: error, attemptId: attempt.id },
-        'Exception occurred in BkashCheckoutService.settle',
+        'Exception occurred in HostedCheckoutService.settle',
       );
       return null;
     }
@@ -275,7 +384,7 @@ export class BkashCheckoutService {
   /**
    * How an attempt reads now, for a replayed callback or a settle someone else finished.
    *
-   * A CAPTURED attempt reads as `paid` only while its order is a paid bKash order; otherwise the
+   * A CAPTURED attempt reads as `paid` only while its order is a paid online order; otherwise the
    * money was, or is being, given back. With two captured attempts on one paid order, both read
    * as `paid`: the order is paid, and the second capture is refunded automatically.
    */
@@ -294,23 +403,25 @@ export class BkashCheckoutService {
     } catch (error) {
       this.logger.error(
         { err: error, attemptId: attempt.id },
-        'Exception occurred in BkashCheckoutService.resultOf',
+        'Exception occurred in HostedCheckoutService.resultOf',
       );
       return null;
     }
   }
 
   /**
-   * Gives back what an order is owed from one captured bKash charge, by its trxID. Shared by
-   * settle and the reconciliation sweep, which pass the entry `PaymentRepository` computed.
+   * Gives back what an order is owed from one captured online charge, by its transaction id. Shared
+   * by settle and the reconciliation sweep, which pass the entry `PaymentRepository` computed.
    *
-   * The refund is **claimed before bKash is called** (ruling R9): a PENDING refund row whose
-   * unique reference names the charge, so only one pass, on any replica, can ever ask bKash to
-   * refund it. A definitive refusal releases the claim for a later pass; an unknown outcome, or a
-   * refund bKash made that could not be recorded, keeps it, because retrying could pay out twice.
+   * The refund is **claimed before the provider is called** (ruling R9): a PENDING refund row whose
+   * unique reference names the charge, so only one pass, on any replica, can ever ask the provider
+   * to refund it. A definitive refusal releases the claim for a later pass; an unknown outcome, or
+   * a refund the provider made that could not be recorded, keeps it, because retrying could pay out
+   * twice. So does a refund the provider only accepted, which the sweep then follows to its end.
    *
-   * Never throws. `true` only when the refund is recorded; `false` means it is still owed,
-   * claimed elsewhere, or held for reconciliation.
+   * Never throws. `true` when nothing more is to be asked for: the refund is recorded as made, or as
+   * accepted and followed. `false` means it is still owed, claimed elsewhere, or held for
+   * reconciliation.
    */
   async refundNow(entry: RefundOwed): Promise<boolean> {
     const { orderId, charge } = entry;
@@ -319,7 +430,15 @@ export class BkashCheckoutService {
       if (!charge.gatewayReference) {
         this.logger.error(
           { orderId, chargeId: charge.id },
-          'bKash charge has no payment reference to refund',
+          'Online charge has no payment reference to refund',
+        );
+        return false;
+      }
+
+      if (charge.method !== this.configuredMethod()) {
+        this.logger.warn(
+          { orderId, chargeId: charge.id },
+          'Online charge was taken by a provider that is switched off; not refunded',
         );
         return false;
       }
@@ -333,7 +452,7 @@ export class BkashCheckoutService {
       if (claim === null) {
         this.logger.error(
           { orderId, chargeId: charge.id },
-          'bKash automatic refund could not be claimed',
+          'Automatic online refund could not be claimed',
         );
         return false;
       }
@@ -348,15 +467,18 @@ export class BkashCheckoutService {
     } catch (error) {
       this.logger.error(
         { err: error, orderId, chargeId: charge.id },
-        'Exception occurred in BkashCheckoutService.refundNow',
+        'Exception occurred in HostedCheckoutService.refundNow',
       );
       return false;
     }
   }
 
-  /** The §4 409s in the spec's order, then the hold, then whether bKash is configured at all. */
+  /**
+   * The §4 409s in the spec's order, then the hold, then whether the order's method is configured
+   * at all.
+   */
   private async refusalFor(order: PayableOrder): Promise<ServiceResponse<never> | null> {
-    const stateRefusal = BkashCheckoutService.stateRefusal(order);
+    const stateRefusal = HostedCheckoutService.stateRefusal(order);
     if (stateRefusal) {
       return stateRefusal;
     }
@@ -371,8 +493,8 @@ export class BkashCheckoutService {
       return serviceFail(HttpStatus.CONFLICT, PaymentMessages.PaymentWindowClosed);
     }
 
-    if (this.config.get('PAYMENT_PROVIDER', { infer: true }) === PaymentConstants.NoopProvider) {
-      return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, PaymentMessages.BkashUnavailable);
+    if (this.configuredMethod() !== order.paymentMethod) {
+      return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, PaymentMessages.OnlinePaymentUnavailable);
     }
 
     return await this.capRefusal(order.id);
@@ -380,8 +502,8 @@ export class BkashCheckoutService {
 
   /**
    * Refuses a start once the order opened its cap of attempts in the window (M-10). Counted before
-   * bKash is called, since the call is what the cap protects; `createAttempt` checks again under a
-   * lock so two starts racing past this read cannot both be recorded.
+   * the provider is called, since the call is what the cap protects; `createAttempt` checks again
+   * under a lock so two starts racing past this read cannot both be recorded.
    */
   private async capRefusal(orderId: string): Promise<ServiceResponse<never> | null> {
     const opened = await this.payments.countRecentAttempts(orderId);
@@ -390,16 +512,12 @@ export class BkashCheckoutService {
       return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, PaymentMessages.Unavailable);
     }
 
-    return opened >= PaymentConstants.MaxBkashAttemptsPerOrder
+    return opened >= PaymentConstants.MaxAttemptsPerOrder
       ? serviceFail(HttpStatus.CONFLICT, PaymentMessages.TooManyAttempts)
       : null;
   }
 
   private static stateRefusal(order: PayableOrder): ServiceResponse<never> | null {
-    if (order.paymentMethod !== PaymentMethod.BKASH) {
-      return serviceFail(HttpStatus.CONFLICT, PaymentMessages.NotBkashOrder);
-    }
-
     if (order.status !== OrderStatus.PLACED) {
       return serviceFail(HttpStatus.CONFLICT, PaymentMessages.OrderNotPayable);
     }
@@ -411,20 +529,34 @@ export class BkashCheckoutService {
     return null;
   }
 
-  /** Asks bKash for the checkout, then opens the attempt and stretches the hold together. */
-  private async open(order: PayableOrder): Promise<ServiceResponse<BkashCheckoutStartedDto>> {
+  /** Asks the provider for the checkout, then opens the attempt and stretches the hold together. */
+  private async open(
+    order: PayableOrder & OrderRecipient,
+    method: HostedPaymentMethod,
+    email: string,
+  ): Promise<ServiceResponse<CheckoutStartedDto>> {
     const checkout = await this.gateway.createCheckout({
       amountPoysha: order.totalPoysha,
       orderNumber: order.orderNumber,
-      callbackUrl: this.callbackUrl(),
-      // An opaque id bKash files the payment under. The order number, never a phone number.
+      callbackUrl: this.apiUrl(HOSTED_PAYMENTS[method].callbackRoute),
+      notifyUrl: this.notifyUrl(method),
+      // An opaque id the provider files the payment under. The order number, never a phone number.
       payerReference: order.orderNumber,
+      customer: {
+        name: order.recipientName,
+        phone: order.phone,
+        // Phone-only accounts carry `''`, so emptiness is what "no email" means.
+        email: email || null,
+        address: order.addressLine,
+        city: order.district,
+        postCode: order.postCode,
+      },
     });
 
     if (!checkout.ok) {
       this.logger.warn(
         { orderId: order.id, failureReason: checkout.failureReason },
-        'bKash did not create a checkout',
+        'The payment provider did not create a checkout',
       );
       return serviceFail(HttpStatus.BAD_GATEWAY, PaymentMessages.GatewayUnavailable);
     }
@@ -433,7 +565,12 @@ export class BkashCheckoutService {
       Date.now() + ATTEMPT_WINDOW_SECONDS * PaymentConstants.MillisecondsPerSecond,
     );
     const attempt = await this.payments.createAttempt(
-      { orderId: order.id, amountPoysha: order.totalPoysha, paymentId: checkout.paymentId },
+      {
+        orderId: order.id,
+        method,
+        amountPoysha: order.totalPoysha,
+        paymentId: checkout.paymentId,
+      },
       holdUntil,
     );
 
@@ -455,25 +592,35 @@ export class BkashCheckoutService {
     });
   }
 
+  /** The online method the configured provider takes, or null when nothing online is on. */
+  private configuredMethod(): HostedPaymentMethod | null {
+    return hostedMethodFor(this.config.get('PAYMENT_PROVIDER', { infer: true }));
+  }
+
+  private notifyUrl(method: HostedPaymentMethod): string | null {
+    const { notifyRoute } = HOSTED_PAYMENTS[method];
+    return notifyRoute === null ? null : this.apiUrl(notifyRoute);
+  }
+
   /**
-   * The callback route under the same `API_PREFIX`/`API_VERSION` global prefix `main.ts` mounts,
-   * so a changed version never sends bKash to a 404. Trailing slashes on the base are dropped,
-   * so the callback never lands on a `//` path.
+   * One of our routes, as a provider reaches it: under the same `API_PREFIX`/`API_VERSION` global
+   * prefix `main.ts` mounts, so a changed version never sends the provider to a 404. Trailing
+   * slashes on the base are dropped, so no route lands on a `//` path.
    */
-  private callbackUrl(): string {
+  private apiUrl(route: string): string {
     const prefix = this.config.get('API_PREFIX', { infer: true });
     const version = this.config.get('API_VERSION', { infer: true });
 
     return joinUrl(
       this.config.get('API_PUBLIC_BASE_URL', { infer: true }),
-      `${prefix}/${version}/${PaymentConstants.BkashCallbackRoute}`,
+      `${prefix}/${version}/${route}`,
     );
   }
 
   /**
    * A completed payment confirms the order only when it is exactly what the attempt asked for.
-   * Anything else was still money taken (ruling R19): it is captured at the amount bKash reported,
-   * never confirms the order, and is refunded like any capture the order cannot keep.
+   * Anything else was still money taken (ruling R19): it is captured at the amount the provider
+   * reported, never confirms the order, and is refunded like any capture the order cannot keep.
    */
   private async settleCompleted(
     attempt: PaymentTransaction,
@@ -486,15 +633,19 @@ export class BkashCheckoutService {
       return null;
     }
 
-    if (!BkashCheckoutService.matches(attempt, order, outcome)) {
+    if (!HostedCheckoutService.matches(attempt, order, outcome)) {
       this.logger.error(
         { attemptId: attempt.id, orderId: attempt.orderId, transactionId: outcome.transactionId },
-        'bKash completed a payment that does not match its attempt',
+        'The payment provider completed a payment that does not match its attempt',
       );
       return await this.captureMismatch(attempt, outcome, detachRefund);
     }
 
-    const capture = await this.payments.captureAttempt(attempt.id, outcome.transactionId);
+    const capture = await this.payments.captureAttempt(
+      attempt.id,
+      outcome.transactionId,
+      outcome.risky === true,
+    );
 
     if (capture === null) {
       return null;
@@ -513,9 +664,9 @@ export class BkashCheckoutService {
   }
 
   /**
-   * Records a mismatched completion at what bKash took and gives that back straight away, through
-   * the same claim-before-call refund the sweeper uses. Settled by someone else answers what the
-   * attempt became; a failed write decides nothing and leaves it for the sweep.
+   * Records a mismatched completion at what the provider took and gives that back straight away,
+   * through the same claim-before-call refund the sweeper uses. Settled by someone else answers
+   * what the attempt became; a failed write decides nothing and leaves it for the sweep.
    */
   private async captureMismatch(
     attempt: PaymentTransaction,
@@ -526,6 +677,7 @@ export class BkashCheckoutService {
       attempt.id,
       outcome.transactionId,
       outcome.amountPoysha,
+      hostedProfileOf(attempt.method).mismatchReason,
     );
 
     if (captured === null) {
@@ -544,7 +696,8 @@ export class BkashCheckoutService {
    * Refunds a capture the order could not keep, now or detached. Detached, the outcome is already
    * decided and committed, so nothing the refund does can change the answer; its own catch keeps a
    * fault from becoming an unhandled rejection. The claim it takes first (R9) keeps a sweep pass
-   * running alongside from paying out twice, and a refund that never ran is still owed to the sweep.
+   * running alongside from paying out twice, and a refund that never ran is still owed to the
+   * sweep.
    */
   private async giveBack(orderId: string, detach: boolean): Promise<void> {
     if (!detach) {
@@ -555,7 +708,7 @@ export class BkashCheckoutService {
     void this.refundCapture(orderId).catch((error: unknown) => {
       this.logger.error(
         { err: error, orderId },
-        'Exception occurred in BkashCheckoutService while refunding after the callback',
+        'Exception occurred in HostedCheckoutService while refunding after the callback',
       );
     });
   }
@@ -604,8 +757,7 @@ export class BkashCheckoutService {
       return null;
     }
 
-    const kept =
-      order.paymentMethod === PaymentMethod.BKASH && order.paymentStatus === PaymentStatus.PAID;
+    const kept = isHostedMethod(order.paymentMethod) && order.paymentStatus === PaymentStatus.PAID;
     return kept ? SettleResults.Paid : SettleResults.Refunded;
   }
 
@@ -614,10 +766,16 @@ export class BkashCheckoutService {
    * the order come from the same owed rule the sweep uses. A failed read leaves it to the sweep.
    */
   private async refundCapture(orderId: string): Promise<void> {
-    const entry = await this.payments.findRefundOwedForOrder(orderId);
+    const method = this.configuredMethod();
+
+    if (method === null) {
+      return;
+    }
+
+    const entry = await this.payments.findRefundOwedForOrder(method, orderId);
 
     if (entry === undefined) {
-      this.logger.info({ orderId }, 'Nothing left to refund on this bKash order');
+      this.logger.info({ orderId }, 'Nothing left to refund on this online order');
       return;
     }
 
@@ -626,7 +784,9 @@ export class BkashCheckoutService {
     }
   }
 
-  /** Settles a claim by what bKash answered. Only a definitive refusal gives the claim up. */
+  /**
+   * Settles a claim by what the provider answered. Only a definitive refusal gives the claim up.
+   */
   private async finishRefund(
     entry: RefundOwed,
     claimId: string,
@@ -635,25 +795,23 @@ export class BkashCheckoutService {
     const context = { orderId: entry.orderId, chargeId: entry.charge.id };
 
     if (result.ok) {
-      const completed = await this.payments.completeRefund(
-        claimId,
-        result.reference,
-        entry.markRefunded,
-      );
-      if (completed !== true) {
-        // The money went back. The claim stays PENDING so no pass refunds this charge again.
+      const recorded = result.pending
+        ? await this.followLater(claimId, result.reference)
+        : await this.payments.completeRefund(claimId, result.reference, entry.markRefunded);
+      if (recorded !== true) {
+        // The money went back, or will. The claim stays PENDING so no pass refunds this charge again.
         this.logger.error(
-          { ...context, claimId },
-          'bKash refund succeeded but could not be recorded',
+          { ...context, claimId, refundReference: result.reference },
+          'Online refund succeeded but could not be recorded',
         );
       }
-      return completed === true;
+      return recorded === true;
     }
 
     if (result.ambiguous) {
       this.logger.error(
         { ...context, claimId, failureReason: result.failureReason },
-        'bKash refund outcome unknown; claim left for reconciliation',
+        'Online refund outcome unknown; claim left for reconciliation',
       );
       return false;
     }
@@ -661,9 +819,14 @@ export class BkashCheckoutService {
     const released = await this.payments.releaseRefundClaim(claimId);
     this.logger.error(
       { ...context, failureReason: result.failureReason, released },
-      'bKash automatic refund failed',
+      'Automatic online refund failed',
     );
     return false;
+  }
+
+  /** Without the provider's refund id there is nothing to ask about, so a person has to look. */
+  private async followLater(claimId: string, reference: string | null): Promise<boolean | null> {
+    return reference === null ? false : await this.payments.acceptRefund(claimId, reference);
   }
 
   /**
@@ -684,7 +847,7 @@ export class BkashCheckoutService {
     } catch (error) {
       this.logger.error(
         { err: error, orderId: order.id },
-        'bKash payment captured but could not be announced',
+        'Online payment captured but could not be announced',
       );
     }
   }

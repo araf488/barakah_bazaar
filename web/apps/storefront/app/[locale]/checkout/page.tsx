@@ -12,9 +12,9 @@ import { Link, redirect } from '../../../i18n/navigation';
 import { getCurrentUser } from '../../../lib/auth/session';
 import { checkoutBlocker } from '../../../lib/checkout/blocker';
 import { type CheckoutData, getCheckout } from '../../../lib/checkout/getCheckout';
-import { MAX_NOTE_LENGTH } from '../../../lib/checkout/rules';
+import { MAX_NOTE_LENGTH, totalOf } from '../../../lib/checkout/rules';
 import { homeFilterHref } from '../../../lib/homeFilter';
-import { getPaymentMethods } from '../../../lib/payments/methods';
+import { getPaymentOffer, paymentChoiceFor } from '../../../lib/payments/methods';
 import { ROUTES } from '../../../lib/routes';
 
 export const dynamic = 'force-dynamic';
@@ -92,6 +92,13 @@ async function DeliveryTimeStep({ data }: { data: CheckoutData }) {
   return <SlotPicker slots={data.slots.slots} />;
 }
 
+/**
+ * What the order comes to before any promo code, which is typed after this page is drawn. The API
+ * checks the final total when the order is placed, and says so if a code moved it out of range.
+ */
+const totalBeforePromo = ({ cart, quote }: CheckoutData): number =>
+  totalOf(cart.subtotalPoysha, quote?.ok ? quote.quote.feePoysha : 0, 0);
+
 async function EmptyCheckout({ failed }: { failed: boolean }) {
   const t = await getTranslations('checkout');
   if (failed) {
@@ -115,9 +122,9 @@ async function EmptyCheckout({ failed }: { failed: boolean }) {
 }
 
 /**
- * Checkout for a signed-in shopper: address, delivery time, payment (cash on delivery, and bKash
- * when the API offers it) and a note
- * on the left; the summary and the place-order form on the right (below on a phone).
+ * Checkout for a signed-in shopper: address, delivery time, payment (cash on delivery, and online
+ * when the API offers it for an order of this size) and a note on the left; the summary and the
+ * place-order form on the right (below on a phone).
  */
 export default async function CheckoutPage({ params, searchParams }: Props) {
   const { locale } = await params;
@@ -132,11 +139,12 @@ export default async function CheckoutPage({ params, searchParams }: Props) {
     return null;
   }
   const { address } = await searchParams;
-  const [data, methods, t] = await Promise.all([
+  const [data, offer, t] = await Promise.all([
     getCheckout(typeof address === 'string' ? address : undefined),
-    getPaymentMethods(),
+    getPaymentOffer(),
     getTranslations('checkout'),
   ]);
+  const payment = paymentChoiceFor(offer, totalBeforePromo(data));
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8">
@@ -155,7 +163,7 @@ export default async function CheckoutPage({ params, searchParams }: Props) {
                   <DeliveryTimeStep data={data} />
                 </Step>
                 <Step id="payment-title" title={t('paymentTitle')}>
-                  <PaymentChooser methods={methods} />
+                  <PaymentChooser {...payment} />
                 </Step>
                 <div className="space-y-1">
                   <label htmlFor="customer-note" className="text-sm font-medium text-ink">
@@ -182,6 +190,7 @@ export default async function CheckoutPage({ params, searchParams }: Props) {
             addressId={data.selected?.id ?? null}
             quote={data.quote}
             blocker={checkoutBlocker(data)}
+            methods={payment.methods}
           />
         </div>
       )}

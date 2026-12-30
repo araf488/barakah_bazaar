@@ -6,13 +6,44 @@ import { PaymentChooser } from '../PaymentChooser';
 
 describe('PaymentChooser', () => {
   it('states cash on delivery when it is the only method, with nothing to choose', () => {
-    renderWithIntl(<PaymentChooser methods={['CASH_ON_DELIVERY']} />);
+    renderWithIntl(<PaymentChooser methods={['CASH_ON_DELIVERY']} outsideRange={null} />);
     expect(screen.getByText('Cash on delivery')).toBeInTheDocument();
     expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Online payment is for orders/)).not.toBeInTheDocument();
+  });
+
+  it('says which orders can be paid online when this one cannot', () => {
+    const outsideRange = { minPoysha: 1_000, maxPoysha: 50_000_000 };
+    const { unmount } = renderWithIntl(
+      <PaymentChooser methods={['CASH_ON_DELIVERY']} outsideRange={outsideRange} />,
+    );
+    expect(
+      screen.getByText('Online payment is for orders from ৳10.00 to ৳500,000.00.'),
+    ).toBeInTheDocument();
+    unmount();
+
+    renderWithIntl(
+      <PaymentChooser methods={['CASH_ON_DELIVERY']} outsideRange={outsideRange} />,
+      'bn',
+    );
+    expect(screen.getByText(/^৳১০\.০০ থেকে ৳৫,০০,০০০\.০০-এর অর্ডারে/)).toBeInTheDocument();
+  });
+
+  it('offers online payment, naming who takes it and what they are told', () => {
+    renderWithIntl(
+      <PaymentChooser methods={['CASH_ON_DELIVERY', 'SSLCOMMERZ']} outsideRange={null} />,
+    );
+    const online = screen.getByRole('radio', { name: /^Pay online/ });
+    expect(online).toHaveAttribute('value', 'SSLCOMMERZ');
+    expect(online).toHaveAttribute('form', 'place-order');
+    expect(online).not.toBeChecked();
+    expect(
+      screen.getByText(/SSLCommerz receives your name, contact details and address/),
+    ).toBeInTheDocument();
   });
 
   it('offers each method as a radio joined to the place-order form, cash first', () => {
-    renderWithIntl(<PaymentChooser methods={['CASH_ON_DELIVERY', 'BKASH']} />);
+    renderWithIntl(<PaymentChooser methods={['CASH_ON_DELIVERY', 'BKASH']} outsideRange={null} />);
     const cash = screen.getByRole('radio', { name: /Cash on delivery/ });
     const bkash = screen.getByRole('radio', { name: /bKash/ });
 
@@ -27,7 +58,10 @@ describe('PaymentChooser', () => {
   });
 
   it('keeps the bKash name as written on a Bangla page', () => {
-    renderWithIntl(<PaymentChooser methods={['CASH_ON_DELIVERY', 'BKASH']} />, 'bn');
+    renderWithIntl(
+      <PaymentChooser methods={['CASH_ON_DELIVERY', 'BKASH']} outsideRange={null} />,
+      'bn',
+    );
     expect(screen.getByRole('radio', { name: /^bKash/ })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /ক্যাশ অন ডেলিভারি/ })).toBeChecked();
   });

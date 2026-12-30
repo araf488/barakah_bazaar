@@ -173,13 +173,14 @@ describe('Dashboard sales (end to end)', () => {
     });
   };
 
-  it('counts real sales only: not cancelled, refunded or unpaid bKash orders', async () => {
+  it('counts real sales only: not cancelled, refunded or unpaid online orders', async () => {
     await seedOrder();
     await seedOrder({ paymentMethod: 'BKASH', paymentStatus: 'PAID', totalPoysha: 40_000n });
     await seedOrder({ status: 'CANCELLED' });
     await seedOrder({ status: 'REFUNDED' });
     await seedOrder({ status: 'DELIVERED', paymentStatus: 'REFUNDED' });
     await seedOrder({ paymentMethod: 'BKASH' });
+    await seedOrder({ paymentMethod: 'SSLCOMMERZ' });
     await seedOrder({ paymentMethod: 'BKASH', paymentStatus: 'FAILED' });
     await seedOrder({ paymentMethod: 'BKASH', status: 'CANCELLED' });
 
@@ -188,10 +189,11 @@ describe('Dashboard sales (end to end)', () => {
     expect(body.orders).toEqual({ current: 2, previous: 0, changePercent: null });
     expect(body.salesPoysha.current).toBe(65_000);
     expect(body.averageOrderPoysha.current).toBe(32_500);
-    // Three of the five that were not bKash orders nobody paid.
+    // Three of the five that were not online orders nobody paid.
     expect(body.cancellationRate.current).toBe(60);
     expect(body.payments).toEqual([
       { method: 'CASH_ON_DELIVERY', orders: 1, salesPoysha: 25_000 },
+      { method: 'SSLCOMMERZ', orders: 0, salesPoysha: 0 },
       { method: 'BKASH', orders: 1, salesPoysha: 40_000 },
     ]);
     expect(body.hours.reduce((sum, orders) => sum + orders, 0)).toBe(2);

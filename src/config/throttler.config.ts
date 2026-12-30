@@ -48,10 +48,11 @@ export const ThrottleBuckets = {
   /** The outbound map-search proxies. */
   Geocoding: 'geocoding',
   /**
-   * The bKash callback, keyed by the caller's IP. Its own looser bucket rather than `AuthIp`:
-   * the route is a browser redirect, many subscribers share one carrier NAT address, and a
-   * 429 here means a payment that is never executed. A forged callback costs nothing — an
-   * unknown `paymentID` never reaches bKash.
+   * The routes a payment provider sends the customer's browser back to, and the one its server
+   * reports payments to, keyed by the caller's IP. Its own looser bucket rather than `AuthIp`:
+   * many subscribers share one carrier NAT address, and a 429 here means a bKash payment that is
+   * never executed or a customer who paid looking at an error. A forged call costs nothing — an
+   * unknown payment id never reaches the provider.
    */
   PaymentCallback: 'payment-callback',
   /** Baseline for every state-changing request; the one bucket no route has to ask for. */

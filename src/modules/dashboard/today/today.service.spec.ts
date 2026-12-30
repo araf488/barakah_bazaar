@@ -71,7 +71,8 @@ describe('TodayService', () => {
         pickingTooLong: 1,
         dispatchedTooLong: 2,
         failedMessages: 4,
-        unpaidBkash: 5,
+        unpaidOnline: 5,
+        heldPayments: 7,
       }),
       findWaitingReviews: jest.fn().mockResolvedValue({ waiting: 0, oldestCreatedAt: null }),
     };
@@ -211,7 +212,8 @@ describe('TodayService', () => {
           pickingTooLong: 1,
           dispatchedTooLong: 2,
           failedMessages: 4,
-          unpaidBkash: 5,
+          unpaidOnline: 5,
+          heldPayments: 7,
           stuckRefunds: 6,
         },
       });

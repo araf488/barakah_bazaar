@@ -9,7 +9,7 @@ import {
   PaymentTransactionStatus,
   UserRole,
 } from '../../infra/prisma/prisma-client';
-import { createMockLogger } from '../../../test/support/mocks';
+import { createMockConfig, createMockLogger } from '../../../test/support/mocks';
 import { AuditLogWriteData } from '../admin/audit-log.repository';
 import { AuthService } from '../auth/auth.service';
 import { OrderRepository } from '../order/order.repository';
@@ -65,12 +65,23 @@ describe('PaymentService', () => {
     completeRefund: jest.Mock;
     releaseRefundClaim: jest.Mock;
     countStaleRefundClaims: jest.Mock;
+    approveHold: jest.Mock;
   };
   let orders: { findById: jest.Mock };
   let authService: { resolveActiveUserId: jest.Mock };
   let gateway: jest.Mocked<PaymentGateway>;
   let logger: jest.Mocked<PinoLogger>;
   let service: PaymentService;
+
+  const build = (provider: string): PaymentService =>
+    new PaymentService(
+      repository as unknown as PaymentRepository,
+      orders as unknown as OrderRepository,
+      authService as unknown as AuthService,
+      gateway,
+      createMockConfig({ PAYMENT_PROVIDER: provider }),
+      logger,
+    );
 
   beforeEach(() => {
     repository = {
@@ -85,6 +96,7 @@ describe('PaymentService', () => {
       completeRefund: jest.fn().mockResolvedValue(true),
       releaseRefundClaim: jest.fn().mockResolvedValue(true),
       countStaleRefundClaims: jest.fn().mockResolvedValue(0),
+      approveHold: jest.fn(),
     };
     orders = { findById: jest.fn().mockResolvedValue(order()) };
     authService = {
@@ -93,18 +105,14 @@ describe('PaymentService', () => {
     gateway = {
       charge: jest.fn(),
       refund: jest.fn(),
+      queryRefund: jest.fn(),
       createCheckout: jest.fn(),
       executeCheckout: jest.fn(),
       queryCheckout: jest.fn(),
+      paymentIdFromNotification: jest.fn(),
     };
     logger = createMockLogger();
-    service = new PaymentService(
-      repository as unknown as PaymentRepository,
-      orders as unknown as OrderRepository,
-      authService as unknown as AuthService,
-      gateway,
-      logger,
-    );
+    service = build('bkash');
   });
 
   /** The audit row the service asked for, built against the ledger row it is given. */
@@ -118,7 +126,7 @@ describe('PaymentService', () => {
   };
 
   describe('countStuckRefunds', () => {
-    it('counts claims older than the two minutes the sweeper gives them', async () => {
+    it('counts the refunds the sweeper reports as needing a person', async () => {
       jest.useFakeTimers({ now: new Date('2026-12-28T02:30:00.000Z') });
       repository.countStaleRefundClaims.mockResolvedValue(2);
 
@@ -126,9 +134,10 @@ describe('PaymentService', () => {
       jest.useRealTimers();
 
       expect(result).toEqual({ ok: true, data: 2 });
-      expect(repository.countStaleRefundClaims).toHaveBeenCalledWith(
-        new Date('2026-12-28T02:28:00.000Z'),
-      );
+      expect(repository.countStaleRefundClaims).toHaveBeenCalledWith({
+        unansweredBefore: new Date('2026-12-28T02:28:00.000Z'),
+        acceptedBefore: new Date('2026-12-14T02:30:00.000Z'),
+      });
     });
 
     it('answers 503 when they cannot be read', async () => {
@@ -146,6 +155,98 @@ describe('PaymentService', () => {
 
       expect(result.ok === false && result.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
       expect(logger.error).toHaveBeenCalled();
+    });
+  });
+
+  describe('approveHeldPayment', () => {
+    const charge = paymentRow({ method: PaymentMethod.SSLCOMMERZ });
+
+    beforeEach(() => {
+      orders.findById.mockResolvedValue(
+        order({ status: OrderStatus.CONFIRMED, paymentStatus: PaymentStatus.PAID }),
+      );
+      repository.approveHold.mockResolvedValue(charge);
+    });
+
+    it('releases the order, answers the payment and moves no money', async () => {
+      const result = await service.approveHeldPayment(staff, 'ord-1');
+
+      expect(result.ok && result.data.id).toBe('pay-1');
+      expect(repository.approveHold).toHaveBeenCalledWith('ord-1', expect.any(Function));
+      expect(repository.settle).not.toHaveBeenCalled();
+      expect(gateway.refund).not.toHaveBeenCalled();
+    });
+
+    it('audits who approved it, against the payment', async () => {
+      await service.approveHeldPayment(staff, 'ord-1');
+
+      const [[, audit]] = repository.approveHold.mock.calls as [
+        [string, (row: unknown) => AuditLogWriteData],
+      ];
+      expect(audit(charge)).toEqual({
+        actorId: 'user-1',
+        actorEmail: 'test@example.com',
+        actorRole: UserRole.OPS,
+        action: 'payment.approved',
+        entityType: 'PaymentTransaction',
+        entityId: 'pay-1',
+        before: { orderPaymentStatus: 'PAID' },
+        after: {
+          orderId: 'ord-1',
+          orderNumber: 'BB-20260830-000042',
+          method: 'SSLCOMMERZ',
+          amountPoysha: 250000,
+          orderPaymentStatus: 'PAID',
+        },
+        requestId: null,
+      });
+    });
+
+    it('answers 409 when the payment is not waiting for approval', async () => {
+      repository.approveHold.mockResolvedValue('not-held');
+
+      await expect(service.approveHeldPayment(staff, 'ord-1')).resolves.toEqual({
+        ok: false,
+        status: HttpStatus.CONFLICT,
+        message: 'The payment for this order is not waiting for approval. Reload the order.',
+      });
+    });
+
+    it.each([
+      ['404 for an order that does not exist', undefined, HttpStatus.NOT_FOUND],
+      ['503 when the order cannot be read', null, HttpStatus.SERVICE_UNAVAILABLE],
+    ])('answers %s, approving nothing', async (_case, found, status) => {
+      orders.findById.mockResolvedValue(found);
+
+      const result = await service.approveHeldPayment(staff, 'ord-1');
+
+      expect(!result.ok && result.status).toBe(status);
+      expect(repository.approveHold).not.toHaveBeenCalled();
+    });
+
+    it('answers 503 when the approval cannot be written', async () => {
+      repository.approveHold.mockResolvedValue(null);
+
+      const result = await service.approveHeldPayment(staff, 'ord-1');
+
+      expect(!result.ok && result.status).toBe(HttpStatus.SERVICE_UNAVAILABLE);
+    });
+
+    it('refuses an account that is no longer active', async () => {
+      const refusal = { ok: false, status: HttpStatus.FORBIDDEN, message: 'Disabled.' };
+      authService.resolveActiveUserId.mockResolvedValue(refusal);
+
+      await expect(service.approveHeldPayment(staff, 'ord-1')).resolves.toEqual(refusal);
+      expect(repository.approveHold).not.toHaveBeenCalled();
+    });
+
+    it('answers 500 and logs with the order id when something throws', async () => {
+      orders.findById.mockRejectedValue(new Error('boom'));
+
+      const result = await service.approveHeldPayment(staff, 'ord-1');
+
+      expect(!result.ok && result.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+      expect(logger.error.mock.calls.at(-1)?.[0]).toMatchObject({ orderId: 'ord-1' });
     });
   });
 
@@ -578,6 +679,104 @@ describe('PaymentService', () => {
       expect(repository.settle).not.toHaveBeenCalled();
     });
 
+    describe('through SSLCommerz, which only accepts it', () => {
+      const charge = (overrides = {}) =>
+        paymentRow({
+          method: PaymentMethod.SSLCOMMERZ,
+          gatewayReference: 'TRAN-1',
+          gatewayTransactionId: 'BANK-1',
+          ...overrides,
+        });
+
+      beforeEach(() => {
+        service = build('sslcommerz');
+        orders.findById.mockResolvedValue(
+          order({ paymentMethod: PaymentMethod.SSLCOMMERZ, paymentStatus: PaymentStatus.PAID }),
+        );
+        repository.findForOrder.mockResolvedValue([charge()]);
+        gateway.refund.mockResolvedValue({
+          ok: true,
+          reference: 'REF-7',
+          pending: true,
+          failureReason: null,
+          ambiguous: false,
+        });
+      });
+
+      it('records it as pending, by the id the sweep asks for, and leaves the order PAID', async () => {
+        await service.refund(staff, 'ord-1', {});
+
+        expect(repository.settle).toHaveBeenCalledWith(
+          expect.objectContaining({
+            method: 'SSLCOMMERZ',
+            direction: 'REFUND',
+            status: 'PENDING',
+            amountPoysha: 250000n,
+            gatewayReference: 'REF-7',
+            gatewayTransactionId: 'REF-7',
+          }),
+          null,
+          expect.any(Function),
+        );
+      });
+
+      it('audits it as asked for and not yet finished', async () => {
+        await service.refund(staff, 'ord-1', {});
+
+        expect(settledAudit(charge({ direction: 'REFUND', status: 'PENDING' })).after).toEqual({
+          orderId: 'ord-1',
+          orderNumber: order().orderNumber,
+          method: 'SSLCOMMERZ',
+          amountPoysha: 250000,
+          orderPaymentStatus: 'PAID',
+          status: 'PENDING',
+        });
+      });
+
+      it('names the charge still held, not one the automatic refund already claimed', async () => {
+        repository.findForOrder.mockResolvedValue([
+          charge({ gatewayReference: 'TRAN-WRONG', gatewayTransactionId: 'BANK-WRONG' }),
+          charge(),
+          paymentRow({
+            method: PaymentMethod.SSLCOMMERZ,
+            direction: PaymentDirection.REFUND,
+            gatewayReference: 'refund:BANK-WRONG',
+          }),
+        ]);
+
+        await service.refund(staff, 'ord-1', {});
+
+        expect(gateway.refund).toHaveBeenCalledWith({
+          amountPoysha: 250000n,
+          originalReference: 'TRAN-1',
+          transactionId: 'BANK-1',
+        });
+      });
+
+      it('never sends another provider a payment it did not take', async () => {
+        service = build('bkash');
+
+        await expect(service.refund(staff, 'ord-1', {})).resolves.toEqual({
+          ok: false,
+          status: HttpStatus.BAD_GATEWAY,
+          message:
+            "The provider that took this payment is switched off. Refund it in that provider's merchant portal.",
+        });
+        expect(gateway.refund).not.toHaveBeenCalled();
+        expect(repository.settle).not.toHaveBeenCalled();
+      });
+
+      it('logs the refund id when the money is going back but could not be recorded', async () => {
+        repository.settle.mockResolvedValue(null);
+
+        await expect(service.refund(staff, 'ord-1', {})).resolves.toMatchObject({ status: 503 });
+        expect(logger.error).toHaveBeenCalledWith(
+          { orderId: 'ord-1', refundReference: 'REF-7' },
+          'A staff refund was made but could not be recorded',
+        );
+      });
+    });
+
     it('refuses a gateway refund with no original reference to reverse', async () => {
       orders.findById.mockResolvedValue(order({ paymentMethod: PaymentMethod.BKASH }));
       repository.findForOrder.mockResolvedValue([]);
@@ -751,7 +950,11 @@ describe('PaymentService', () => {
     beforeEach(() => {
       repository.findById.mockResolvedValue(claim());
       // The claim is netted as in flight, so a cancelled order it clears is owed nothing now.
-      repository.findOwedForOrder.mockResolvedValue({ cancelled: true, owedPoysha: 0n });
+      repository.findOwedForOrder.mockResolvedValue({
+        cancelled: true,
+        owedPoysha: 0n,
+        emptied: false,
+      });
     });
 
     it('completes the claim with the trxID staff found, marks a cleared cancelled order REFUNDED, and audits it', async () => {
@@ -862,6 +1065,75 @@ describe('PaymentService', () => {
       expect(repository.releaseRefundClaim).not.toHaveBeenCalled();
     });
 
+    describe('a refund the provider accepted', () => {
+      const DAY = 24 * 60 * 60_000;
+      const accepted = (daysAgo: number, overrides = {}) =>
+        claim({
+          method: PaymentMethod.SSLCOMMERZ,
+          gatewayTransactionId: 'REF-7',
+          failureReason: null,
+          createdAt: new Date(Date.now() - daysAgo * DAY),
+          ...overrides,
+        });
+
+      it.each(['refunded', 'not-refunded'] as const)(
+        'answers 409 to %s while the sweep is still following it',
+        async (outcome) => {
+          repository.findById.mockResolvedValue(accepted(13));
+
+          await expect(service.resolveRefundClaim(admin, 'claim-1', { outcome })).resolves.toEqual({
+            ok: false,
+            status: HttpStatus.CONFLICT,
+            message:
+              'The payment provider is still working on this refund. It is finished automatically.',
+          });
+          expect(repository.completeRefund).not.toHaveBeenCalled();
+          expect(repository.releaseRefundClaim).not.toHaveBeenCalled();
+        },
+      );
+
+      it.each([
+        ['is overdue', () => accepted(15)],
+        ['was turned down', () => accepted(1, { failureReason: 'cancelled there' })],
+      ])('may be settled by hand once it %s', async (_case, row) => {
+        repository.findById.mockResolvedValue(row());
+
+        await expect(
+          service.resolveRefundClaim(admin, 'claim-1', { outcome: 'not-refunded' }),
+        ).resolves.toMatchObject({ ok: true });
+        expect(repository.releaseRefundClaim).toHaveBeenCalled();
+      });
+
+      it("keeps the provider's refund id when staff give none, and takes theirs when they do", async () => {
+        repository.findById.mockResolvedValue(accepted(15));
+
+        await service.resolveRefundClaim(admin, 'claim-1', { outcome: 'refunded' });
+        await service.resolveRefundClaim(admin, 'claim-1', {
+          outcome: 'refunded',
+          refundTransactionId: 'REF-8',
+        });
+
+        expect(repository.completeRefund.mock.calls.map((call: unknown[]) => call[1])).toEqual([
+          'REF-7',
+          'REF-8',
+        ]);
+      });
+
+      it('says the order was refunded when it gave back all a paid order held', async () => {
+        repository.findById.mockResolvedValue(accepted(15));
+        repository.findOwedForOrder.mockResolvedValue({
+          cancelled: false,
+          owedPoysha: -250000n,
+          emptied: true,
+        });
+
+        await expect(
+          service.resolveRefundClaim(admin, 'claim-1', { outcome: 'refunded' }),
+        ).resolves.toMatchObject({ ok: true, data: { orderRefunded: true } });
+        expect(repository.completeRefund.mock.calls[0][2]).toBe(true);
+      });
+    });
+
     it('answers 409 for a claim that is no longer PENDING and changes nothing', async () => {
       repository.findById.mockResolvedValue(claim({ status: PaymentTransactionStatus.CAPTURED }));
 
@@ -918,7 +1190,7 @@ describe('PaymentService', () => {
       expect(result).toEqual({
         ok: false,
         status: HttpStatus.CONFLICT,
-        message: 'That bKash refund transaction ID is already recorded.',
+        message: 'That refund transaction ID is already recorded.',
       });
     });
 
@@ -1002,6 +1274,41 @@ describe('PaymentService', () => {
 
       expect(repository.findPage).toHaveBeenCalledWith(
         { status: PaymentTransactionStatus.PENDING, direction: PaymentDirection.REFUND },
+        0,
+        20,
+      );
+    });
+
+    it('narrows to the refunds that need a person, on top of the other filters', async () => {
+      jest.useFakeTimers({ now: new Date('2026-10-17T10:00:00.000Z') });
+      repository.findPage.mockResolvedValue({ items: [], total: 0 });
+
+      await service.list({
+        direction: PaymentDirection.REFUND,
+        refundProgress: 'NEEDS_CHECK',
+      });
+      jest.useRealTimers();
+
+      expect(repository.findPage).toHaveBeenCalledWith(
+        {
+          direction: 'REFUND',
+          AND: {
+            method: { in: ['BKASH', 'SSLCOMMERZ'] },
+            direction: 'REFUND',
+            status: 'PENDING',
+            OR: [
+              {
+                gatewayTransactionId: null,
+                createdAt: { lt: new Date('2026-10-17T09:58:00.000Z') },
+              },
+              {
+                gatewayTransactionId: { not: null },
+                createdAt: { lt: new Date('2026-10-03T10:00:00.000Z') },
+              },
+              { failureReason: { not: null } },
+            ],
+          },
+        },
         0,
         20,
       );

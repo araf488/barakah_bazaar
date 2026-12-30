@@ -11,16 +11,19 @@ import {
   GatewayRefundResult,
   GatewayResult,
   PaymentGateway,
+  RefundProgress,
 } from '../ports/payment-gateway.port';
 import { BkashApi, BkashFailure } from './bkash.api';
-
-type BkashBody = Record<string, unknown>;
-
-/** What bKash answered. `body` is null when the answer was not a JSON object. */
-interface BkashReply {
-  readonly httpStatus: number;
-  readonly body: BkashBody | null;
-}
+import {
+  GatewayBody,
+  GatewayReply,
+  chargeFailure,
+  errorNameOf,
+  fill,
+  readJsonObject,
+  refundFailure,
+  textOf,
+} from './gateway-reply';
 
 interface BkashToken {
   readonly idToken: string;
@@ -36,28 +39,17 @@ interface BkashCredentials {
   readonly password: string;
 }
 
-const isRecord = (value: unknown): value is BkashBody =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
-/** A non-empty string field, or null. Anything else (number, object, blank) is treated as absent. */
-const textOf = (body: BkashBody, field: string): string | null => {
-  const value = body[field];
-  return typeof value === 'string' && value.trim() !== '' ? value : null;
-};
-
 /** Reduces a remote code to letters and digits so only a short, inert token reaches a log or the ledger. */
 const safeCode = (value: unknown): string => {
   const raw = typeof value === 'string' || typeof value === 'number' ? String(value) : '';
   return raw.replace(BkashApi.UnsafeCodeCharacters, '').slice(0, BkashApi.MaxLoggedCodeLength);
 };
 
-const fill = (template: string, value: string): string => template.replace('{0}', () => value);
-
-const isHttpOk = (reply: BkashReply): boolean =>
+const isHttpOk = (reply: GatewayReply): boolean =>
   reply.httpStatus >= BkashApi.HttpOkMin && reply.httpStatus <= BkashApi.HttpOkMax;
 
 /** The body of a reply bKash accepted: HTTP 2xx, no errorCode, and `statusCode` '0000'. */
-const successBody = (reply: BkashReply | null): BkashBody | null => {
+const successBody = (reply: GatewayReply | null): GatewayBody | null => {
   if (!reply?.body || !isHttpOk(reply) || BkashApi.Fields.ErrorCode in reply.body) {
     return null;
   }
@@ -65,7 +57,7 @@ const successBody = (reply: BkashReply | null): BkashBody | null => {
 };
 
 /** Why a reply was not accepted, as text safe for the ledger. */
-const rejectionReason = (reply: BkashReply | null): string => {
+const rejectionReason = (reply: GatewayReply | null): string => {
   if (!reply) {
     return BkashFailure.Unreachable;
   }
@@ -80,7 +72,7 @@ const rejectionReason = (reply: BkashReply | null): string => {
 };
 
 /** bKash answers 401, or a 2xxx code whose message names the token, when the token is no good. */
-const isInvalidToken = (reply: BkashReply): boolean => {
+const isInvalidToken = (reply: GatewayReply): boolean => {
   if (reply.httpStatus === BkashApi.InvalidTokenHttpStatus) {
     return true;
   }
@@ -94,7 +86,7 @@ const isInvalidToken = (reply: BkashReply): boolean => {
   );
 };
 
-const completedOutcome = (body: BkashBody): CheckoutOutcome => {
+const completedOutcome = (body: GatewayBody): CheckoutOutcome => {
   const transactionId = textOf(body, BkashApi.Fields.TransactionId);
   const amountText = textOf(body, BkashApi.Fields.Amount);
   const currency = textOf(body, BkashApi.Fields.Currency);
@@ -111,7 +103,7 @@ const completedOutcome = (body: BkashBody): CheckoutOutcome => {
  * Maps a execute or query answer to an outcome, failing safe: only a fully described
  * `Completed` answer is `completed`, and anything undecided or broken is `pending` or `error`.
  */
-const toOutcome = (reply: BkashReply | null): CheckoutOutcome => {
+const toOutcome = (reply: GatewayReply | null): CheckoutOutcome => {
   const body = successBody(reply);
   if (!body) {
     return { kind: 'error', reason: rejectionReason(reply) };
@@ -133,19 +125,6 @@ const toOutcome = (reply: BkashReply | null): CheckoutOutcome => {
   }
 };
 
-const failure = (failureReason: string): GatewayResult => ({
-  ok: false,
-  reference: null,
-  pending: false,
-  failureReason,
-});
-
-/** A refund refusal. `ambiguous` when bKash may have acted on a request whose answer was lost. */
-const refundFailure = (failureReason: string, ambiguous: boolean): GatewayRefundResult => ({
-  ...failure(failureReason),
-  ambiguous,
-});
-
 /** A code field bKash actually filled in: a non-blank string or a number. */
 const presentCode = (value: unknown): string | null => {
   const code = typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
@@ -157,7 +136,7 @@ const presentCode = (value: unknown): string | null => {
  * `statusCode` other than '0000', a 4xx with a readable body, or a known refusal status. Only
  * then may the claim be released. A server error is never positive, whatever its body says.
  */
-const isPositiveRefusal = (reply: BkashReply): boolean => {
+const isPositiveRefusal = (reply: GatewayReply): boolean => {
   const body = reply.body;
   if (!body || reply.httpStatus >= BkashApi.HttpServerErrorMin) {
     return false;
@@ -179,7 +158,7 @@ const isPositiveRefusal = (reply: BkashReply): boolean => {
 /** A sent request and what came back. `reply` is null when the answer was lost in transit. */
 interface SentRequest {
   readonly token: BkashToken;
-  readonly reply: BkashReply | null;
+  readonly reply: GatewayReply | null;
 }
 
 /**
@@ -207,7 +186,7 @@ export class BkashPaymentGateway implements PaymentGateway {
 
   /** bKash only takes money through a hosted checkout, so a one-call charge is refused. */
   charge(): Promise<GatewayResult> {
-    return Promise.resolve(failure(PaymentMessages.MethodUnsupported));
+    return Promise.resolve(chargeFailure(PaymentMessages.MethodUnsupported));
   }
 
   async createCheckout(request: GatewayCheckoutRequest): Promise<GatewayCheckoutResult> {
@@ -242,6 +221,11 @@ export class BkashPaymentGateway implements PaymentGateway {
     return this.outcomeOf('queryCheckout', BkashApi.Paths.Query, paymentId);
   }
 
+  /** bKash's own notifications are not taken here, so none is ever recognised. */
+  paymentIdFromNotification(): null {
+    return null;
+  }
+
   /**
    * Refunds by trxID. A refusal is `ambiguous` only when the request left and its answer was lost
    * or unreadable; a stated refusal, or a request that never left, is definitive.
@@ -269,12 +253,16 @@ export class BkashPaymentGateway implements PaymentGateway {
     }
   }
 
+  queryRefund(): Promise<RefundProgress> {
+    return Promise.resolve({ kind: 'error', reason: BkashFailure.NothingToFollow });
+  }
+
   /**
    * Fail-safe in the other direction from checkout: a refund is `ok` only on a Completed answer,
    * definitive only on a positive refusal, and ambiguous otherwise (a lost answer, a server error,
    * or any 2xx shape that says neither), so a claim is never released on a guess.
    */
-  private toRefundResult(reply: BkashReply | null): GatewayRefundResult {
+  private toRefundResult(reply: GatewayReply | null): GatewayRefundResult {
     const body = successBody(reply);
     if (!body || textOf(body, BkashApi.Fields.TransactionStatus) !== BkashApi.Status.Completed) {
       const definitive = reply !== null && isPositiveRefusal(reply);
@@ -308,7 +296,7 @@ export class BkashPaymentGateway implements PaymentGateway {
    * and retries exactly once; the second answer is returned whatever it says, so a revoked
    * token can never loop.
    */
-  private async authorizedPost(path: string, body: BkashBody): Promise<BkashReply | null> {
+  private async authorizedPost(path: string, body: GatewayBody): Promise<GatewayReply | null> {
     const sent = await this.authorizedSend(path, body);
     return sent?.reply ?? null;
   }
@@ -317,7 +305,7 @@ export class BkashPaymentGateway implements PaymentGateway {
    * {@link authorizedPost}, keeping apart a request that never left (`null`: no credentials or
    * no token) from one whose answer was lost (`reply: null`). A refund needs the difference.
    */
-  private async authorizedSend(path: string, body: BkashBody): Promise<SentRequest | null> {
+  private async authorizedSend(path: string, body: GatewayBody): Promise<SentRequest | null> {
     const first = await this.attempt(path, body);
     if (!first?.reply || !isInvalidToken(first.reply)) {
       return first;
@@ -329,7 +317,7 @@ export class BkashPaymentGateway implements PaymentGateway {
     return await this.attempt(path, body);
   }
 
-  private async attempt(path: string, body: BkashBody): Promise<SentRequest | null> {
+  private async attempt(path: string, body: GatewayBody): Promise<SentRequest | null> {
     const credentials = this.credentials();
     const token = credentials ? await this.getToken(credentials) : null;
     if (!credentials || !token) {
@@ -375,7 +363,7 @@ export class BkashPaymentGateway implements PaymentGateway {
   private async requestToken(
     credentials: BkashCredentials,
     path: string,
-    extraBody: BkashBody,
+    extraBody: GatewayBody,
   ): Promise<BkashToken | null> {
     const reply = await this.send(
       this.url(credentials, path),
@@ -405,9 +393,9 @@ export class BkashPaymentGateway implements PaymentGateway {
   /** One POST. `null` means bKash could not be reached; it is already logged. */
   private async send(
     url: string,
-    body: BkashBody,
+    body: GatewayBody,
     extraHeaders: Record<string, string>,
-  ): Promise<BkashReply | null> {
+  ): Promise<GatewayReply | null> {
     try {
       const response = await fetch(url, {
         method: 'POST',
@@ -419,7 +407,7 @@ export class BkashPaymentGateway implements PaymentGateway {
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(PaymentConstants.BkashRequestTimeoutMs),
       });
-      const reply = { httpStatus: response.status, body: await this.readBody(response) };
+      const reply = { httpStatus: response.status, body: await readJsonObject(response) };
       this.logRejection(reply);
       return reply;
     } catch (error) {
@@ -428,17 +416,7 @@ export class BkashPaymentGateway implements PaymentGateway {
     }
   }
 
-  private async readBody(response: Response): Promise<BkashBody | null> {
-    try {
-      const parsed: unknown = await response.json();
-      return isRecord(parsed) ? parsed : null;
-    } catch {
-      // A 401 or a gateway error page is often not JSON; the HTTP status carries the decision.
-      return null;
-    }
-  }
-
-  private logRejection(reply: BkashReply): void {
+  private logRejection(reply: GatewayReply): void {
     if (successBody(reply)) {
       return;
     }
@@ -456,7 +434,7 @@ export class BkashPaymentGateway implements PaymentGateway {
   private logFault(operation: string, error: unknown): void {
     // The error is logged by name only: a fetch error message can echo the request URL or body.
     this.logger.error(
-      { operation, errorName: error instanceof Error ? error.name : typeof error },
+      { operation, errorName: errorNameOf(error) },
       'Exception occurred in BkashPaymentGateway',
     );
   }

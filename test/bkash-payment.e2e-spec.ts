@@ -15,7 +15,7 @@ import {
 } from '../src/infra/prisma/prisma-client';
 import { AuthConstants, AuthTokens } from '../src/modules/auth/auth.constants';
 import type { ReservationSweeper } from '../src/modules/order/reservation-sweeper.service';
-import type { BkashReconciliationSweeper } from '../src/modules/payment/bkash-reconciliation.sweeper';
+import type { PaymentReconciliationSweeper } from '../src/modules/payment/payment-reconciliation.sweeper';
 import { NotificationTokens } from '../src/modules/notification/notification.constants';
 import { PaymentTokens } from '../src/modules/payment/payment.constants';
 import {
@@ -107,7 +107,7 @@ describe('bKash payment (end to end)', () => {
   let prisma: PrismaClient;
   let suiteLock: DatabaseSuiteLock | undefined;
   let reservationSweeper: ReservationSweeper;
-  let reconciliationSweeper: BkashReconciliationSweeper;
+  let reconciliationSweeper: PaymentReconciliationSweeper;
   let store: SeededStore;
   let session: Session;
   const gateway = new FakeBkashGateway();
@@ -138,7 +138,7 @@ describe('bKash payment (end to end)', () => {
     placeBkashOrder(app, session, store.variant.id);
 
   const startPayment = (orderId: string, who: Session = session): request.Test =>
-    request(app.getHttpServer()).post(`/api/v1/orders/${orderId}/payments/bkash`).set(headers(who));
+    request(app.getHttpServer()).post(`/api/v1/orders/${orderId}/payments`).set(headers(who));
 
   /** Starts a payment, expects 201, and returns the `paymentID` the fake issued for it. */
   const openAttempt = async (orderId: string): Promise<string> => {
@@ -238,8 +238,8 @@ describe('bKash payment (end to end)', () => {
     const { AppModule } = await import('../src/app.module');
     const { ReservationSweeper: ReservationSweeperClass } =
       await import('../src/modules/order/reservation-sweeper.service');
-    const { BkashReconciliationSweeper: ReconciliationSweeperClass } =
-      await import('../src/modules/payment/bkash-reconciliation.sweeper');
+    const { PaymentReconciliationSweeper: ReconciliationSweeperClass } =
+      await import('../src/modules/payment/payment-reconciliation.sweeper');
 
     // The notification module binds its own SMS gateway, apart from auth's: both are replaced,
     // so the CONFIRMED message an order sends lands in the same recorder.
@@ -311,7 +311,16 @@ describe('bKash payment (end to end)', () => {
           amountPoysha: total,
           orderNumber: order.orderNumber,
           callbackUrl: 'https://api.e2e.barakahbazaar.test/api/v1/payments/bkash/callback',
+          notifyUrl: null,
           payerReference: order.orderNumber,
+          customer: {
+            name: 'Rahim Uddin',
+            phone: '+8801712345678',
+            email: 'bkash-customer@barakahbazaar.com.bd',
+            address: 'House 12, Road 4',
+            city: 'Dhaka',
+            postCode: null,
+          },
         },
       ]);
       const [pending] = await ledger(order.id);
@@ -711,7 +720,7 @@ describe('bKash payment (end to end)', () => {
 
       expect(sixth.status).toBe(409);
       expect(sixth.body.message).toBe(
-        'This order has reached its limit of bKash payment attempts. Try again later, or switch it to cash on delivery.',
+        'This order has reached its limit of online payment attempts. Try again later, or switch it to cash on delivery.',
       );
       expect(gateway.createCalls).toHaveLength(5);
       expect(await ledger(order.id)).toHaveLength(5);
@@ -754,7 +763,7 @@ describe('bKash payment (end to end)', () => {
 
       expect(response.status).toBe(409);
       expect(response.body.message).toBe(
-        'A bKash order is confirmed when its payment arrives. Wait for the payment, or have the customer switch it to cash on delivery.',
+        'An order paid online is confirmed when its payment arrives. Wait for the payment, or have the customer switch it to cash on delivery.',
       );
       expect(await orderRow(order.id)).toMatchObject({
         status: OrderStatus.PLACED,
@@ -914,7 +923,7 @@ describe('bKash payment (end to end)', () => {
         const response = await startPayment(order.id);
 
         expect(response.status).toBe(503);
-        expect(response.body.message).toBe('bKash payment is not available right now.');
+        expect(response.body.message).toBe('Online payment is not available right now.');
       } finally {
         spy.mockRestore();
       }

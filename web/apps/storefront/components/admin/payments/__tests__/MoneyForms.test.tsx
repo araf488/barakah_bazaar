@@ -70,6 +70,21 @@ describe('RefundForm', () => {
     expect(screen.getByLabelText('Amount (taka, empty for everything received)')).toHaveValue('');
   });
 
+  it('says a refund the provider only accepted is on its way, not recorded', async () => {
+    vi.mocked(actions.refundOrderAction).mockResolvedValue({
+      status: 'done',
+      at: 1,
+      message: 'The provider accepted the refund and it is on its way.',
+    });
+    renderWithIntl(<RefundForm orderId="o1" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Refund' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, refund' }));
+
+    const notice = await screen.findByRole('status');
+    expect(notice).toHaveTextContent('The provider accepted the refund and it is on its way.');
+    expect(notice).not.toHaveTextContent('Refund recorded.');
+  });
+
   it('asks about everything received when no amount is given', () => {
     renderWithIntl(<RefundForm orderId="o1" />);
 

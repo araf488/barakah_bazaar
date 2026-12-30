@@ -11,6 +11,10 @@ export const EnvConstants = {
   LoopbackHttpOrigin: 'http://127.0.0.1',
   /** Longest email address accepted (RFC 5321 limit). */
   EmailMaxLength: 320,
+  /** Longest customer email SSLCommerz takes, so the fallback for it cannot be longer. */
+  SslcommerzEmailMaxLength: 50,
+  /** SSLCommerz's test host, where a test card pays for a real order. */
+  SslcommerzSandboxHost: 'sandbox.sslcommerz.com',
   /**
    * Shape of BOOTSTRAP_SUPER_ADMIN_TOKEN: URL-safe so it survives the accept link's query string
    * unencoded, at least 32 characters so it cannot be guessed, and at most the 128 the accept
@@ -34,11 +38,14 @@ export const EnvValidationMessages = {
     'API_PUBLIC_BASE_URL must begin with https:// in a deployed environment',
   /**
    * Raised when a deployed environment with a real payment provider would reach the gateway over
-   * plain http: the token grant sends the app secret and the merchant password as headers.
+   * plain http: every call carries the merchant's credentials.
    */
   PaymentApiUrlNotHttps: 'PAYMENT_API_URL must begin with https:// in a deployed environment',
   /** Raised when a deployed environment selects a real payment provider with no credentials. */
   PaymentProviderNotConfigured: 'PAYMENT_PROVIDER is set but its credentials are not.',
+  /** Raised when production would take test payments as real ones. Staging may use the sandbox. */
+  SslcommerzSandboxInProduction:
+    'PAYMENT_API_URL is the SSLCommerz sandbox, which must not be used in production',
   /** Raised when a deployed environment sets only one of the two Supabase Storage keys. */
   SupabaseHalfConfigured:
     'SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set together, or both left unset',

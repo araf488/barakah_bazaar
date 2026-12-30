@@ -80,7 +80,7 @@ export class AdminOrderController {
   @ApiResponse({ status: HttpStatus.OK, type: OrderDto })
   @ApiResponse({
     status: HttpStatus.CONFLICT,
-    description: 'Illegal transition, or confirming a bKash order that is not paid',
+    description: 'Illegal transition, or confirming an online order that is not paid',
   })
   async transition(
     @CurrentUser() user: AuthenticatedUser | undefined,

@@ -13,23 +13,23 @@ vi.mock('../../../i18n/navigation', () => ({
   }),
 }));
 vi.mock('../../account/caller', () => ({ accountCaller: vi.fn() }));
-vi.mock('next/navigation', () => ({
-  redirect: vi.fn(() => {
+vi.mock('../../payments/goToPayment', () => ({
+  goToPayment: vi.fn(async () => {
     throw AWAY;
   }),
 }));
 vi.mock('../api', () => ({ checkoutApi: { previewPromotion: vi.fn(), place: vi.fn() } }));
-vi.mock('../../payments/api', () => ({ paymentsApi: { startBkash: vi.fn() } }));
-vi.mock('../../payments/methods', () => ({ getPaymentMethods: vi.fn() }));
+vi.mock('../../payments/api', () => ({ paymentsApi: { start: vi.fn() } }));
+vi.mock('../../payments/methods', () => ({ getPaymentOffer: vi.fn() }));
 
 const { previewPromoAction, placeOrderAction } = await import('../actions');
 const { accountCaller } = await import('../../account/caller');
 const { checkoutApi } = await import('../api');
 const { refresh, revalidatePath } = await import('next/cache');
 const { redirect } = await import('../../../i18n/navigation');
-const { redirect: redirectAway } = await import('next/navigation');
+const { goToPayment } = await import('../../payments/goToPayment');
 const { paymentsApi } = await import('../../payments/api');
-const { getPaymentMethods } = await import('../../payments/methods');
+const { getPaymentOffer } = await import('../../payments/methods');
 
 const CALLER = { deviceId: 'd', accessToken: 'at' };
 const form = (fields: Record<string, string>) => {
@@ -42,7 +42,10 @@ const PROMO = { code: 'EID10', nameEn: 'Eid offer', nameBn: 'ঈদ অফার
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(accountCaller).mockResolvedValue(CALLER);
-  vi.mocked(getPaymentMethods).mockResolvedValue(['CASH_ON_DELIVERY', 'BKASH']);
+  vi.mocked(getPaymentOffer).mockResolvedValue({
+    methods: ['CASH_ON_DELIVERY', 'SSLCOMMERZ'],
+    onlineRange: null,
+  });
 });
 
 describe('previewPromoAction', () => {
@@ -178,73 +181,93 @@ describe('placeOrderAction', () => {
     expect(checkoutApi.place).not.toHaveBeenCalled();
   });
 
-  describe('paying with bKash', () => {
-    const BKASH_ORDER = order({ id: 'order-7', paymentMethod: 'BKASH' });
+  describe('paying online', () => {
+    const ONLINE_ORDER = order({ id: 'order-7', paymentMethod: 'SSLCOMMERZ' });
 
-    it('places a bKash order, then sends the browser to bKash to pay it', async () => {
-      vi.mocked(checkoutApi.place).mockResolvedValue({ ok: true, data: BKASH_ORDER });
-      vi.mocked(paymentsApi.startBkash).mockResolvedValue({
+    it('places the order, then sends the browser to the payment page', async () => {
+      vi.mocked(checkoutApi.place).mockResolvedValue({ ok: true, data: ONLINE_ORDER });
+      vi.mocked(paymentsApi.start).mockResolvedValue({
         ok: true,
-        data: { redirectUrl: 'https://pay.bkash.example/checkout/1', expiresInSeconds: 900 },
+        data: { redirectUrl: 'https://pay.example/checkout/1', expiresInSeconds: 900 },
       });
 
       await expect(
-        placeOrderAction({ status: 'idle' }, form({ addressId: 'addr-1', paymentMethod: 'BKASH' })),
+        placeOrderAction(
+          { status: 'idle' },
+          form({ addressId: 'addr-1', paymentMethod: 'SSLCOMMERZ' }),
+        ),
       ).rejects.toBe(AWAY);
 
       expect(checkoutApi.place).toHaveBeenCalledWith(CALLER, {
         addressId: 'addr-1',
-        paymentMethod: 'BKASH',
+        paymentMethod: 'SSLCOMMERZ',
       });
-      expect(paymentsApi.startBkash).toHaveBeenCalledWith(CALLER, 'order-7');
-      expect(redirectAway).toHaveBeenCalledWith('https://pay.bkash.example/checkout/1');
+      expect(paymentsApi.start).toHaveBeenCalledWith(CALLER, 'order-7');
+      expect(goToPayment).toHaveBeenCalledWith('https://pay.example/checkout/1');
       expect(revalidatePath).toHaveBeenCalledWith('/', 'layout');
     });
 
     it('opens the placed order with the reason when the payment cannot start', async () => {
-      vi.mocked(checkoutApi.place).mockResolvedValue({ ok: true, data: BKASH_ORDER });
-      vi.mocked(paymentsApi.startBkash).mockResolvedValue({
+      vi.mocked(checkoutApi.place).mockResolvedValue({ ok: true, data: ONLINE_ORDER });
+      vi.mocked(paymentsApi.start).mockResolvedValue({
         ok: false,
         status: 502,
-        message: 'bKash could not start the payment. Please try again.',
+        message: 'The online payment could not be started. Please try again.',
       });
 
       await expect(
-        placeOrderAction({ status: 'idle' }, form({ addressId: 'a', paymentMethod: 'BKASH' })),
+        placeOrderAction({ status: 'idle' }, form({ addressId: 'a', paymentMethod: 'SSLCOMMERZ' })),
       ).rejects.toBe(REDIRECTED);
 
       expect(redirect).toHaveBeenCalledWith({
         href: { pathname: '/checkout/placed/order-7', query: { payment: 'gateway' } },
         locale: 'bn',
       });
-      expect(redirectAway).not.toHaveBeenCalled();
+      expect(goToPayment).not.toHaveBeenCalled();
     });
 
     it('never follows a payment address that is not a web page', async () => {
-      vi.mocked(checkoutApi.place).mockResolvedValue({ ok: true, data: BKASH_ORDER });
-      vi.mocked(paymentsApi.startBkash).mockResolvedValue({
+      vi.mocked(checkoutApi.place).mockResolvedValue({ ok: true, data: ONLINE_ORDER });
+      vi.mocked(paymentsApi.start).mockResolvedValue({
         ok: true,
         data: { redirectUrl: 'javascript:alert(1)', expiresInSeconds: 900 },
       });
 
       await expect(
-        placeOrderAction({ status: 'idle' }, form({ addressId: 'a', paymentMethod: 'BKASH' })),
+        placeOrderAction({ status: 'idle' }, form({ addressId: 'a', paymentMethod: 'SSLCOMMERZ' })),
       ).rejects.toBe(REDIRECTED);
 
-      expect(redirectAway).not.toHaveBeenCalled();
+      expect(goToPayment).not.toHaveBeenCalled();
       expect(redirect).toHaveBeenCalledWith({
         href: { pathname: '/checkout/placed/order-7', query: { payment: 'gateway' } },
         locale: 'bn',
       });
     });
 
-    it('refuses bKash when the shop does not offer it, without placing the order', async () => {
-      vi.mocked(getPaymentMethods).mockResolvedValue(['CASH_ON_DELIVERY']);
+    it('refuses online payment when the shop does not offer it, and redraws without placing the order', async () => {
+      vi.mocked(getPaymentOffer).mockResolvedValue({
+        methods: ['CASH_ON_DELIVERY'],
+        onlineRange: null,
+      });
 
       await expect(
-        placeOrderAction({ status: 'idle' }, form({ addressId: 'a', paymentMethod: 'BKASH' })),
-      ).resolves.toMatchObject({ status: 'error', error: 'bkashUnavailable' });
+        placeOrderAction({ status: 'idle' }, form({ addressId: 'a', paymentMethod: 'SSLCOMMERZ' })),
+      ).resolves.toMatchObject({ status: 'error', error: 'onlineUnavailable' });
       expect(checkoutApi.place).not.toHaveBeenCalled();
+      expect(refresh).toHaveBeenCalled();
+    });
+
+    it('says the total is the reason when the API will not take it online', async () => {
+      vi.mocked(checkoutApi.place).mockResolvedValue({
+        ok: false,
+        status: 409,
+        message: 'Online payment takes orders from 10 to 500000 taka. Choose cash on delivery.',
+      });
+
+      await expect(
+        placeOrderAction({ status: 'idle' }, form({ addressId: 'a', paymentMethod: 'SSLCOMMERZ' })),
+      ).resolves.toMatchObject({ status: 'error', error: 'onlineAmount' });
+      expect(paymentsApi.start).not.toHaveBeenCalled();
     });
 
     it('treats an unknown method as cash on delivery', async () => {
@@ -255,7 +278,7 @@ describe('placeOrderAction', () => {
       expect(vi.mocked(checkoutApi.place).mock.calls[0]?.[1].paymentMethod).toBe(
         'CASH_ON_DELIVERY',
       );
-      expect(paymentsApi.startBkash).not.toHaveBeenCalled();
+      expect(paymentsApi.start).not.toHaveBeenCalled();
     });
   });
 });

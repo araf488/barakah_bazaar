@@ -8,13 +8,15 @@ import { orderDetailPath } from '../../../lib/admin/orders/query';
 import type { LedgerQuery, PaymentPage, PaymentTransaction } from '../../../lib/admin/payments/api';
 import {
   DIRECTION_LABELS,
+  fillCopy,
   LEDGER_COPY,
   TRANSACTION_STATUS_LABELS,
+  transactionStatusLabel,
 } from '../../../lib/admin/payments/copy';
 import {
   ADMIN_PAYMENTS_PATH,
   DIRECTIONS,
-  isStuckClaim,
+  FOLLOWED_CLAIMS,
   ledgerHref,
   STUCK_CLAIMS,
   TRANSACTION_STATUSES,
@@ -28,33 +30,34 @@ const QUIET_BUTTON =
 const SELECT =
   'min-h-11 rounded-xl border border-border bg-white px-3 text-base text-ink focus:border-brand focus:outline-2 focus:outline-offset-0 focus:outline-brand/30';
 
-const fill = (template: string, values: Record<string, string | number>): string =>
-  Object.entries(values).reduce(
-    (text, [key, value]) => text.replace(`{${key}}`, String(value)),
-    template,
-  );
+/** Unfinished refunds, the ones staff must act on first. */
+const REFUND_LISTS = [
+  { label: LEDGER_COPY.stuckClaims, list: STUCK_CLAIMS },
+  { label: LEDGER_COPY.followedClaims, list: FOLLOWED_CLAIMS },
+];
 
 function LedgerRow({ row, canResolve }: { row: PaymentTransaction; canResolve: boolean }) {
   const refund = row.direction === 'REFUND';
+  const provider = PAYMENT_METHOD_LABELS[row.method];
   return (
     <li className="space-y-2 rounded-2xl border border-border bg-white p-4">
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4">
         <div className="min-w-0 text-sm">
           <p className="font-semibold text-ink">
-            {DIRECTION_LABELS[row.direction]} · {PAYMENT_METHOD_LABELS[row.method]} ·{' '}
-            <span className="font-normal text-subtle">{TRANSACTION_STATUS_LABELS[row.status]}</span>
+            {DIRECTION_LABELS[row.direction]} · {provider} ·{' '}
+            <span className="font-normal text-subtle">{transactionStatusLabel(row)}</span>
           </p>
           <p className="text-xs text-subtle">
             <time dateTime={row.createdAt}>{formatOrderMoment(row.createdAt, LOCALE)}</time>
           </p>
           {row.gatewayReference ? (
             <p dir="ltr" className="font-mono text-xs break-all text-subtle">
-              {fill(LEDGER_COPY.reference, { reference: row.gatewayReference })}
+              {fillCopy(LEDGER_COPY.reference, { reference: row.gatewayReference })}
             </p>
           ) : null}
           {row.gatewayTransactionId ? (
             <p dir="ltr" className="font-mono text-xs break-all text-subtle">
-              {fill(LEDGER_COPY.transaction, { id: row.gatewayTransactionId })}
+              {fillCopy(LEDGER_COPY.transaction, { id: row.gatewayTransactionId })}
             </p>
           ) : null}
           {row.failureReason ? <p className="text-xs text-red-800">{row.failureReason}</p> : null}
@@ -72,13 +75,15 @@ function LedgerRow({ row, canResolve }: { row: PaymentTransaction; canResolve: b
           </Link>
         </div>
       </div>
-      {canResolve && isStuckClaim(row) ? (
+      {canResolve && row.refundProgress === 'NEEDS_CHECK' ? (
         <details className="rounded-xl border border-amber-200 bg-amber-50 p-3">
           <summary className="min-h-11 cursor-pointer content-center text-sm font-semibold text-amber-900">
             {LEDGER_COPY.resolveTitle}
           </summary>
-          <p className="mb-3 text-sm text-amber-900">{LEDGER_COPY.stuckHint}</p>
-          <ResolveClaimForm claimId={row.id} />
+          <p className="mb-3 text-sm text-amber-900">
+            {fillCopy(LEDGER_COPY.stuckHint, { provider })}
+          </p>
+          <ResolveClaimForm claimId={row.id} provider={provider} />
         </details>
       ) : null}
     </li>
@@ -130,9 +135,16 @@ function Filters({ query }: { query: LedgerQuery }) {
       >
         {LEDGER_COPY.apply}
       </button>
-      <Link href={ledgerHref(STUCK_CLAIMS)} className={QUIET_BUTTON}>
-        {LEDGER_COPY.stuckClaims}
-      </Link>
+      {REFUND_LISTS.map(({ label, list }) => (
+        <Link
+          key={label}
+          href={ledgerHref(list)}
+          aria-current={list.refundProgress === query.refundProgress ? 'page' : undefined}
+          className={`${QUIET_BUTTON} aria-[current=page]:border-brand aria-[current=page]:text-brand`}
+        >
+          {label}
+        </Link>
+      ))}
     </form>
   );
 }
@@ -142,7 +154,7 @@ function Pagination({ query, page }: { query: LedgerQuery; page: PaymentPage }) 
   if (pages <= 1) {
     return null;
   }
-  const label = fill(LEDGER_COPY.pageOf, { page: query.page, pages });
+  const label = fillCopy(LEDGER_COPY.pageOf, { page: query.page, pages });
   return (
     <nav aria-label={label} className="flex flex-wrap items-center justify-between gap-3">
       <p className="text-sm text-subtle">{label}</p>
@@ -164,7 +176,7 @@ function Pagination({ query, page }: { query: LedgerQuery; page: PaymentPage }) 
   );
 }
 
-/** The payment ledger, newest first, and settling stuck bKash refunds for a super admin. */
+/** The payment ledger, newest first, and settling stuck online refunds for a super admin. */
 export function LedgerView({
   query,
   result,

@@ -8,6 +8,7 @@ import { PromoPanels } from '../../components/home/PromoPanels';
 import type { StorefrontLocale } from '../../i18n/messages';
 import { fetchTopCategories } from '../../lib/api/catalog';
 import { parseHomeFilter } from '../../lib/homeFilter';
+import { fetchTakesOnlinePayment } from '../../lib/payments/shopOffer';
 
 /**
  * Rendered per request: the grid depends on the query string, and the category tree must come
@@ -26,10 +27,11 @@ interface HomePageProps {
  * no deals or sale windows to count down to.
  */
 export default async function HomePage({ params, searchParams }: HomePageProps) {
-  const [{ locale }, query, categories] = await Promise.all([
+  const [{ locale }, query, categories, takesOnline] = await Promise.all([
     params,
     searchParams,
     fetchTopCategories(),
+    fetchTakesOnlinePayment(),
   ]);
   setRequestLocale(locale as StorefrontLocale);
   const filter = parseHomeFilter(query);
@@ -39,7 +41,7 @@ export default async function HomePage({ params, searchParams }: HomePageProps) 
       <Hero />
       <CategoryTiles categories={categories} />
       <NewArrivals filter={filter} categories={categories} />
-      <DeliveryFacts />
+      <DeliveryFacts takesOnline={takesOnline} />
       <PromoPanels />
     </>
   );

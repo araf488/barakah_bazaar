@@ -28,7 +28,7 @@ const EMPTY: Partial<Sales> = {
   ],
   payments: [
     { method: 'CASH_ON_DELIVERY', orders: 0, salesPoysha: 0 },
-    { method: 'BKASH', orders: 0, salesPoysha: 0 },
+    { method: 'SSLCOMMERZ', orders: 0, salesPoysha: 0 },
   ],
   hours: hoursWith({}),
   areas: [],
@@ -153,23 +153,25 @@ describe('payment methods', () => {
   it('gives each its share, its orders and its sales', () => {
     draw(sales());
 
-    const [cash, bkash] = card('Payment methods').getAllByRole('listitem');
+    const [cash, online] = card('Payment methods').getAllByRole('listitem');
     expect(cash).toHaveTextContent('Cash on delivery83.3%5 orders, ৳10,300');
-    expect(bkash).toHaveTextContent('bKash16.7%1 order, ৳2,000');
+    expect(online).toHaveTextContent('SSLCommerz16.7%1 order, ৳2,000');
   });
 
-  it('keeps each colour to its method when only one is used', () => {
+  it('keeps each colour to its method, no two the same, when cash is not used', () => {
     draw(
       sales({
         payments: [
           { method: 'CASH_ON_DELIVERY', orders: 0, salesPoysha: 0 },
-          { method: 'BKASH', orders: 2, salesPoysha: 1 },
+          { method: 'SSLCOMMERZ', orders: 2, salesPoysha: 1 },
+          { method: 'BKASH', orders: 1, salesPoysha: 1 },
         ],
       }),
     );
     const parts = document.querySelectorAll('[data-mark="part"]');
-    expect(parts).toHaveLength(1);
+    expect(parts).toHaveLength(2);
     expect(parts[0]).toHaveClass('bg-chart-gold');
+    expect(parts[1]).toHaveClass('bg-chart-plum');
   });
 });
 

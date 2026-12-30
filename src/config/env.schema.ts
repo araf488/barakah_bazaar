@@ -104,8 +104,18 @@ const baseEnvSchema = z.object({
   // Defaults to noop, which REFUSES every charge. Cash on delivery is unaffected: it never
   // goes through a gateway. See gateways/noop-payment.gateway.ts for why money fails closed
   // where SMS fails open.
-  PAYMENT_PROVIDER: z.enum(['noop', 'bkash']).default('noop'),
+  PAYMENT_PROVIDER: z.enum(['noop', 'bkash', 'sslcommerz']).default('noop'),
+  /** SSLCommerz: the host alone. bKash: the base URL with its version segment. */
   PAYMENT_API_URL: z.url().optional(),
+  /** SSLCommerz store id and store password. Not the merchant panel's sign-in. */
+  PAYMENT_STORE_ID: z.string().min(1).optional(),
+  PAYMENT_STORE_PASSWORD: z.string().min(1).optional(),
+  /**
+   * The shop's own address, given to SSLCommerz for a customer who has no email. SSLCommerz makes
+   * one mandatory and sends the payment receipt to it.
+   */
+  PAYMENT_FALLBACK_EMAIL: z.email().max(EnvConstants.SslcommerzEmailMaxLength).optional(),
+  /** bKash app key and app secret. */
   PAYMENT_APP_KEY: z.string().min(1).optional(),
   PAYMENT_APP_SECRET: z.string().min(1).optional(),
   /** bKash merchant username, sent as a header on the token grant. */
@@ -188,11 +198,11 @@ const baseEnvSchema = z.object({
    */
   WRITE_RATE_LIMIT: z.coerce.number().int().positive().default(60),
   /**
-   * Requests per minute, per caller IP, allowed against the bKash callback — the browser
-   * redirect that brings a customer back from paying. Looser than AUTH_RATE_LIMIT on purpose:
-   * many mobile subscribers share one carrier NAT address, a throttled callback is a payment
-   * never executed (a lost sale), and a forged callback is harmless because an unknown
-   * paymentID never reaches bKash.
+   * Requests per minute, per caller IP, allowed against each payment callback (what brings a
+   * customer's browser back from paying) and the SSLCommerz IPN. Looser than AUTH_RATE_LIMIT on
+   * purpose: many mobile subscribers share one carrier NAT address, a throttled callback is a
+   * customer who paid looking at an error, and a forged one is harmless because an unknown payment
+   * id never reaches the provider.
    */
   PAYMENT_CALLBACK_RATE_LIMIT: z.coerce.number().int().positive().default(60),
   /**
@@ -255,14 +265,23 @@ const SMS_PROVIDER_REQUIRED_KEYS = [
   'SMS_API_KEY',
 ] as const satisfies readonly (keyof BaseEnv)[];
 
-/** Required once a real payment provider is selected; the noop default needs none of them. */
-const PAYMENT_PROVIDER_REQUIRED_KEYS = [
-  'PAYMENT_API_URL',
-  'PAYMENT_APP_KEY',
-  'PAYMENT_APP_SECRET',
-  'PAYMENT_USERNAME',
-  'PAYMENT_PASSWORD',
-] as const satisfies readonly (keyof BaseEnv)[];
+/** What each payment provider needs before it can take a payment; the noop default needs nothing. */
+const PAYMENT_PROVIDER_REQUIRED_KEYS = {
+  noop: [],
+  bkash: [
+    'PAYMENT_API_URL',
+    'PAYMENT_APP_KEY',
+    'PAYMENT_APP_SECRET',
+    'PAYMENT_USERNAME',
+    'PAYMENT_PASSWORD',
+  ],
+  sslcommerz: [
+    'PAYMENT_API_URL',
+    'PAYMENT_STORE_ID',
+    'PAYMENT_STORE_PASSWORD',
+    'PAYMENT_FALLBACK_EMAIL',
+  ],
+} as const satisfies Record<BaseEnv['PAYMENT_PROVIDER'], readonly (keyof BaseEnv)[]>;
 
 const isDeployedEnv = (nodeEnv: BaseEnv['NODE_ENV']): boolean =>
   (DEPLOYED_ENVS as readonly string[]).includes(nodeEnv);
@@ -270,6 +289,12 @@ const isDeployedEnv = (nodeEnv: BaseEnv['NODE_ENV']): boolean =>
 const addIssue = (ctx: z.RefinementCtx, path: keyof BaseEnv, message: string): void => {
   ctx.addIssue({ code: 'custom', path: [path], message });
 };
+
+/** Never throws: a value that is no URL still reaches here, beside the issue already raised for it. */
+const isSslcommerzSandbox = (url: string | undefined): boolean =>
+  url !== undefined &&
+  URL.canParse(url) &&
+  new URL(url).hostname === EnvConstants.SslcommerzSandboxHost;
 
 /**
  * Payment rules for a deployed environment with a real provider selected; the noop default
@@ -280,25 +305,30 @@ const enforcePaymentProviderRules = (env: BaseEnv, ctx: z.RefinementCtx): void =
     return;
   }
 
-  // Same reasoning as email and SMS: a bkash provider missing any credential would boot and
-  // then refuse every online payment at request time.
-  if (PAYMENT_PROVIDER_REQUIRED_KEYS.some((key) => env[key] === undefined)) {
+  // Same reasoning as email and SMS: a provider missing any credential would boot and then refuse
+  // every online payment at request time.
+  if (PAYMENT_PROVIDER_REQUIRED_KEYS[env.PAYMENT_PROVIDER].some((key) => env[key] === undefined)) {
     addIssue(ctx, 'PAYMENT_API_URL', EnvValidationMessages.PaymentProviderNotConfigured);
   }
 
   // The gateway sends the customer's browser back to this origin with a payment id in the
-  // query string. Only the bKash callback is built from it, hence only checked here.
+  // query string. Only the payment callback is built from it, hence only checked here.
   if (!env.API_PUBLIC_BASE_URL.startsWith(EnvConstants.HttpsScheme)) {
     addIssue(ctx, 'API_PUBLIC_BASE_URL', EnvValidationMessages.ApiPublicBaseUrlNotHttps);
   }
 
-  // Every call to the gateway goes here, and the token grant carries the app secret and the
-  // merchant password as headers. A missing URL is already reported as missing credentials.
+  // Every call to the gateway goes here with the merchant's credentials: bKash's in headers,
+  // SSLCommerz's in the query string. A missing URL is already reported as missing credentials.
   if (
     env.PAYMENT_API_URL !== undefined &&
     !env.PAYMENT_API_URL.startsWith(EnvConstants.HttpsScheme)
   ) {
     addIssue(ctx, 'PAYMENT_API_URL', EnvValidationMessages.PaymentApiUrlNotHttps);
+  }
+
+  // A test card would confirm a real order, and real groceries would leave the hub unpaid.
+  if (env.NODE_ENV === 'production' && isSslcommerzSandbox(env.PAYMENT_API_URL)) {
+    addIssue(ctx, 'PAYMENT_API_URL', EnvValidationMessages.SslcommerzSandboxInProduction);
   }
 };
 

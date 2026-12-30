@@ -113,7 +113,7 @@ export const sales = (overrides: Partial<Sales> = {}): Sales => ({
   ],
   payments: [
     { method: 'CASH_ON_DELIVERY', orders: 5, salesPoysha: 1_030_000 },
-    { method: 'BKASH', orders: 1, salesPoysha: 200_000 },
+    { method: 'SSLCOMMERZ', orders: 1, salesPoysha: 200_000 },
   ],
   hours: Array.from({ length: 24 }, (_, hour) => ({ 10: 2, 18: 4 })[hour] ?? 0),
   areas: [

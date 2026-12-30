@@ -19,6 +19,7 @@ const row = (overrides: Partial<PaymentTransaction> = {}): PaymentTransaction =>
   gatewayReference: 'PAY123',
   gatewayTransactionId: 'TRX123',
   failureReason: null,
+  refundProgress: null,
   capturedAt: '2026-12-08T10:00:00.000Z',
   createdAt: '2026-12-08T10:00:00.000Z',
   ...overrides,
@@ -29,6 +30,14 @@ const STUCK = row({
   status: 'PENDING',
   gatewayReference: 'refund:TRX123',
   gatewayTransactionId: null,
+  refundProgress: 'NEEDS_CHECK',
+});
+const FOLLOWED = row({
+  id: 'claim-2',
+  method: 'SSLCOMMERZ',
+  direction: 'REFUND',
+  status: 'PENDING',
+  refundProgress: 'ON_ITS_WAY',
 });
 const page = (items: PaymentTransaction[], total = items.length) => ({
   ok: true as const,
@@ -45,7 +54,7 @@ describe('LedgerView', () => {
 
     const items = screen.getAllByRole('listitem');
     expect(within(items[0]!).getByText('৳2,560.00')).toBeInTheDocument();
-    expect(within(items[0]!).getByText('bKash reference PAY123')).toBeInTheDocument();
+    expect(within(items[0]!).getByText('Reference PAY123')).toBeInTheDocument();
     expect(within(items[0]!).getByText('Transaction TRX123')).toBeInTheDocument();
     expect(within(items[0]!).getByRole('link', { name: 'Order' })).toHaveAttribute(
       'href',
@@ -61,14 +70,57 @@ describe('LedgerView', () => {
 
     expect(screen.getByLabelText('Status')).toHaveValue('FAILED');
     expect(screen.getByLabelText('Kind')).toHaveValue('');
-    expect(screen.getByRole('link', { name: 'Stuck bKash refunds' })).toHaveAttribute(
+    const check = screen.getByRole('link', { name: 'Refunds to check' });
+    expect(check).toHaveAttribute(
       'href',
-      '/admin/payments?status=PENDING&direction=REFUND',
+      '/admin/payments?status=PENDING&direction=REFUND&refundProgress=NEEDS_CHECK',
+    );
+    expect(check).not.toHaveAttribute('aria-current');
+    expect(screen.getByRole('link', { name: 'Refunds on their way' })).toHaveAttribute(
+      'href',
+      '/admin/payments?status=PENDING&direction=REFUND&refundProgress=ON_ITS_WAY',
     );
     expect(screen.getByText('No transactions match.')).toBeInTheDocument();
   });
 
-  it('lets only a super admin settle a stuck bKash refund', () => {
+  it('marks the list of refunds that is open', () => {
+    renderWithIntl(
+      <LedgerView
+        query={{ page: 1, refundProgress: 'ON_ITS_WAY' }}
+        result={page([])}
+        canResolve={false}
+      />,
+    );
+
+    expect(screen.getByRole('link', { current: 'page' })).toHaveTextContent('Refunds on their way');
+  });
+
+  it('tells a refund on its way from one to check, and offers no settling for it', () => {
+    renderWithIntl(<LedgerView query={{ page: 1 }} result={page([FOLLOWED, STUCK])} canResolve />);
+
+    const [followed, stuck] = screen.getAllByRole('listitem');
+    expect(followed).toHaveTextContent('Refund · SSLCommerz · On its way');
+    expect(within(followed!).queryByText('Settle this refund')).not.toBeInTheDocument();
+    expect(stuck).toHaveTextContent('Refund · bKash · Needs checking');
+    expect(within(stuck!).getByText('Settle this refund')).toBeInTheDocument();
+  });
+
+  it('names the provider whose portal to look in', () => {
+    const stuck = { ...STUCK, method: 'SSLCOMMERZ' as const };
+    renderWithIntl(<LedgerView query={{ page: 1 }} result={page([stuck])} canResolve />);
+
+    expect(
+      screen.getByText(
+        'This refund did not finish by itself. Look the payment up in the SSLCommerz merchant portal before settling it.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('group', { name: 'What does the SSLCommerz portal show?', hidden: true }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('SSLCommerz refunded it')).toBeInTheDocument();
+  });
+
+  it('lets only a super admin settle a stuck refund', () => {
     const { unmount } = renderWithIntl(
       <LedgerView query={{ page: 1 }} result={page([STUCK])} canResolve={false} />,
     );
@@ -86,7 +138,7 @@ describe('LedgerView', () => {
 
     expect(screen.getByRole('button', { name: 'Settle refund' })).toBeDisabled();
     fireEvent.click(screen.getByLabelText('bKash refunded it'));
-    fireEvent.change(screen.getByLabelText('bKash refund transaction ID (optional)'), {
+    fireEvent.change(screen.getByLabelText('Refund transaction ID (optional)'), {
       target: { value: 'RFD9' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Settle refund' }));
@@ -106,9 +158,7 @@ describe('LedgerView', () => {
 
     fireEvent.click(screen.getByLabelText('bKash did not refund it (try again automatically)'));
 
-    expect(
-      screen.queryByLabelText('bKash refund transaction ID (optional)'),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Refund transaction ID (optional)')).not.toBeInTheDocument();
   });
 
   it('pages with the filters kept', () => {

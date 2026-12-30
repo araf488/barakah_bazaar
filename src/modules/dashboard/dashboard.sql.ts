@@ -1,11 +1,11 @@
 import {
   OrderStatus,
   PaymentDirection,
-  PaymentMethod,
   PaymentStatus,
   PaymentTransactionStatus,
   Prisma,
 } from '../../infra/prisma/prisma-client';
+import { HOSTED_METHODS_SQL } from '../payment/owed.sql';
 import { DashboardBucket } from './dashboard.constants';
 
 /**
@@ -13,21 +13,21 @@ import { DashboardBucket } from './dashboard.constants';
  * on every card. Fragments that read an order expect `orders` under the alias `o`.
  */
 
-/** A bKash order nobody has paid. It cannot be confirmed, so it is neither a sale nor work. */
-export const unpaidBkash = (): Prisma.Sql => Prisma.sql`(
-  o.payment_method::text = ${PaymentMethod.BKASH}
+/** An order to be paid online that nobody has paid. It cannot be confirmed: neither a sale nor work. */
+export const unpaidOnline = (): Prisma.Sql => Prisma.sql`(
+  o.payment_method::text IN (${HOSTED_METHODS_SQL})
   AND o.payment_status::text IN (${PaymentStatus.PENDING}, ${PaymentStatus.FAILED})
 )`;
 
 /**
  * An order that is a real sale. Left out: cancelled and refunded orders, including a full staff
- * refund, which changes only the payment status; and bKash orders nobody has paid. Cash on
+ * refund, which changes only the payment status; and online orders nobody has paid. Cash on
  * delivery counts from the moment it is placed.
  */
 export const countedOrder = (): Prisma.Sql => Prisma.sql`(
   o.status::text NOT IN (${OrderStatus.CANCELLED}, ${OrderStatus.REFUNDED})
   AND o.payment_status::text <> ${PaymentStatus.REFUNDED}
-  AND NOT ${unpaidBkash()}
+  AND NOT ${unpaidOnline()}
 )`;
 
 /** What has been given back on the order, in poysha. A partial refund leaves it `PAID`. */

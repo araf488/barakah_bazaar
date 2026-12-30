@@ -197,6 +197,7 @@ describe('how a value reads', () => {
     ['storageType', 'CHILLED', 'Chilled'],
     ['pricingMode', 'WEIGHT', 'By weight'],
     ['method', 'BKASH', 'bKash'],
+    ['method', 'SSLCOMMERZ', 'SSLCommerz'],
     ['status', 'PUBLISHED', 'Published'],
     ['outcome', 'not-refunded', 'Not refunded'],
     ['reason', 'device_mismatch', 'Used from another device'],

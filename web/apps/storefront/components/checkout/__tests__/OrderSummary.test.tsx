@@ -17,13 +17,17 @@ const { fromServerCart } = await import('../../../lib/cart/view');
 const CART = fromServerCart(serverCart());
 const QUOTE = { ok: true as const, quote: quote({ feePoysha: 6000 }) };
 const PROMO = { code: 'EID10', nameEn: 'Eid offer', nameBn: null, discountPoysha: 25000 };
+const CASH = ['CASH_ON_DELIVERY'] as const;
+const WITH_ONLINE = ['CASH_ON_DELIVERY', 'SSLCOMMERZ'] as const;
 const placeButton = () => screen.getByRole('button', { name: 'Place order' });
 
 beforeEach(() => vi.clearAllMocks());
 
 describe('OrderSummary', () => {
   it('lists the lines and adds the delivery fee to the total', () => {
-    renderWithIntl(<OrderSummary cart={CART} addressId="addr-1" quote={QUOTE} blocker={null} />);
+    renderWithIntl(
+      <OrderSummary cart={CART} addressId="addr-1" quote={QUOTE} blocker={null} methods={CASH} />,
+    );
 
     expect(screen.getByText('Ajwa Dates')).toBeInTheDocument();
     expect(screen.getByText('2 × 500g')).toBeInTheDocument();
@@ -39,6 +43,7 @@ describe('OrderSummary', () => {
         addressId="addr-1"
         quote={{ ok: true, quote: quote({ isFree: true, feePoysha: 0 }) }}
         blocker={null}
+        methods={CASH}
       />,
     );
     expect(screen.getByText('Free', { selector: 'dd' })).toBeInTheDocument();
@@ -50,6 +55,7 @@ describe('OrderSummary', () => {
         addressId="addr-1"
         quote={{ ok: true, quote: quote({ freeDeliveryShortfallPoysha: 50000 }) }}
         blocker={null}
+        methods={CASH}
       />,
     );
     expect(screen.getByText('Add ৳500.00 more for free delivery.')).toBeInTheDocument();
@@ -57,7 +63,9 @@ describe('OrderSummary', () => {
 
   it('sends the address, and the price confirmation only when prices moved', () => {
     const moved = fromServerCart(serverCart([cartItem({ priceChanged: true })]));
-    renderWithIntl(<OrderSummary cart={moved} addressId="addr-1" quote={QUOTE} blocker={null} />);
+    renderWithIntl(
+      <OrderSummary cart={moved} addressId="addr-1" quote={QUOTE} blocker={null} methods={CASH} />,
+    );
 
     expect(screen.getByText(/Some prices changed since you added them/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('checkbox', { name: /I have seen the new prices/ }));
@@ -69,7 +77,9 @@ describe('OrderSummary', () => {
 
   it('takes an applied code off the total and sends it with the order', async () => {
     vi.mocked(previewPromoAction).mockResolvedValue({ status: 'applied', promo: PROMO });
-    renderWithIntl(<OrderSummary cart={CART} addressId="addr-1" quote={QUOTE} blocker={null} />);
+    renderWithIntl(
+      <OrderSummary cart={CART} addressId="addr-1" quote={QUOTE} blocker={null} methods={CASH} />,
+    );
 
     fireEvent.change(screen.getByLabelText('Promo code'), { target: { value: 'eid10' } });
     fireEvent.submit(screen.getByLabelText('Promo code').closest('form')!);
@@ -80,7 +90,9 @@ describe('OrderSummary', () => {
   });
 
   it('disables placing with the reason shown when the order cannot go through', () => {
-    renderWithIntl(<OrderSummary cart={CART} addressId="addr-1" quote={QUOTE} blocker="noZone" />);
+    renderWithIntl(
+      <OrderSummary cart={CART} addressId="addr-1" quote={QUOTE} blocker="noZone" methods={CASH} />,
+    );
 
     expect(placeButton()).toBeDisabled();
     expect(screen.getByRole('alert')).toHaveTextContent('We do not deliver to that area yet.');
@@ -88,7 +100,9 @@ describe('OrderSummary', () => {
 
   it('shows why the API refused the order', async () => {
     vi.mocked(placeOrderAction).mockResolvedValue({ status: 'error', error: 'slotGone', at: 1 });
-    renderWithIntl(<OrderSummary cart={CART} addressId="addr-1" quote={QUOTE} blocker={null} />);
+    renderWithIntl(
+      <OrderSummary cart={CART} addressId="addr-1" quote={QUOTE} blocker={null} methods={CASH} />,
+    );
 
     fireEvent.submit(placeButton().closest('form')!);
 
@@ -100,7 +114,9 @@ describe('OrderSummary', () => {
   it('keeps what the shopper chose after a refusal, so the order can be sent again', async () => {
     vi.mocked(placeOrderAction).mockResolvedValue({ status: 'error', error: 'failed', at: 1 });
     const moved = fromServerCart(serverCart([cartItem({ priceChanged: true })]));
-    renderWithIntl(<OrderSummary cart={moved} addressId="addr-1" quote={QUOTE} blocker={null} />);
+    renderWithIntl(
+      <OrderSummary cart={moved} addressId="addr-1" quote={QUOTE} blocker={null} methods={CASH} />,
+    );
     const confirm = screen.getByRole('checkbox', { name: /I have seen the new prices/ });
     fireEvent.click(confirm);
 
@@ -112,33 +128,60 @@ describe('OrderSummary', () => {
   });
 
   it('shows the delivery fee as unavailable when the quote failed', () => {
-    renderWithIntl(<OrderSummary cart={CART} addressId="addr-1" quote={null} blocker={null} />);
+    renderWithIntl(
+      <OrderSummary cart={CART} addressId="addr-1" quote={null} blocker={null} methods={CASH} />,
+    );
     expect(screen.getByText('Not available', { selector: 'dd' })).toBeInTheDocument();
   });
 
   it('writes amounts in Bengali digits on a Bangla page', () => {
     renderWithIntl(
-      <OrderSummary cart={CART} addressId="addr-1" quote={QUOTE} blocker={null} />,
+      <OrderSummary cart={CART} addressId="addr-1" quote={QUOTE} blocker={null} methods={CASH} />,
       'bn',
     );
     expect(screen.getByText('৳২,৫৬০.০০', { selector: 'dd' })).toBeInTheDocument();
   });
 
-  it('names bKash on the button and in the hint once bKash is chosen on the page', () => {
-    renderWithIntl(
+  describe('with online payment on offer', () => {
+    const summaryFor = (methods: typeof CASH | typeof WITH_ONLINE) => (
       <>
-        <input type="radio" name="paymentMethod" value="CASH_ON_DELIVERY" form="place-order" />
-        <input type="radio" name="paymentMethod" value="BKASH" form="place-order" />
-        <OrderSummary cart={CART} addressId="addr-1" quote={QUOTE} blocker={null} />
-      </>,
+        {methods.map((method) => (
+          <input key={method} type="radio" name="paymentMethod" value={method} form="place-order" />
+        ))}
+        <OrderSummary
+          cart={CART}
+          addressId="addr-1"
+          quote={QUOTE}
+          blocker={null}
+          methods={methods}
+        />
+      </>
     );
-    expect(screen.getByText('You pay ৳2,560.00 in cash when it arrives.')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByDisplayValue('BKASH'));
+    it('says so on the button and in the hint once it is chosen on the page', () => {
+      renderWithIntl(summaryFor(WITH_ONLINE));
+      expect(screen.getByText('You pay ৳2,560.00 in cash when it arrives.')).toBeInTheDocument();
 
-    expect(screen.getByRole('button', { name: 'Place order and pay with bKash' })).toBeEnabled();
-    expect(screen.getByText('Next, bKash opens to take ৳2,560.00.')).toBeInTheDocument();
-    const placeForm = document.getElementById('place-order') as HTMLFormElement;
-    expect(new FormData(placeForm).get('paymentMethod')).toBe('BKASH');
+      fireEvent.click(screen.getByDisplayValue('SSLCOMMERZ'));
+
+      expect(screen.getByRole('button', { name: 'Place order and pay online' })).toBeEnabled();
+      expect(
+        screen.getByText('Next, the payment page opens to take ৳2,560.00.'),
+      ).toBeInTheDocument();
+      const placeForm = document.getElementById('place-order') as HTMLFormElement;
+      expect(new FormData(placeForm).get('paymentMethod')).toBe('SSLCOMMERZ');
+    });
+
+    it('is a cash order again when a redraw takes the chosen method away, and stays one', () => {
+      const { rerender } = renderWithIntl(summaryFor(WITH_ONLINE));
+      fireEvent.click(screen.getByDisplayValue('SSLCOMMERZ'));
+
+      rerender(summaryFor(CASH));
+      expect(placeButton()).toBeEnabled();
+      expect(screen.getByText('You pay ৳2,560.00 in cash when it arrives.')).toBeInTheDocument();
+
+      rerender(summaryFor(WITH_ONLINE));
+      expect(placeButton()).toBeEnabled();
+    });
   });
 });

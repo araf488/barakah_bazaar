@@ -32,6 +32,17 @@ describe('listStaffOrders', () => {
     expect(init.headers).toMatchObject({ Authorization: 'Bearer staff-at' });
   });
 
+  it('asks for the payments to check', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ items: [], meta: {} }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await listStaffOrders({ page: 1, paymentHeld: true });
+
+    expect(fetchMock.mock.calls[0]![0]).toBe(
+      'http://api.internal/api/v1/admin/orders?page=1&limit=20&paymentHeld=true',
+    );
+  });
+
   it('answers 401 without asking the API when there is no staff session', async () => {
     vi.mocked(staffCaller).mockResolvedValue(null);
     const fetchMock = vi.fn();

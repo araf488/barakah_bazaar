@@ -6,7 +6,8 @@ const ALL = {
   unconfirmed: 3,
   pickingTooLong: 1,
   dispatchedTooLong: 2,
-  unpaidBkash: 4,
+  heldPayments: 2,
+  unpaidOnline: 4,
   stuckRefunds: 1,
   failedMessages: 5,
 };
@@ -15,13 +16,14 @@ describe('problemRows', () => {
   it('sends each problem to the page where it is handled', () => {
     expect(problemRows(ALL, 'OPS')).toEqual([
       { key: 'unconfirmed', count: 3, href: '/admin/orders?status=PLACED' },
+      { key: 'heldPayments', count: 2, href: '/admin/orders?paymentHeld=true' },
       { key: 'pickingTooLong', count: 1, href: '/admin/orders?status=PICKING' },
       { key: 'dispatchedTooLong', count: 2, href: '/admin/orders?status=DISPATCHED' },
-      { key: 'unpaidBkash', count: 4, href: '/admin/orders?status=PLACED' },
+      { key: 'unpaidOnline', count: 4, href: '/admin/orders?status=PLACED' },
       {
         key: 'stuckRefunds',
         count: 1,
-        href: '/admin/payments?status=PENDING&direction=REFUND',
+        href: '/admin/payments?status=PENDING&direction=REFUND&refundProgress=NEEDS_CHECK',
       },
       { key: 'failedMessages', count: 5, href: null },
     ]);

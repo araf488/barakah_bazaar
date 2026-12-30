@@ -47,26 +47,26 @@ function SubmitButton({
   );
 }
 
-export interface BkashPayPanelProps {
+export interface OnlinePayPanelProps {
   orderId: string;
   totalPoysha: number;
-  /** True while the order is an unpaid bKash order the shop has not confirmed. */
+  /** True while the order is an unpaid online order the shop has not confirmed. */
   awaiting: boolean;
   /** Why the payment could not start before this page opened (placing the order, say). */
   initialError?: PaymentErrorKey | null;
 }
 
 /**
- * Paying an order that waits for bKash: a new attempt on bKash's own page, or moving it to cash
- * on delivery. The page redraws after either; once the order no longer waits this says what
+ * Paying an order that waits for its online payment: a new attempt on the provider's own page, or
+ * moving it to cash on delivery. The page redraws after either; once the order no longer waits this says what
  * happened (switched, or why not) instead of offering the buttons again.
  */
-export function BkashPayPanel({
+export function OnlinePayPanel({
   orderId,
   totalPoysha,
   awaiting,
   initialError = null,
-}: BkashPayPanelProps) {
+}: OnlinePayPanelProps) {
   const t = useTranslations('payment');
   const locale = useLocale();
   const [state, action] = useActionState(orderPaymentAction, IDLE);
@@ -93,10 +93,10 @@ export function BkashPayPanel({
 
   return (
     <section
-      aria-labelledby="bkash-pay-title"
+      aria-labelledby="online-pay-title"
       className="space-y-3 rounded-2xl border-2 border-gold/40 bg-white p-5"
     >
-      <h2 id="bkash-pay-title" className="font-display text-xl font-semibold text-ink">
+      <h2 id="online-pay-title" className="font-display text-xl font-semibold text-ink">
         {t('pay.title')}
       </h2>
       <p className="text-sm text-subtle">{t('pay.body')}</p>

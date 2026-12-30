@@ -3,7 +3,12 @@
 import { type FormEvent, startTransition, useActionState, useId, useState } from 'react';
 
 import { transitionOrderAction } from '../../../lib/admin/orders/actions';
-import { MOVE_LABELS, MOVE_WARNINGS, ORDER_DETAIL_COPY } from '../../../lib/admin/orders/copy';
+import {
+  MOVE_BLOCK_REASONS,
+  MOVE_LABELS,
+  MOVE_WARNINGS,
+  ORDER_DETAIL_COPY,
+} from '../../../lib/admin/orders/copy';
 import {
   FINAL_MOVES,
   moveBlock,
@@ -21,7 +26,10 @@ const DANGER =
 const QUIET =
   'inline-flex min-h-11 items-center rounded-xl border border-border bg-white px-5 text-sm font-semibold text-ink transition hover:border-brand hover:text-brand';
 
-type MovableOrder = Pick<Order, 'id' | 'status' | 'paymentMethod' | 'paymentStatus'>;
+type MovableOrder = Pick<
+  Order,
+  'id' | 'status' | 'paymentMethod' | 'paymentStatus' | 'paymentHeld'
+>;
 
 /**
  * Sends the form with the button that was pressed, which names the status, and without React's
@@ -39,8 +47,8 @@ const submitWithButton = (
 
 /**
  * The next steps this order can take, one button each, with a note for its history. A move that
- * ends the order (cancel, refund) asks once more; confirming an unpaid bKash order is shown as
- * unavailable, with why, rather than offered and refused.
+ * ends the order (cancel, refund) asks once more; one that has to wait for the payment, or for its
+ * approval, is shown as unavailable, with why, rather than offered and refused.
  */
 export function OrderMoves({ order }: { order: MovableOrder }) {
   const [state, action, pending] = useActionState(transitionOrderAction, IDLE);
@@ -62,7 +70,7 @@ export function OrderMoves({ order }: { order: MovableOrder }) {
     return <p className="text-sm text-subtle">{ORDER_DETAIL_COPY.noMoves}</p>;
   }
 
-  const blocked = moves.some((to) => moveBlock(order, to));
+  const block = moves.map((to) => moveBlock(order, to)).find((reason) => reason !== null);
 
   return (
     <form
@@ -144,9 +152,9 @@ export function OrderMoves({ order }: { order: MovableOrder }) {
           )}
         </div>
       )}
-      {blocked ? (
+      {block ? (
         <p id={blockId} className="text-sm text-subtle">
-          {ORDER_DETAIL_COPY.unpaidBkash}
+          {MOVE_BLOCK_REASONS[block]}
         </p>
       ) : null}
       <StaffNotice state={state} done={ORDER_DETAIL_COPY.moved} />

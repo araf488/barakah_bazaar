@@ -15,7 +15,7 @@ import {
 import { AuthService } from '../auth/auth.service';
 import { NotificationService } from '../notification/notification.service';
 import { OrderRepository } from '../order/order.repository';
-import { BkashCheckoutService } from './bkash-checkout.service';
+import { HostedCheckoutService } from './hosted-checkout.service';
 import { PaymentRepository, RefundOwed } from './payment.repository';
 import { CheckoutOutcome, PaymentGateway } from './ports/payment-gateway.port';
 
@@ -38,6 +38,9 @@ const order = (overrides = {}) => ({
   totalPoysha: 250000n,
   phone: '+8801712345678',
   recipientName: 'Rahim',
+  addressLine: 'House 12, Road 5, Dhanmondi',
+  district: 'Dhaka',
+  postCode: '1209',
   items: [],
   events: [],
   ...overrides,
@@ -85,7 +88,7 @@ const owed = (overrides: Partial<RefundOwed> = {}): RefundOwed => ({
   ...overrides,
 });
 
-describe('BkashCheckoutService', () => {
+describe('HostedCheckoutService', () => {
   let payments: {
     createAttempt: jest.Mock;
     findAttemptByPaymentId: jest.Mock;
@@ -95,6 +98,7 @@ describe('BkashCheckoutService', () => {
     captureMismatched: jest.Mock;
     claimRefund: jest.Mock;
     completeRefund: jest.Mock;
+    acceptRefund: jest.Mock;
     releaseRefundClaim: jest.Mock;
     findRefundOwedForOrder: jest.Mock;
     countRecentAttempts: jest.Mock;
@@ -110,10 +114,10 @@ describe('BkashCheckoutService', () => {
   let apiBase: string;
   let apiPrefix: string;
   let apiVersion: string;
-  let service: BkashCheckoutService;
+  let service: HostedCheckoutService;
 
-  const build = (): BkashCheckoutService =>
-    new BkashCheckoutService(
+  const build = (): HostedCheckoutService =>
+    new HostedCheckoutService(
       payments as unknown as PaymentRepository,
       orders as unknown as OrderRepository,
       gateway,
@@ -157,6 +161,7 @@ describe('BkashCheckoutService', () => {
         },
       ),
       completeRefund: jest.fn().mockResolvedValue(true),
+      acceptRefund: jest.fn().mockResolvedValue(true),
       releaseRefundClaim: jest.fn((claimId: string) => {
         const held = [...claims.entries()].find(([, claim]) => claim.id === claimId);
         if (held) {
@@ -187,8 +192,10 @@ describe('BkashCheckoutService', () => {
         paymentId: 'PAYID-1',
         redirectUrl: 'https://sandbox.payment.bkash.com/?paymentId=PAYID-1',
       }),
+      queryRefund: jest.fn(),
       executeCheckout: jest.fn(),
       queryCheckout: jest.fn(),
+      paymentIdFromNotification: jest.fn(),
     };
     notifications = { notifyOrderStatus: jest.fn().mockResolvedValue(undefined) };
     authService = {
@@ -216,7 +223,20 @@ describe('BkashCheckoutService', () => {
       });
     });
 
-    it('offers only cash on delivery under the noop gateway, which refuses every bKash start', () => {
+    it('offers SSLCommerz, and says what it takes, when it is the provider', () => {
+      provider = 'sslcommerz';
+      service = build();
+
+      expect(service.availableMethods()).toEqual({
+        ok: true,
+        data: {
+          methods: ['CASH_ON_DELIVERY', 'SSLCOMMERZ'],
+          onlineAmountRange: { minPoysha: 1_000, maxPoysha: 50_000_000 },
+        },
+      });
+    });
+
+    it('offers only cash on delivery under the noop gateway, which refuses every start', () => {
       provider = 'noop';
       service = build();
 
@@ -227,7 +247,7 @@ describe('BkashCheckoutService', () => {
     });
 
     it('answers 500 and logs when the configuration cannot be read', () => {
-      const broken = new BkashCheckoutService(
+      const broken = new HostedCheckoutService(
         payments as unknown as PaymentRepository,
         orders as unknown as OrderRepository,
         gateway,
@@ -248,7 +268,7 @@ describe('BkashCheckoutService', () => {
       });
       expect(logger.error).toHaveBeenCalledWith(
         expect.objectContaining({ err: expect.any(Error) }),
-        'Exception occurred in BkashCheckoutService.availableMethods',
+        'Exception occurred in HostedCheckoutService.availableMethods',
       );
     });
   });
@@ -303,8 +323,23 @@ describe('BkashCheckoutService', () => {
         amountPoysha: 250000n,
         orderNumber: 'BB-20261017-000042',
         callbackUrl: 'https://api.barakahbazaar.com.bd/api/v1/payments/bkash/callback',
+        notifyUrl: null,
         payerReference: 'BB-20261017-000042',
+        customer: {
+          name: 'Rahim',
+          phone: '+8801712345678',
+          email: 'customer@example.com',
+          address: 'House 12, Road 5, Dhanmondi',
+          city: 'Dhaka',
+          postCode: '1209',
+        },
       });
+    });
+
+    it('says a phone-only customer has no email, rather than sending a blank one', async () => {
+      await service.start({ ...customer, email: '' }, 'ord-1');
+
+      expect(gateway.createCheckout.mock.calls[0][0].customer.email).toBeNull();
     });
 
     it.each([
@@ -335,11 +370,26 @@ describe('BkashCheckoutService', () => {
       );
     });
 
+    it('gives SSLCommerz its own return address and one for its server to report to', async () => {
+      provider = 'sslcommerz';
+      apiBase = 'https://x/backend/';
+      apiVersion = 'v2';
+      service = build();
+      orders.findForUser.mockResolvedValue(order({ paymentMethod: PaymentMethod.SSLCOMMERZ }));
+
+      await service.start(customer, 'ord-1');
+
+      expect(gateway.createCheckout.mock.calls[0][0]).toMatchObject({
+        callbackUrl: 'https://x/backend/api/v2/payments/sslcommerz/callback',
+        notifyUrl: 'https://x/backend/api/v2/payments/sslcommerz/ipn',
+      });
+    });
+
     it('opens the attempt with a hold running exactly 15 minutes from now', async () => {
       await service.start(customer, 'ord-1');
 
       expect(payments.createAttempt).toHaveBeenCalledWith(
-        { orderId: 'ord-1', amountPoysha: 250000n, paymentId: 'PAYID-1' },
+        { orderId: 'ord-1', method: 'BKASH', amountPoysha: 250000n, paymentId: 'PAYID-1' },
         new Date('2026-10-17T10:15:00.000Z'),
       );
     });
@@ -397,7 +447,7 @@ describe('BkashCheckoutService', () => {
             ok: false,
             status: HttpStatus.CONFLICT,
             message:
-              'This order has reached its limit of bKash payment attempts. Try again later, or switch it to cash on delivery.',
+              'This order has reached its limit of online payment attempts. Try again later, or switch it to cash on delivery.',
           });
           expect(gateway.createCheckout).not.toHaveBeenCalled();
           expect(payments.createAttempt).not.toHaveBeenCalled();
@@ -422,7 +472,7 @@ describe('BkashCheckoutService', () => {
           ok: false,
           status: HttpStatus.CONFLICT,
           message:
-            'This order has reached its limit of bKash payment attempts. Try again later, or switch it to cash on delivery.',
+            'This order has reached its limit of online payment attempts. Try again later, or switch it to cash on delivery.',
         });
       });
 
@@ -438,13 +488,13 @@ describe('BkashCheckoutService', () => {
 
     it.each([
       [
-        'not paid by bKash (checked first)',
+        'not paid online (checked first)',
         {
           paymentMethod: PaymentMethod.CASH_ON_DELIVERY,
           status: OrderStatus.CANCELLED,
           paymentStatus: PaymentStatus.PAID,
         },
-        'This order is not paid by bKash.',
+        'This order is not paid online.',
       ],
       [
         'no longer PLACED (checked before paid)',
@@ -484,14 +534,14 @@ describe('BkashCheckoutService', () => {
       });
     });
 
-    it('answers 503 under the noop provider, without calling the gateway', async () => {
-      provider = 'noop';
+    it.each(['noop', 'sslcommerz'])('answers 503 to a bKash order under %s', async (configured) => {
+      provider = configured;
       service = build();
 
       await expect(service.start(customer, 'ord-1')).resolves.toEqual({
         ok: false,
         status: HttpStatus.SERVICE_UNAVAILABLE,
-        message: 'bKash payment is not available right now.',
+        message: 'Online payment is not available right now.',
       });
       expect(gateway.createCheckout).not.toHaveBeenCalled();
     });
@@ -512,7 +562,7 @@ describe('BkashCheckoutService', () => {
       await expect(service.start(customer, 'ord-1')).resolves.toEqual({
         ok: false,
         status: HttpStatus.BAD_GATEWAY,
-        message: 'bKash could not start the payment. Please try again.',
+        message: 'The online payment could not be started. Please try again.',
       });
       expect(payments.createAttempt).not.toHaveBeenCalled();
     });
@@ -523,7 +573,7 @@ describe('BkashCheckoutService', () => {
       await expect(service.start(customer, 'ord-1')).resolves.toEqual({
         ok: false,
         status: HttpStatus.BAD_GATEWAY,
-        message: 'bKash could not start the payment. Please try again.',
+        message: 'The online payment could not be started. Please try again.',
       });
     });
 
@@ -547,7 +597,7 @@ describe('BkashCheckoutService', () => {
       });
       expect(logger.error).toHaveBeenCalledWith(
         expect.objectContaining({ orderId: 'ord-1' }),
-        'Exception occurred in BkashCheckoutService.start',
+        'Exception occurred in HostedCheckoutService.start',
       );
     });
   });
@@ -621,10 +671,15 @@ describe('BkashCheckoutService', () => {
 
           await expect(service.settle(attempt(), completed(overrides))).resolves.toBe('refunded');
 
-          expect(payments.captureMismatched).toHaveBeenCalledWith('pay-1', 'TRX-1', reported);
+          expect(payments.captureMismatched).toHaveBeenCalledWith(
+            'pay-1',
+            'TRX-1',
+            reported,
+            'bKash completed a different amount or order.',
+          );
           expect(payments.captureAttempt).not.toHaveBeenCalled();
           expect(payments.closeAttempt).not.toHaveBeenCalled();
-          expect(payments.findRefundOwedForOrder).toHaveBeenCalledWith('ord-1');
+          expect(payments.findRefundOwedForOrder).toHaveBeenCalledWith('BKASH', 'ord-1');
           expect(payments.claimRefund).toHaveBeenCalledWith('ord-1', mismatched, reported);
           expect(gateway.refund).toHaveBeenCalledWith({
             amountPoysha: reported,
@@ -641,7 +696,7 @@ describe('BkashCheckoutService', () => {
 
         expect(logger.error).toHaveBeenCalledWith(
           { attemptId: 'pay-1', orderId: 'ord-1', transactionId: 'TRX-1' },
-          'bKash completed a payment that does not match its attempt',
+          'The payment provider completed a payment that does not match its attempt',
         );
       });
 
@@ -654,7 +709,12 @@ describe('BkashCheckoutService', () => {
         await expect(service.settle(attempt(), completed({ currency: 'USD' }))).resolves.toBe(
           'failed',
         );
-        expect(payments.captureMismatched).toHaveBeenCalledWith('pay-1', 'TRX-1', 250000n);
+        expect(payments.captureMismatched).toHaveBeenCalledWith(
+          'pay-1',
+          'TRX-1',
+          250000n,
+          'bKash completed a different amount or order.',
+        );
         expect(payments.findRefundOwedForOrder).not.toHaveBeenCalled();
         expect(gateway.refund).not.toHaveBeenCalled();
       });
@@ -674,7 +734,7 @@ describe('BkashCheckoutService', () => {
       await expect(service.settle(attempt(), completed())).resolves.toBe('paid');
 
       expect(orders.findById).toHaveBeenCalledWith('ord-1');
-      expect(payments.captureAttempt).toHaveBeenCalledWith('pay-1', 'TRX-1');
+      expect(payments.captureAttempt).toHaveBeenCalledWith('pay-1', 'TRX-1', false);
       expect(notifications.notifyOrderStatus).toHaveBeenCalledTimes(1);
       expect(notifications.notifyOrderStatus).toHaveBeenCalledWith(OrderStatus.CONFIRMED, {
         userId: 'user-1',
@@ -684,6 +744,19 @@ describe('BkashCheckoutService', () => {
         recipientName: 'Rahim',
         totalPoysha: 250000n,
       });
+      expect(gateway.refund).not.toHaveBeenCalled();
+    });
+
+    it('captures a payment the provider warned about as held, and still says it is paid', async () => {
+      payments.captureAttempt.mockResolvedValue({
+        kind: 'confirmed',
+        order: order({ status: OrderStatus.CONFIRMED }),
+      });
+
+      await expect(service.settle(attempt(), completed({ risky: true }))).resolves.toBe('paid');
+
+      expect(payments.captureAttempt).toHaveBeenCalledWith('pay-1', 'TRX-1', true);
+      expect(notifications.notifyOrderStatus).toHaveBeenCalledTimes(1);
       expect(gateway.refund).not.toHaveBeenCalled();
     });
 
@@ -697,7 +770,7 @@ describe('BkashCheckoutService', () => {
       await expect(service.settle(attempt(), completed())).resolves.toBe('paid');
       expect(logger.error).toHaveBeenCalledWith(
         expect.objectContaining({ orderId: 'ord-1' }),
-        'bKash payment captured but could not be announced',
+        'Online payment captured but could not be announced',
       );
     });
 
@@ -706,7 +779,7 @@ describe('BkashCheckoutService', () => {
 
       await expect(service.settle(attempt(), completed())).resolves.toBe('refunded');
 
-      expect(payments.findRefundOwedForOrder).toHaveBeenCalledWith('ord-1');
+      expect(payments.findRefundOwedForOrder).toHaveBeenCalledWith('BKASH', 'ord-1');
       expect(gateway.refund).toHaveBeenCalledWith({
         amountPoysha: 250000n,
         originalReference: 'PAYID-1',
@@ -731,7 +804,7 @@ describe('BkashCheckoutService', () => {
 
       expect(logger.error).toHaveBeenCalledWith(
         expect.objectContaining({ orderId: 'ord-1', chargeId: 'pay-1' }),
-        'bKash automatic refund failed',
+        'Automatic online refund failed',
       );
       expect(payments.completeRefund).not.toHaveBeenCalled();
     });
@@ -794,7 +867,7 @@ describe('BkashCheckoutService', () => {
       await expect(service.settle(attempt(), completed())).resolves.toBeNull();
       expect(logger.error).toHaveBeenCalledWith(
         expect.objectContaining({ attemptId: 'pay-1' }),
-        'Exception occurred in BkashCheckoutService.settle',
+        'Exception occurred in HostedCheckoutService.settle',
       );
     });
   });
@@ -882,7 +955,7 @@ describe('BkashCheckoutService', () => {
       });
       expect(gateway.executeCheckout).toHaveBeenCalledWith('PAYID-1');
       expect(gateway.queryCheckout).not.toHaveBeenCalled();
-      expect(payments.captureAttempt).toHaveBeenCalledWith('pay-1', 'TRX-1');
+      expect(payments.captureAttempt).toHaveBeenCalledWith('pay-1', 'TRX-1', false);
     });
 
     it.each(['cancel', 'failure', 'SUCCESS', 'success&outcome=paid', undefined])(
@@ -1024,7 +1097,7 @@ describe('BkashCheckoutService', () => {
 
         expect(logger.error).toHaveBeenCalledWith(
           expect.objectContaining({ orderId: 'ord-1' }),
-          'Exception occurred in BkashCheckoutService while refunding after the callback',
+          'Exception occurred in HostedCheckoutService while refunding after the callback',
         );
       });
     });
@@ -1061,7 +1134,7 @@ describe('BkashCheckoutService', () => {
       expect(payments.captureAttempt).not.toHaveBeenCalled();
       expect(logger.error).toHaveBeenCalledWith(
         { err: expect.any(Error), attemptId: 'pay-1' },
-        'Exception occurred in BkashCheckoutService.handleCallback while settling',
+        'Exception occurred in HostedCheckoutService.handleCallback while settling',
       );
     });
 
@@ -1143,6 +1216,207 @@ describe('BkashCheckoutService', () => {
     });
   });
 
+  describe('handleNotification', () => {
+    const form = { tran_id: 'PAYID-1', status: 'VALID' };
+    const received = { ok: true, data: { received: true } };
+    const unavailable = {
+      ok: false,
+      status: 503,
+      message: 'Could not process the payment. Please try again.',
+    };
+
+    beforeEach(() => {
+      gateway.paymentIdFromNotification.mockReturnValue('PAYID-1');
+      gateway.queryCheckout.mockResolvedValue(completed());
+      payments.findAttemptByPaymentId.mockResolvedValue(attempt());
+      payments.captureAttempt.mockResolvedValue({
+        kind: 'confirmed',
+        order: order({ status: OrderStatus.CONFIRMED, paymentStatus: PaymentStatus.PAID }),
+      });
+    });
+
+    it('settles a paid attempt whose customer never came back', async () => {
+      await expect(service.handleNotification(form)).resolves.toEqual(received);
+
+      expect(gateway.paymentIdFromNotification).toHaveBeenCalledWith(form);
+      expect(payments.findAttemptByPaymentId).toHaveBeenCalledWith('PAYID-1');
+      expect(gateway.queryCheckout).toHaveBeenCalledWith('PAYID-1');
+      expect(payments.captureAttempt).toHaveBeenCalledWith('pay-1', 'TRX-1', false);
+      expect(notifications.notifyOrderStatus).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses one the provider did not sign, and looks nothing up', async () => {
+      gateway.paymentIdFromNotification.mockReturnValue(null);
+
+      await expect(service.handleNotification(form)).resolves.toEqual({
+        ok: false,
+        status: 400,
+        message: 'This payment notification could not be verified.',
+      });
+      expect(payments.findAttemptByPaymentId).not.toHaveBeenCalled();
+      expect(gateway.queryCheckout).not.toHaveBeenCalled();
+    });
+
+    it('takes a signed one for a payment we never started, and asks nobody about it', async () => {
+      payments.findAttemptByPaymentId.mockResolvedValue(undefined);
+
+      await expect(service.handleNotification(form)).resolves.toEqual(received);
+      expect(gateway.queryCheckout).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith(
+        { paymentId: 'PAYID-1' },
+        'A payment notification names a payment we never started',
+      );
+    });
+
+    it.each([
+      PaymentTransactionStatus.CAPTURED,
+      PaymentTransactionStatus.FAILED,
+      PaymentTransactionStatus.CANCELLED,
+    ])('changes nothing when it comes again for a %s attempt', async (status) => {
+      payments.findAttemptByPaymentId.mockResolvedValue(attempt({ status }));
+
+      await expect(service.handleNotification(form)).resolves.toEqual(received);
+      expect(gateway.queryCheckout).not.toHaveBeenCalled();
+      expect(payments.captureAttempt).not.toHaveBeenCalled();
+    });
+
+    it.each<CheckoutOutcome>([
+      { kind: 'failed', reason: 'declined' },
+      { kind: 'cancelled', reason: 'cancelled' },
+      { kind: 'expired', reason: 'expired' },
+      { kind: 'pending' },
+      { kind: 'error', reason: 'unreachable' },
+    ])('leaves the attempt open when the provider says $kind', async (outcome) => {
+      gateway.queryCheckout.mockResolvedValue(outcome);
+
+      await expect(service.handleNotification(form)).resolves.toEqual(received);
+      expect(payments.closeAttempt).not.toHaveBeenCalled();
+      expect(payments.captureAttempt).not.toHaveBeenCalled();
+    });
+
+    it('answers before a refund it started has finished', async () => {
+      payments.captureAttempt.mockResolvedValue({ kind: 'refund-due', orderId: 'ord-1' });
+      gateway.refund.mockReturnValue(new Promise(() => undefined));
+
+      await expect(service.handleNotification(form)).resolves.toEqual(received);
+    });
+
+    it('asks to be told again when the attempt could not be read', async () => {
+      payments.findAttemptByPaymentId.mockResolvedValue(null);
+
+      await expect(service.handleNotification(form)).resolves.toEqual(unavailable);
+      expect(gateway.queryCheckout).not.toHaveBeenCalled();
+    });
+
+    it('asks to be told again when the payment could not be recorded', async () => {
+      payments.captureAttempt.mockResolvedValue(null);
+
+      await expect(service.handleNotification(form)).resolves.toEqual(unavailable);
+    });
+
+    it('answers 500, never throws, on an unexpected fault, and does not log the form', async () => {
+      payments.findAttemptByPaymentId.mockRejectedValue(new Error('boom'));
+
+      await expect(service.handleNotification({ card_no: '4111' })).resolves.toMatchObject({
+        ok: false,
+        status: 500,
+      });
+      expect(logger.error).toHaveBeenCalledWith(
+        { err: expect.any(Error) },
+        'Exception occurred in HostedCheckoutService.handleNotification',
+      );
+    });
+  });
+
+  /** SSLCommerz lets the customer try another card on its page after we heard the first one fail. */
+  describe('a payment that arrives on an attempt already closed', () => {
+    const CLOSED = [PaymentTransactionStatus.FAILED, PaymentTransactionStatus.CANCELLED];
+    const closed = (overrides: Partial<PaymentTransaction> = {}) =>
+      attempt({
+        method: PaymentMethod.SSLCOMMERZ,
+        status: PaymentTransactionStatus.FAILED,
+        failureReason: 'declined',
+        ...overrides,
+      });
+    const found = (row: PaymentTransaction) => ({ attempt: row, orderNumber: 'BB-1' });
+
+    beforeEach(() => {
+      provider = 'sslcommerz';
+      service = build();
+      orders.findById.mockResolvedValue(order({ paymentMethod: PaymentMethod.SSLCOMMERZ }));
+      gateway.paymentIdFromNotification.mockReturnValue('PAYID-1');
+      gateway.queryCheckout.mockResolvedValue(completed());
+      gateway.executeCheckout.mockResolvedValue(completed());
+      payments.captureAttempt.mockResolvedValue({
+        kind: 'confirmed',
+        order: order({ status: OrderStatus.CONFIRMED, paymentStatus: PaymentStatus.PAID }),
+      });
+    });
+
+    it.each(CLOSED)('is settled from a notification when the attempt was %s', async (status) => {
+      payments.findAttemptByPaymentId.mockResolvedValue(closed({ status }));
+
+      await expect(service.handleNotification({})).resolves.toMatchObject({ ok: true });
+      expect(payments.captureAttempt).toHaveBeenCalledWith('pay-1', 'TRX-1', false);
+      expect(notifications.notifyOrderStatus).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(CLOSED)('is settled from the return when the attempt was %s', async (status) => {
+      payments.findAttemptWithOrderNumber.mockResolvedValue(found(closed({ status })));
+
+      await expect(service.handleCallback('PAYID-1', undefined)).resolves.toEqual({
+        outcome: 'paid',
+        orderNumber: 'BB-1',
+      });
+      expect(payments.captureAttempt).toHaveBeenCalledWith('pay-1', 'TRX-1', false);
+    });
+
+    it('still reads as failed when the provider says so again', async () => {
+      payments.findAttemptWithOrderNumber.mockResolvedValue(found(closed()));
+      payments.findAttemptByPaymentId.mockResolvedValue(closed());
+      payments.closeAttempt.mockResolvedValue(false);
+      gateway.queryCheckout.mockResolvedValue({ kind: 'failed', reason: 'declined' });
+
+      await expect(service.handleCallback('PAYID-1', undefined)).resolves.toMatchObject({
+        outcome: 'failed',
+      });
+    });
+
+    it.each<CheckoutOutcome>([{ kind: 'pending' }, { kind: 'error', reason: 'unreachable' }])(
+      'reads as pending, not failed, when the provider says $kind, so nobody pays twice',
+      async (outcome) => {
+        payments.findAttemptWithOrderNumber.mockResolvedValue(found(closed()));
+        payments.findAttemptByPaymentId.mockResolvedValue(closed());
+        gateway.queryCheckout.mockResolvedValue(outcome);
+
+        await expect(service.handleCallback('PAYID-1', undefined)).resolves.toMatchObject({
+          outcome: 'pending',
+        });
+      },
+    );
+
+    it('is not looked for once the attempt holds money', async () => {
+      const captured = closed({ status: PaymentTransactionStatus.CAPTURED });
+      payments.findAttemptByPaymentId.mockResolvedValue(captured);
+
+      await service.handleNotification({});
+
+      expect(gateway.queryCheckout).not.toHaveBeenCalled();
+    });
+
+    it("never asks this provider about another one's open attempt", async () => {
+      payments.findAttemptWithOrderNumber.mockResolvedValue(
+        found(attempt({ method: PaymentMethod.BKASH })),
+      );
+
+      await expect(service.handleCallback('PAYID-1', 'success')).resolves.toMatchObject({
+        outcome: 'pending',
+      });
+      expect(gateway.executeCheckout).not.toHaveBeenCalled();
+      expect(gateway.queryCheckout).not.toHaveBeenCalled();
+    });
+  });
+
   describe('resultOf', () => {
     it.each([
       [PaymentTransactionStatus.PENDING, 'pending'],
@@ -1164,6 +1438,10 @@ describe('BkashCheckoutService', () => {
     it.each([
       ['was cancelled', { status: OrderStatus.CANCELLED }],
       ['switched to cash', { paymentMethod: PaymentMethod.CASH_ON_DELIVERY }],
+      [
+        'switched to cash and the rider collected it',
+        { paymentMethod: PaymentMethod.CASH_ON_DELIVERY, paymentStatus: PaymentStatus.PAID },
+      ],
       ['was never paid', { paymentStatus: PaymentStatus.PENDING }],
     ])('reads a capture as refunded when the order %s', async (_case, overrides) => {
       orders.findById.mockResolvedValue(order(overrides));
@@ -1246,7 +1524,7 @@ describe('BkashCheckoutService', () => {
       expect(gateway.refund).not.toHaveBeenCalled();
       expect(logger.error).toHaveBeenCalledWith(
         { orderId: 'ord-1', chargeId: 'pay-1' },
-        'bKash automatic refund could not be claimed',
+        'Automatic online refund could not be claimed',
       );
     });
 
@@ -1257,7 +1535,7 @@ describe('BkashCheckoutService', () => {
       expect(payments.releaseRefundClaim).toHaveBeenCalledWith('claim-1');
       expect(logger.error).toHaveBeenCalledWith(
         { orderId: 'ord-1', chargeId: 'pay-1', failureReason: 'bKash refused', released: true },
-        'bKash automatic refund failed',
+        'Automatic online refund failed',
       );
       expect(payments.completeRefund).not.toHaveBeenCalled();
 
@@ -1273,7 +1551,7 @@ describe('BkashCheckoutService', () => {
       expect(payments.releaseRefundClaim).not.toHaveBeenCalled();
       expect(logger.error).toHaveBeenCalledWith(
         { orderId: 'ord-1', chargeId: 'pay-1', claimId: 'claim-1', failureReason: 'bKash refused' },
-        'bKash refund outcome unknown; claim left for reconciliation',
+        'Online refund outcome unknown; claim left for reconciliation',
       );
 
       await service.refundNow(owed());
@@ -1291,14 +1569,64 @@ describe('BkashCheckoutService', () => {
         await expect(service.refundNow(owed())).resolves.toBe(false);
         expect(payments.releaseRefundClaim).not.toHaveBeenCalled();
         expect(logger.error).toHaveBeenCalledWith(
-          { orderId: 'ord-1', chargeId: 'pay-1', claimId: 'claim-1' },
-          'bKash refund succeeded but could not be recorded',
+          { orderId: 'ord-1', chargeId: 'pay-1', claimId: 'claim-1', refundReference: 'RFD-1' },
+          'Online refund succeeded but could not be recorded',
         );
 
         await service.refundNow(owed());
         expect(gateway.refund).toHaveBeenCalledTimes(1);
       },
     );
+
+    describe('when the provider only accepts the refund', () => {
+      const accepted = (reference: string | null) => ({
+        ok: true,
+        reference,
+        pending: true,
+        failureReason: null,
+        ambiguous: false,
+      });
+
+      it('keeps the claim open under the refund id, for the sweep to follow', async () => {
+        gateway.refund.mockResolvedValue(accepted('REF-7'));
+
+        await expect(service.refundNow(owed())).resolves.toBe(true);
+        expect(payments.acceptRefund).toHaveBeenCalledWith('claim-1', 'REF-7');
+        expect(payments.completeRefund).not.toHaveBeenCalled();
+        expect(payments.releaseRefundClaim).not.toHaveBeenCalled();
+        expect(logger.error).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['it gave no refund id', null, true],
+        ['the id could not be written', 'REF-7', null],
+        ['the claim was gone', 'REF-7', false],
+      ])('keeps the claim for a person when %s', async (_case, reference, written) => {
+        gateway.refund.mockResolvedValue(accepted(reference));
+        payments.acceptRefund.mockResolvedValue(written);
+
+        await expect(service.refundNow(owed())).resolves.toBe(false);
+        expect(payments.completeRefund).not.toHaveBeenCalled();
+        expect(payments.releaseRefundClaim).not.toHaveBeenCalled();
+        expect(logger.error).toHaveBeenCalledWith(
+          {
+            orderId: 'ord-1',
+            chargeId: 'pay-1',
+            claimId: 'claim-1',
+            refundReference: reference,
+          },
+          'Online refund succeeded but could not be recorded',
+        );
+      });
+    });
+
+    it('never asks a provider to refund a payment another one took', async () => {
+      const charge = capturedCharge({ method: PaymentMethod.SSLCOMMERZ });
+
+      await expect(service.refundNow(owed({ charge }))).resolves.toBe(false);
+      expect(payments.claimRefund).not.toHaveBeenCalled();
+      expect(gateway.refund).not.toHaveBeenCalled();
+    });
 
     it('never calls bKash for a charge with no paymentID', async () => {
       await expect(
@@ -1309,7 +1637,7 @@ describe('BkashCheckoutService', () => {
       expect(gateway.refund).not.toHaveBeenCalled();
       expect(logger.error).toHaveBeenCalledWith(
         { orderId: 'ord-1', chargeId: 'pay-1' },
-        'bKash charge has no payment reference to refund',
+        'Online charge has no payment reference to refund',
       );
     });
 
@@ -1320,7 +1648,7 @@ describe('BkashCheckoutService', () => {
       expect(payments.releaseRefundClaim).not.toHaveBeenCalled();
       expect(logger.error).toHaveBeenCalledWith(
         expect.objectContaining({ orderId: 'ord-1' }),
-        'Exception occurred in BkashCheckoutService.refundNow',
+        'Exception occurred in HostedCheckoutService.refundNow',
       );
     });
   });

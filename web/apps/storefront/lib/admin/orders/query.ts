@@ -2,7 +2,7 @@ import type { OrderStatus } from '../../checkout/api';
 import type { OrderListQuery } from './api';
 import { ORDER_SEARCH_MAX_LENGTH, ORDER_STATUSES } from './rules';
 
-/** The staff order list's address: `/admin/orders?status=…&search=…&page=…`. */
+/** The staff order list's address: `/admin/orders?status=…&search=…&paymentHeld=true&page=…`. */
 export const ADMIN_ORDERS_PATH = '/admin/orders';
 
 export const orderDetailPath = (id: string): string =>
@@ -25,6 +25,7 @@ export const parseOrderQuery = (params: Params | undefined): OrderListQuery => {
     page: Number.isInteger(page) && page > 1 ? page : 1,
     ...(ORDER_STATUSES.includes(status) ? { status } : {}),
     ...(search ? { search } : {}),
+    ...(first(params?.paymentHeld) === 'true' ? { paymentHeld: true } : {}),
   };
 };
 
@@ -33,6 +34,7 @@ export interface OrderHrefQuery {
   page: number;
   status?: OrderStatus | undefined;
   search?: string | undefined;
+  paymentHeld?: true | undefined;
 }
 
 /** The list's address for a query; page 1 and empty filters are left out. */
@@ -43,6 +45,9 @@ export const ordersHref = (query: OrderHrefQuery): string => {
   }
   if (query.search) {
     params.set('search', query.search);
+  }
+  if (query.paymentHeld) {
+    params.set('paymentHeld', 'true');
   }
   if (query.page > 1) {
     params.set('page', String(query.page));

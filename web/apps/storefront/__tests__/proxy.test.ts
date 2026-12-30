@@ -29,6 +29,21 @@ describe('locale proxy', () => {
     expect(res.headers.get('location')).toBe(`${ORIGIN}/bn/verify-email?token=abc123`);
   });
 
+  it('brings a shopper back from paying in the language they left in', async () => {
+    const result = '/checkout/payment-result?order=BB-7&outcome=paid';
+    const back = async (cookie?: string) =>
+      (await run(result, cookie ? { cookie } : {})).headers.get('location');
+
+    await expect(back('bb_pay_locale=en')).resolves.toBe(`${ORIGIN}/en${result}`);
+    await expect(back('bb_pay_locale=fr')).resolves.toBe(`${ORIGIN}/bn${result}`);
+    await expect(back()).resolves.toBe(`${ORIGIN}/bn${result}`);
+  });
+
+  it('uses that language for the payment result alone', async () => {
+    const res = await run('/', { cookie: 'bb_pay_locale=en' });
+    expect(res.headers.get('location')).toBe(`${ORIGIN}/bn`);
+  });
+
   it.each(['/bn', '/en/p/ajwa-dates'])('lets the prefixed path %s through', async (path) => {
     const res = await run(path);
     expect(res.headers.get('location')).toBeNull();

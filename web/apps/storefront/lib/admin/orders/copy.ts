@@ -1,4 +1,5 @@
 import type { OrderStatus, PaymentMethod, PaymentStatus } from '../../checkout/api';
+import type { MoveBlock } from './rules';
 
 // The words of the staff order screens. English only, like the rest of the portal.
 
@@ -27,14 +28,22 @@ export const MOVE_LABELS: Readonly<Record<OrderStatus, string>> = {
 /** What a final move does, asked before it is sent. */
 export const MOVE_WARNINGS: Readonly<Partial<Record<OrderStatus, string>>> = {
   CANCELLED:
-    'Cancelling returns the reserved stock and cannot be undone. A paid bKash order is refunded automatically.',
+    'Cancelling returns the reserved stock and cannot be undone. An order paid online is refunded automatically.',
   REFUNDED:
     'Marking refunded closes the order. It does not send money: record the refund under Payment.',
+};
+
+/** Why a step is shown but cannot be taken yet. */
+export const MOVE_BLOCK_REASONS: Readonly<Record<NonNullable<MoveBlock>, string>> = {
+  unpaidOnline:
+    'An order paid online is confirmed when its payment arrives. Wait for it, or ask the customer to switch to cash on delivery.',
+  paymentHeld: 'Picking starts once the payment is approved.',
 };
 
 export const PAYMENT_METHOD_LABELS: Readonly<Record<PaymentMethod, string>> = {
   CASH_ON_DELIVERY: 'Cash on delivery',
   BKASH: 'bKash',
+  SSLCOMMERZ: 'SSLCommerz',
 };
 
 export const PAYMENT_STATUS_LABELS: Readonly<Record<PaymentStatus, string>> = {
@@ -57,6 +66,7 @@ export const ORDERS_COPY = {
   clear: 'Clear',
   allStatuses: 'All',
   statusFilter: 'Filter by status',
+  paymentHeld: 'Payment to check',
   empty: 'No orders match.',
   emptyAll: 'No orders yet.',
   loadError: 'Orders could not be loaded just now.',
@@ -78,9 +88,15 @@ export const ORDER_DETAIL_COPY = {
   noteHint: 'Kept with this step. The customer sees notes on cancellations and refunds.',
   confirmTitle: 'Are you sure?',
   confirmKeep: 'Go back',
-  unpaidBkash:
-    'A bKash order is confirmed when its payment arrives. Wait for it, or ask the customer to switch to cash on delivery.',
   moved: 'Order updated.',
+  checkTitle: 'Check this payment',
+  checkWhy:
+    'The payment provider marked this payment as high risk. The customer has paid and the stock is reserved, but the order is not picked until someone approves the payment.',
+  checkHow:
+    'Look the payment up in the {provider} merchant portal, and call the customer if you are not sure. If it is not genuine, cancel the order: the money is refunded automatically.',
+  approve: 'Approve payment',
+  approving: 'Approving…',
+  approved: 'Payment approved. The order can be picked now.',
   items: 'Items',
   quantity: 'Qty {count}',
   subtotal: 'Subtotal',

@@ -158,6 +158,7 @@ describe('what the log can be narrowed to', () => {
     ['customer.disabled', 'Disabled the account of a customer'],
     ['staff.invited', 'Invited someone'],
     ['payment.refunded', 'Recorded a refund on an order'],
+    ['payment.approved', 'Approved the payment for an order'],
     ['auth.login_failed', 'Had a failed sign-in'],
   ])('says %s as "%s"', (action, label) => {
     expect(labelOf(action)).toBe(label);

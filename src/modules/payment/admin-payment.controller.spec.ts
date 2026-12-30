@@ -22,6 +22,7 @@ describe('AdminPaymentController', () => {
     collectCash: jest.Mock;
     refund: jest.Mock;
     resolveRefundClaim: jest.Mock;
+    approveHeldPayment: jest.Mock;
   };
   let logger: jest.Mocked<PinoLogger>;
   let controller: AdminPaymentController;
@@ -33,6 +34,7 @@ describe('AdminPaymentController', () => {
       collectCash: jest.fn(),
       refund: jest.fn(),
       resolveRefundClaim: jest.fn(),
+      approveHeldPayment: jest.fn(),
     };
     logger = createMockLogger();
     controller = new AdminPaymentController(service as unknown as PaymentService, logger);
@@ -86,6 +88,41 @@ describe('AdminPaymentController', () => {
 
     await expect(controller.summary('ord-1')).rejects.toMatchObject({
       status: HttpStatus.NOT_FOUND,
+    });
+  });
+
+  describe('approve', () => {
+    const handler = AdminPaymentController.prototype.approve;
+
+    it('is POST orders/:orderId/approval, answering 200, for whoever may run orders', () => {
+      expect(Reflect.getMetadata('path', handler)).toBe('orders/:orderId/approval');
+      expect(Reflect.getMetadata('__httpCode__', handler)).toBe(200);
+      expect(new Reflector().get(MetadataKeys.Roles, handler)).toBeUndefined();
+    });
+
+    it('passes the caller and the order through and answers the payment', async () => {
+      service.approveHeldPayment.mockResolvedValue({ ok: true, data: { id: 'pay-1' } });
+
+      await expect(controller.approve(staff, 'ord-1')).resolves.toEqual({ id: 'pay-1' });
+      expect(service.approveHeldPayment).toHaveBeenCalledWith(staff, 'ord-1');
+    });
+
+    it('turns a refusal into its HTTP status, and logs with the order id', async () => {
+      const message = 'The payment for this order is not waiting for approval. Reload the order.';
+      service.approveHeldPayment.mockResolvedValue({
+        ok: false,
+        status: HttpStatus.CONFLICT,
+        message,
+      });
+
+      await expect(controller.approve(staff, 'ord-1')).rejects.toMatchObject({
+        status: HttpStatus.CONFLICT,
+        message,
+      });
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.objectContaining({ orderId: 'ord-1' }),
+        'Exception occurred in AdminPaymentController.approve',
+      );
     });
   });
 

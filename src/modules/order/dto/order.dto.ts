@@ -95,6 +95,10 @@ export class OrderDto {
   @ApiProperty({ enum: OrderStatus }) status!: OrderStatus;
   @ApiProperty({ enum: PaymentMethod }) paymentMethod!: PaymentMethod;
   @ApiProperty({ enum: PaymentStatus }) paymentStatus!: PaymentStatus;
+  @ApiProperty({
+    description: 'True while the order waits for staff to approve its payment. It is not picked.',
+  })
+  paymentHeld!: boolean;
   @ApiProperty() recipientName!: string;
   @ApiProperty() phone!: string;
   @ApiProperty() division!: string;
@@ -116,6 +120,12 @@ export class OrderDto {
   events?: OrderEventDto[];
   @ApiProperty({ description: 'True while the customer may still cancel it themselves' })
   canCancel!: boolean;
+  @ApiPropertyOptional({
+    description:
+      'Online money on its way back to the customer, in poysha; 0 when there is none. Only on ' +
+      '`GET /orders/:id`, and absent when it could not be read.',
+  })
+  refundOnItsWayPoysha?: number;
 }
 
 export class OrderQueryDto extends PaginationQueryDto {
@@ -141,6 +151,12 @@ export class AdminOrderQueryDto extends OrderQueryDto {
   @IsString()
   @MaxLength(OrderConstants.MaxSearchLength)
   search?: string;
+
+  @ApiPropertyOptional({ description: 'True lists only orders waiting for a payment approval.' })
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true')
+  @IsBoolean()
+  paymentHeld?: boolean;
 }
 
 /** Moving an order along. The transition itself is validated against ORDER_TRANSITIONS. */
@@ -166,7 +182,7 @@ export class CancelOrderDto {
   reason?: string | null;
 }
 
-/** Moving a bKash order to cash on delivery. COD is the only method an order may switch to. */
+/** Moving an online order to cash on delivery. COD is the only method an order may switch to. */
 export class SwitchPaymentMethodDto {
   @ApiProperty({ enum: [PaymentMethod.CASH_ON_DELIVERY] })
   @IsIn([PaymentMethod.CASH_ON_DELIVERY])

@@ -17,6 +17,7 @@ import {
 } from '../../../infra/prisma/prisma-client';
 import { TrimString } from '../../../common/dto/trim.decorator';
 import { PaymentConstants, RefundClaimOutcome, RefundClaimOutcomes } from '../payment.constants';
+import { RefundProgress } from '../refund-claim';
 
 export class CollectCashDto {
   @ApiPropertyOptional({
@@ -74,7 +75,7 @@ export class PaymentQueryDto {
 
   @ApiPropertyOptional({
     enum: PaymentTransactionStatus,
-    description: 'With `direction=REFUND`, `PENDING` lists automatic bKash refund claims.',
+    description: 'With `direction=REFUND`, `PENDING` lists online refunds that are not finished.',
   })
   @IsOptional()
   @IsEnum(PaymentTransactionStatus)
@@ -84,20 +85,30 @@ export class PaymentQueryDto {
   @IsOptional()
   @IsEnum(PaymentDirection)
   direction?: PaymentDirection;
+
+  @ApiPropertyOptional({
+    enum: Object.values(RefundProgress),
+    description:
+      'Online refunds that are not finished: `NEEDS_CHECK` for the ones only a person can finish, ' +
+      '`ON_ITS_WAY` for the rest.',
+  })
+  @IsOptional()
+  @IsIn(Object.values(RefundProgress))
+  refundProgress?: RefundProgress;
 }
 
 export class ResolveRefundClaimDto {
   @ApiProperty({
     enum: Object.values(RefundClaimOutcomes),
     description:
-      'What the bKash merchant portal shows for the charge: `refunded` completes the claim, ' +
+      "What the provider's merchant portal shows for the charge: `refunded` completes the claim, " +
       '`not-refunded` releases it so the reconciliation sweep refunds it again.',
   })
   @IsIn(Object.values(RefundClaimOutcomes))
   outcome!: RefundClaimOutcome;
 
   @ApiPropertyOptional({
-    description: "bKash's refund trxID from the merchant portal. Only with `refunded`.",
+    description: "The provider's refund id from its merchant portal. Only with `refunded`.",
     maxLength: PaymentConstants.MaxRefundTransactionIdLength,
   })
   @IsOptional()
@@ -128,11 +139,19 @@ export class PaymentTransactionDto {
   @ApiPropertyOptional({
     nullable: true,
     description:
-      "bKash's trxID: the payment's on a CHARGE, bKash's refund trxID on a REFUND. What staff " +
-      'search the bKash merchant portal by.',
+      "The provider's own id: the payment's on a CHARGE, the refund's on a REFUND. What staff search " +
+      "the provider's merchant portal by.",
   })
   gatewayTransactionId!: string | null;
   @ApiPropertyOptional({ nullable: true }) failureReason!: string | null;
+  @ApiProperty({
+    enum: Object.values(RefundProgress),
+    nullable: true,
+    description:
+      'Set only on an online refund that is not finished. `NEEDS_CHECK` is one the resolve route ' +
+      'settles; the sweep is still seeing an `ON_ITS_WAY` one through.',
+  })
+  refundProgress!: RefundProgress | null;
   @ApiPropertyOptional({ nullable: true, type: String, format: 'date-time' })
   capturedAt!: string | null;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;

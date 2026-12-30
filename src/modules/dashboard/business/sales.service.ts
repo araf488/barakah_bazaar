@@ -14,8 +14,14 @@ import { HourRow, PaymentRow, SalesBucketRow, SalesRepository } from './sales.re
 /** Who may see what the shop earns. Anyone else is sent no money field at all. */
 const MONEY_ROLES: readonly UserRole[] = [UserRole.SUPER_ADMIN, UserRole.MARKETING];
 
-/** Both, always, so a method nobody used reads as zero and does not vanish. */
-const METHODS: readonly PaymentMethod[] = [PaymentMethod.CASH_ON_DELIVERY, PaymentMethod.BKASH];
+/** Always listed, so a method nobody used reads as zero and does not vanish. */
+const METHODS: readonly PaymentMethod[] = [
+  PaymentMethod.CASH_ON_DELIVERY,
+  PaymentMethod.SSLCOMMERZ,
+];
+
+/** No longer offered: listed after the others, and only in a period that has orders paid by it. */
+const RETIRED_METHODS: readonly PaymentMethod[] = [PaymentMethod.BKASH];
 
 const HOURS_PER_DAY = 24;
 const HOUR_KEY_LENGTH = 2;
@@ -74,7 +80,9 @@ export class SalesService {
           percentOf(before.cancelled, before.placed),
         ),
         trend: SalesService.toTrend(period, current, previous, seesMoney),
-        payments: METHODS.map((method) => SalesService.toPayment(method, payments, seesMoney)),
+        payments: SalesService.methodsIn(payments).map((method) =>
+          SalesService.toPayment(method, payments, seesMoney),
+        ),
         hours: SalesService.toHours(hours),
         areas,
         ...(seesMoney ? SalesService.moneyMetrics(now, before) : {}),
@@ -150,6 +158,12 @@ export class SalesService {
           : {}),
       };
     });
+  }
+
+  private static methodsIn(rows: readonly PaymentRow[]): PaymentMethod[] {
+    const used = new Set(rows.map((row) => row.method));
+
+    return [...METHODS, ...RETIRED_METHODS.filter((method) => used.has(method))];
   }
 
   private static toPayment(

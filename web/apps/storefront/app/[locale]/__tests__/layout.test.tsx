@@ -24,6 +24,9 @@ vi.mock('next-intl/server', () => ({
 vi.mock('../../fonts', () => ({ fontVariables: 'face-display face-body face-bengali' }));
 
 vi.mock('../../../lib/api/catalog', () => ({ fetchTopCategories: vi.fn() }));
+vi.mock('../../../lib/payments/shopOffer', () => ({
+  fetchTakesOnlinePayment: vi.fn(async () => true),
+}));
 vi.mock('../../../lib/auth/session', () => ({ getCurrentUser: vi.fn() }));
 vi.mock('../../../lib/cart/getCart', () => ({ getCart: vi.fn(async () => CART) }));
 vi.mock('../../../lib/checkout/deliveryContext', () => ({
@@ -109,7 +112,10 @@ describe('locale layout', () => {
       user: USER,
       delivery: DELIVERY,
     });
-    expect(tree.find((el) => el.type === SiteFooter)?.props.categories).toBe(CATEGORIES);
+    expect(tree.find((el) => el.type === SiteFooter)?.props).toEqual({
+      categories: CATEGORIES,
+      takesOnline: true,
+    });
     expect(tree.find((el) => el.type === BottomNav)?.props).toEqual({
       cartCount: 0,
       signedIn: true,

@@ -7,6 +7,7 @@ import { staffOrder } from './fixtures';
 
 vi.mock('../../../../lib/admin/orders/actions', () => ({ transitionOrderAction: vi.fn() }));
 vi.mock('../../../../lib/admin/payments/actions', () => ({
+  approvePaymentAction: vi.fn(),
   collectCashAction: vi.fn(),
   refundOrderAction: vi.fn(),
 }));
@@ -36,6 +37,7 @@ const charge = {
   gatewayReference: null,
   gatewayTransactionId: null,
   failureReason: null,
+  refundProgress: null,
   capturedAt: '2026-12-08T10:00:00.000Z',
   createdAt: '2026-12-08T10:00:00.000Z',
 };
@@ -158,6 +160,60 @@ describe('OrderDetailView', () => {
       />,
     );
     expect(screen.getByRole('heading', { name: 'Refund money' })).toBeInTheDocument();
+  });
+
+  it('counts a refund on its way apart, and offers no second one for the same money', () => {
+    const online = staffOrder({
+      status: 'DELIVERED',
+      paymentMethod: 'SSLCOMMERZ',
+      paymentStatus: 'PAID',
+    });
+    const refund = {
+      ...charge,
+      id: 'refund-1',
+      method: 'SSLCOMMERZ' as const,
+      direction: 'REFUND' as const,
+      status: 'PENDING' as const,
+      refundProgress: 'ON_ITS_WAY' as const,
+    };
+    const shown = (amountPoysha: number) =>
+      renderWithIntl(
+        <OrderDetailView
+          order={online}
+          payments={summary({
+            capturedPoysha: 256000,
+            outstandingPoysha: 0,
+            transactions: [
+              { ...charge, method: 'SSLCOMMERZ' },
+              { ...refund, amountPoysha },
+            ],
+          })}
+        />,
+      );
+
+    const { unmount } = shown(256000);
+    const payment = screen.getByRole('region', { name: 'Payment' });
+    expect(within(payment).getByText('Refund on its way').nextSibling).toHaveTextContent(
+      '৳2,560.00',
+    );
+    expect(within(payment).getByText(/Refund · SSLCommerz ·/)).toHaveTextContent('On its way');
+    expect(screen.queryByRole('heading', { name: 'Refund money' })).not.toBeInTheDocument();
+    unmount();
+
+    shown(100000);
+    expect(screen.getByRole('heading', { name: 'Refund money' })).toBeInTheDocument();
+  });
+
+  it('puts a payment to check before the next step', () => {
+    renderWithIntl(
+      <OrderDetailView
+        order={staffOrder({ status: 'CONFIRMED', paymentStatus: 'PAID', paymentHeld: true })}
+        payments={summary()}
+      />,
+    );
+
+    const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+    expect(headings.slice(0, 2)).toEqual(['Check this payment', 'Next step']);
   });
 
   it('keeps the order on screen when its payments cannot be loaded', () => {

@@ -4,12 +4,12 @@ import { parsePaymentErrorKey, paymentErrorFor } from '../errors';
 
 describe('paymentErrorFor', () => {
   it.each([
-    ['This order is not paid by bKash.', 'notBkash'],
+    ['This order is not paid online.', 'notOnline'],
     ['This order can no longer be paid.', 'notPayable'],
     ['This order has already been paid.', 'alreadyPaid'],
     ['The time to pay for this order has passed.', 'windowClosed'],
     [
-      'This order has reached its limit of bKash payment attempts. Try again later, or switch it to cash on delivery.',
+      'This order has reached its limit of online payment attempts. Try again later, or switch it to cash on delivery.',
       'tooManyAttempts',
     ],
     ['This order can no longer switch to cash on delivery.', 'cannotSwitch'],
@@ -18,13 +18,13 @@ describe('paymentErrorFor', () => {
   });
 
   it('tells the 503s and the 502 apart by their message', () => {
-    expect(paymentErrorFor(503, 'bKash payment is not available right now.')).toBe(
-      'bkashUnavailable',
+    expect(paymentErrorFor(503, 'Online payment is not available right now.')).toBe(
+      'onlineUnavailable',
     );
     expect(paymentErrorFor(503, 'Could not process the payment. Please try again.')).toBe(
       'unavailable',
     );
-    expect(paymentErrorFor(502, 'bKash could not start the payment. Please try again.')).toBe(
+    expect(paymentErrorFor(502, 'The online payment could not be started. Please try again.')).toBe(
       'gateway',
     );
   });

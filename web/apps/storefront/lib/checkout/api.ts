@@ -33,7 +33,7 @@ export interface PromotionPreview {
   discountPoysha: number;
 }
 
-export type PaymentMethod = 'CASH_ON_DELIVERY' | 'BKASH';
+export type PaymentMethod = 'CASH_ON_DELIVERY' | 'BKASH' | 'SSLCOMMERZ';
 
 /** Where an order is (prisma `OrderStatus`); the API moves it, the storefront only reads it. */
 export type OrderStatus =
@@ -66,6 +66,8 @@ export interface Order {
   status: OrderStatus;
   paymentMethod: PaymentMethod;
   paymentStatus: PaymentStatus;
+  /** True while the order waits for staff to approve its payment. It is not packed until then. */
+  paymentHeld: boolean;
   recipientName: string;
   phone: string;
   division: string;
@@ -86,6 +88,11 @@ export interface Order {
   events?: OrderEvent[];
   /** True while the shopper may still cancel it themselves (placed or confirmed). */
   canCancel: boolean;
+  /**
+   * Online money on its way back to the shopper; 0 when there is none. Only on `GET /orders/:id`,
+   * and absent there too when the API could not read it.
+   */
+  refundOnItsWayPoysha?: number;
 }
 
 export interface PlaceOrderInput {

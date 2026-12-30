@@ -5,7 +5,7 @@ import { UNREACHABLE_STATUS } from '../auth/api';
 /** A staff action's outcome. `at` changes on every answer, so the same message announces again. */
 export type StaffActionState =
   | { status: 'idle' }
-  | { status: 'done'; at: number }
+  | { status: 'done'; at: number; message?: string }
   | { status: 'error'; message: string; at: number };
 
 export const IDLE: StaffActionState = { status: 'idle' };
@@ -56,4 +56,9 @@ export const staffError = (message: string): StaffActionState => ({
   at: Date.now(),
 });
 
-export const staffDone = (): StaffActionState => ({ status: 'done', at: Date.now() });
+/** Done; `message` replaces the form's usual words when this time they would not be quite true. */
+export const staffDone = (message?: string): StaffActionState => ({
+  status: 'done',
+  at: Date.now(),
+  ...(message ? { message } : {}),
+});

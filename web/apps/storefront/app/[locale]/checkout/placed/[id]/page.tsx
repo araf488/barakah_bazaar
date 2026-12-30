@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 
 import { OrderItems, OrderTotals } from '../../../../../components/orders/OrderContents';
-import { BkashPayPanel } from '../../../../../components/payments/BkashPayPanel';
+import { OnlinePayPanel } from '../../../../../components/payments/OnlinePayPanel';
 import type { StorefrontLocale } from '../../../../../i18n/messages';
 import { Link, redirect } from '../../../../../i18n/navigation';
 import { placeLine } from '../../../../../lib/account/format';
@@ -12,7 +12,7 @@ import { getCurrentUser } from '../../../../../lib/auth/session';
 import type { Order } from '../../../../../lib/checkout/api';
 import { getOrder } from '../../../../../lib/checkout/getOrder';
 import { parsePaymentErrorKey } from '../../../../../lib/payments/errors';
-import { awaitsBkashPayment, CASH_ON_DELIVERY } from '../../../../../lib/payments/rules';
+import { awaitsOnlinePayment, CASH_ON_DELIVERY } from '../../../../../lib/payments/rules';
 import { homeFilterHref } from '../../../../../lib/homeFilter';
 import { orderPath, orderPlacedPath, ROUTES } from '../../../../../lib/routes';
 
@@ -35,16 +35,16 @@ const first = (value: string | string[] | undefined): string | undefined =>
   Array.isArray(value) ? value[0] : value;
 
 /**
- * What the shopper still pays, under the heading: cash on arrival, or that bKash took it. A bKash
- * order still waiting has the pay panel instead, and one that will never be paid has no line.
+ * What the shopper still pays, under the heading: cash on arrival, or that it is paid online. An
+ * online order still waiting has the pay panel instead, and one that will never be paid has no line.
  */
 const paymentLineKey = (
   order: Order,
-): 'checkout.placed.payOnDelivery' | 'payment.paidBkash' | null => {
+): 'checkout.placed.payOnDelivery' | 'payment.paidOnline' | null => {
   if (order.paymentMethod === CASH_ON_DELIVERY) {
     return 'checkout.placed.payOnDelivery';
   }
-  return order.paymentStatus === 'PAID' ? 'payment.paidBkash' : null;
+  return order.paymentStatus === 'PAID' ? 'payment.paidOnline' : null;
 };
 
 /**
@@ -88,10 +88,10 @@ export default async function OrderPlacedPage({ params, searchParams }: Props) {
           </p>
         ) : null}
       </div>
-      <BkashPayPanel
+      <OnlinePayPanel
         orderId={order.id}
         totalPoysha={order.totalPoysha}
-        awaiting={awaitsBkashPayment(order)}
+        awaiting={awaitsOnlinePayment(order)}
         initialError={parsePaymentErrorKey(first(search.payment))}
       />
       <section

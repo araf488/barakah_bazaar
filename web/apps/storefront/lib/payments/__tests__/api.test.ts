@@ -32,10 +32,10 @@ describe('paymentsApi', () => {
     expect(init.method).toBe('GET');
   });
 
-  it('starts a bKash payment for one order', async () => {
-    await paymentsApi.startBkash(CALLER, 'order 1');
+  it('starts an online payment for one order', async () => {
+    await paymentsApi.start(CALLER, 'order 1');
     const [url, init] = lastCall(fetchMock);
-    expect(url).toBe('http://api.internal/api/v1/orders/order%201/payments/bkash');
+    expect(url).toBe('http://api.internal/api/v1/orders/order%201/payments');
     expect(init.method).toBe('POST');
   });
 
@@ -51,7 +51,7 @@ describe('paymentsApi', () => {
     fetchMock.mockResolvedValue(
       jsonResponse({ message: 'The time to pay for this order has passed.' }, 409),
     );
-    await expect(paymentsApi.startBkash(CALLER, 'order-1')).resolves.toEqual({
+    await expect(paymentsApi.start(CALLER, 'order-1')).resolves.toEqual({
       ok: false,
       status: 409,
       message: 'The time to pay for this order has passed.',

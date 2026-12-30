@@ -1,11 +1,11 @@
 'use server';
 
 import { refresh } from 'next/cache';
-import { redirect } from 'next/navigation';
 
 import { accountCaller } from '../account/caller';
 import { paymentsApi } from './api';
 import { type PaymentErrorKey, paymentErrorFor } from './errors';
+import { goToPayment } from './goToPayment';
 import { isNavigableUrl, SWITCH_TO_COD_INTENT } from './rules';
 
 export type OrderPaymentState =
@@ -32,15 +32,15 @@ const switchToCod = async (orderId: string): Promise<OrderPaymentState> => {
     : refused(paymentErrorFor(result.status, result.message));
 };
 
-/** Opens a bKash attempt and sends the browser to bKash's page, or says why it could not. */
-const payWithBkash = async (orderId: string): Promise<OrderPaymentState> => {
+/** Opens an attempt and sends the browser to the provider's page, or says why it could not. */
+const payOnline = async (orderId: string): Promise<OrderPaymentState> => {
   const caller = await accountCaller();
   if (!caller) {
     return refused('signedOut');
   }
-  const result = await paymentsApi.startBkash(caller, orderId);
+  const result = await paymentsApi.start(caller, orderId);
   if (result.ok && isNavigableUrl(result.data.redirectUrl)) {
-    return redirect(result.data.redirectUrl);
+    return goToPayment(result.data.redirectUrl);
   }
   // The order may have moved on (paid, cancelled, its window closed); show where it is now.
   refresh();
@@ -48,8 +48,8 @@ const payWithBkash = async (orderId: string): Promise<OrderPaymentState> => {
 };
 
 /**
- * Paying an unpaid bKash order: again with bKash (a new attempt on bKash's page), or by moving it
- * to cash on delivery. The order comes from the form and the API checks it is the shopper's own.
+ * Paying an unpaid online order: again online (a new attempt on the provider's page), or by moving
+ * it to cash on delivery. The order comes from the form and the API checks it is the shopper's own.
  */
 export async function orderPaymentAction(
   _prev: OrderPaymentState,
@@ -59,5 +59,5 @@ export async function orderPaymentAction(
   if (!orderId) {
     return refused('gone');
   }
-  return form.get('intent') === SWITCH_TO_COD_INTENT ? switchToCod(orderId) : payWithBkash(orderId);
+  return form.get('intent') === SWITCH_TO_COD_INTENT ? switchToCod(orderId) : payOnline(orderId);
 }

@@ -111,7 +111,7 @@ export function CollectCashForm({
 }
 
 /**
- * Money back to the customer. Asked once more before it is sent, naming the amount: a bKash
+ * Money back to the customer. Asked once more before it is sent, naming the amount: an online
  * refund is real money leaving the account and cannot be called back from here.
  */
 export function RefundForm({ orderId }: { orderId: string }) {
