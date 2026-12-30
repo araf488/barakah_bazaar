@@ -6,6 +6,7 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import { NextFunction, Request, RequestHandler, Response } from 'express';
 import { formatMessage } from '../common/constants/error-messages.constants';
 import { AppConfigService } from '../config';
+import { uploadOriginFrom } from '../infra/storage/image-storage.factory';
 import { resolveWebTarget } from './web-route';
 import { WebConstants, WebMessages } from './web.constants';
 
@@ -24,7 +25,7 @@ export interface WebMountOptions {
   internalApiBaseUrl: string;
   /** Validated `APP_PUBLIC_BASE_URL`. */
   publicBaseUrl: string;
-  /** Validated `SUPABASE_URL`; absent when image storage is not set up. */
+  /** Where staff send pictures; absent when image storage is not set up. */
   storageBaseUrl?: string;
   /** Whether search engines may list this environment. */
   indexable: boolean;
@@ -152,6 +153,6 @@ export const webMountOptionsFrom = (
   storefrontDir: join(rootDir, WebConstants.StorefrontRelativeDir),
   internalApiBaseUrl: config.get('WEB_INTERNAL_API_BASE_URL', { infer: true }),
   publicBaseUrl: config.get('APP_PUBLIC_BASE_URL', { infer: true }),
-  storageBaseUrl: config.get('SUPABASE_URL', { infer: true }),
+  storageBaseUrl: uploadOriginFrom(config),
   indexable: isListedInSearch(config),
 });

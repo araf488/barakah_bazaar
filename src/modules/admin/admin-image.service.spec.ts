@@ -2,7 +2,7 @@ import { HttpStatus } from '@nestjs/common';
 import { PinoLogger } from 'nestjs-pino';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { UserRole } from '../../infra/prisma/prisma-client';
-import { SupabaseAdminService } from '../../infra/supabase/supabase-admin.service';
+import { ImageStorage } from '../../infra/storage/image-storage.port';
 import { createMockLogger } from '../../../test/support/mocks';
 import { AuthService } from '../auth/auth.service';
 import { AdminCatalogRepository } from './admin-catalog.repository';
@@ -54,14 +54,14 @@ describe('AdminImageService', () => {
     storage = {
       createSignedUploadUrl: jest
         .fn()
-        .mockResolvedValue({ signedUrl: 'https://upload', token: 't', expiresInSeconds: 300 }),
+        .mockResolvedValue({ signedUrl: 'https://upload', expiresInSeconds: 300 }),
       getPublicUrl: jest.fn().mockReturnValue('https://cdn.test/product-images/a.jpg'),
     };
     logger = createMockLogger();
     service = new AdminImageService(
       repository as unknown as AdminCatalogRepository,
       authService as unknown as AuthService,
-      storage as unknown as SupabaseAdminService,
+      storage as unknown as ImageStorage,
       logger,
     );
   });
@@ -91,6 +91,10 @@ describe('AdminImageService', () => {
       const result = await service.createUploadUrl(actor, PRODUCT, uploadDto(contentType));
 
       expect(result.ok && result.data.objectPath.endsWith(`.${extension}`)).toBe(true);
+      expect(storage.createSignedUploadUrl).toHaveBeenCalledWith(
+        expect.stringMatching(new RegExp(`\\.${extension}$`)),
+        contentType,
+      );
     });
 
     it('answers 404 for a product that does not exist', async () => {
@@ -127,7 +131,7 @@ describe('AdminImageService', () => {
       // arbitrary-content embed on the storefront.
       await service.addImage(actor, PRODUCT, addDto(`${PREFIX}abc.jpg`));
 
-      expect(storage.getPublicUrl).toHaveBeenCalledWith('product-images', `${PREFIX}abc.jpg`);
+      expect(storage.getPublicUrl).toHaveBeenCalledWith(`${PREFIX}abc.jpg`);
       expect(repository.addImage.mock.calls[0][1].url).toBe(
         'https://cdn.test/product-images/a.jpg',
       );

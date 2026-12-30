@@ -5,7 +5,7 @@ import { ApplicationConstants } from '../../common/constants/app.constants';
 import { SERVICE_VERSION } from '../../common/service-version';
 import { AppConfigService } from '../../config';
 import { PrismaService } from '../../infra/prisma/prisma.service';
-import { SupabaseAdminService } from '../../infra/supabase/supabase-admin.service';
+import { ImageStorage } from '../../infra/storage/image-storage.port';
 import { WebMountState } from '../../web/web-mount-state';
 import { ComponentStatus, HealthReport } from './health.types';
 
@@ -14,7 +14,7 @@ const SECONDS_PER_MILLISECOND = 1000;
 /**
  * Reports what this instance can actually do right now.
  *
- * Deliberately dependency-tolerant: an unconfigured Supabase project or a
+ * Deliberately dependency-tolerant: unconfigured image storage or a
  * missing Redis is reported, not thrown, so a fresh clone starts and tells the
  * developer what is still missing.
  */
@@ -22,7 +22,7 @@ const SECONDS_PER_MILLISECOND = 1000;
 export class HealthService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly supabase: SupabaseAdminService,
+    private readonly storage: ImageStorage,
     @Inject(ConfigService) private readonly config: AppConfigService,
     @InjectPinoLogger(HealthService.name) private readonly logger: PinoLogger,
     private readonly webMountState: WebMountState,
@@ -48,7 +48,7 @@ export class HealthService {
           // one of them dies silently on the next restart. 'down', not 'disabled': this is a
           // real operational hazard the operator needs to see, not a deliberately-off feature.
           authentication: this.config.get('JWT_SECRET', { infer: true }) ? 'up' : 'down',
-          storage: this.supabase.isConfigured ? 'up' : 'disabled',
+          storage: this.storage.isConfigured ? 'up' : 'disabled',
           queue: this.config.get('QUEUE_ENABLED', { infer: true }) ? 'up' : 'disabled',
           // Third-party capabilities, each selected by a <THING>_PROVIDER env enum that
           // defaults to noop. 'disabled' rather than 'down': nothing is broken, the capability

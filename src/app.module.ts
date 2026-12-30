@@ -12,7 +12,7 @@ import { buildLoggerParams } from './config/logger.config';
 import { buildThrottlerOptions } from './config/throttler.config';
 import { PrismaModule } from './infra/prisma/prisma.module';
 import { QueueModule } from './infra/redis/queue.module';
-import { SupabaseModule } from './infra/supabase/supabase.module';
+import { StorageModule } from './infra/storage/storage.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { CartModule } from './modules/cart/cart.module';
@@ -80,7 +80,7 @@ import { UserModule } from './modules/user/user.module';
 
     // Infrastructure
     PrismaModule,
-    SupabaseModule,
+    StorageModule,
     QueueModule.forRoot(),
 
     // Features

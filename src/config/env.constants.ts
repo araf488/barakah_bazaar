@@ -9,6 +9,8 @@ export const EnvConstants = {
   HttpsScheme: 'https://',
   /** Origin the storefront's server-side fetches reach this API on, inside the same host. */
   LoopbackHttpOrigin: 'http://127.0.0.1',
+  /** A Cloudflare account id. It becomes part of a host name, so nothing else may pass. */
+  R2AccountIdPattern: /^[0-9a-f]{32}$/,
   /** Longest email address accepted (RFC 5321 limit). */
   EmailMaxLength: 320,
   /** Longest customer email SSLCommerz takes, so the fallback for it cannot be longer. */
@@ -49,6 +51,12 @@ export const EnvValidationMessages = {
   /** Raised when a deployed environment sets only one of the two Supabase Storage keys. */
   SupabaseHalfConfigured:
     'SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set together, or both left unset',
+  /** Raised when a deployed environment selects a storage provider without all its settings. */
+  StorageProviderNotConfigured: 'STORAGE_PROVIDER is set but its settings are not.',
+  /** Raised when pictures would be served over plain http, which browsers block on an https page. */
+  R2PublicBaseUrlNotHttps: 'R2_PUBLIC_BASE_URL must begin with https:// in a deployed environment',
+  /** Raised when R2_ACCOUNT_ID is not the id Cloudflare shows, such as a whole address. */
+  R2AccountIdMalformed: 'R2_ACCOUNT_ID must be the 32-character account id alone, not an address',
   /** Raised when only one of the two first-SUPER_ADMIN bootstrap keys is set. */
   BootstrapHalfConfigured:
     'BOOTSTRAP_SUPER_ADMIN_EMAIL and BOOTSTRAP_SUPER_ADMIN_TOKEN must be set together, or both left unset',

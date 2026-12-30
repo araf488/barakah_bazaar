@@ -1,5 +1,5 @@
 import { PrismaService } from '../../infra/prisma/prisma.service';
-import { SupabaseAdminService } from '../../infra/supabase/supabase-admin.service';
+import { ImageStorage } from '../../infra/storage/image-storage.port';
 import { createMockConfig, createMockLogger } from '../../../test/support/mocks';
 import { WebMountState } from '../../web/web-mount-state';
 import { HealthService } from './health.service';
@@ -25,7 +25,7 @@ const buildService = (options: Dependencies = {}): HealthService => {
 
   return new HealthService(
     { ping } as unknown as PrismaService,
-    { isConfigured: options.storageConfigured ?? true } as unknown as SupabaseAdminService,
+    { isConfigured: options.storageConfigured ?? true } as unknown as ImageStorage,
     createMockConfig({
       NODE_ENV: 'test',
       QUEUE_ENABLED: options.queueEnabled ?? false,
@@ -74,7 +74,7 @@ describe('HealthService', () => {
       expect(report.status).toBe('ok');
     });
 
-    it('reports storage as disabled when Supabase is unconfigured', async () => {
+    it('reports storage as disabled when no provider is set up', async () => {
       const report = await buildService({ storageConfigured: false }).check();
 
       expect(report.checks.storage).toBe('disabled');

@@ -55,12 +55,13 @@ NODE_ENV="$MODE" \
   TOTP_ENCRYPTION_KEY="$(openssl rand -base64 32)" \
   APP_PUBLIC_BASE_URL="$PLACEHOLDER_ORIGIN" \
   CORS_ALLOWED_ORIGINS="$PLACEHOLDER_ORIGIN" \
+  STORAGE_PROVIDER=supabase \
   SUPABASE_URL="$PLACEHOLDER_ORIGIN" \
   SUPABASE_SERVICE_ROLE_KEY="smoke-placeholder" \
   docker run -d --name "$NAME" -p "${PORT}:3000" --add-host=host.docker.internal:host-gateway \
   -e PORT=3000 -e WEB_ENABLED=true -e LOG_LEVEL=warn \
   -e NODE_ENV -e SWAGGER_ENABLED -e SEARCH_LISTING_ENABLED -e DATABASE_URL -e JWT_SECRET -e TOTP_ENCRYPTION_KEY \
-  -e APP_PUBLIC_BASE_URL -e CORS_ALLOWED_ORIGINS -e SUPABASE_URL -e SUPABASE_SERVICE_ROLE_KEY \
+  -e APP_PUBLIC_BASE_URL -e CORS_ALLOWED_ORIGINS -e STORAGE_PROVIDER -e SUPABASE_URL -e SUPABASE_SERVICE_ROLE_KEY \
   "$IMAGE" >/dev/null || { echo "FAIL: container did not start"; exit 1; }
 
 # Prints the last 100 container log lines; used on any failure.

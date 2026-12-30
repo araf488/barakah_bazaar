@@ -475,7 +475,6 @@ describe('requestUploadAction', () => {
       ok: true,
       data: {
         signedUrl: 'https://storage.test/put?x=1',
-        token: 't',
         expiresInSeconds: 60,
         objectPath: 'products/p1/a.png',
       },
@@ -506,7 +505,7 @@ describe('requestUploadAction', () => {
   it.each(['image/jpeg', 'image/webp'])('allows %s', async (type) => {
     vi.mocked(api.uploadUrl).mockResolvedValue({
       ok: true,
-      data: { signedUrl: 's', token: 't', expiresInSeconds: 1, objectPath: 'o' },
+      data: { signedUrl: 's', expiresInSeconds: 1, objectPath: 'o' },
     });
 
     await expect(actions.requestUploadAction('p1', 'a', type)).resolves.toMatchObject({

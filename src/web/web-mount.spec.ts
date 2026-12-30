@@ -206,6 +206,7 @@ describe('webMountOptionsFrom', () => {
         API_PREFIX: 'api',
         WEB_INTERNAL_API_BASE_URL: 'http://127.0.0.1:3000/api/v1',
         APP_PUBLIC_BASE_URL: 'https://shop.example.test',
+        STORAGE_PROVIDER: 'supabase',
         SUPABASE_URL: 'https://files.example.test',
         NODE_ENV: 'production',
         SEARCH_LISTING_ENABLED: true,

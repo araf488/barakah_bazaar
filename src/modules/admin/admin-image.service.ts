@@ -9,7 +9,7 @@ import {
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { ServiceResponse, serviceFail, serviceOk } from '../../common/types/service-response';
 import { ProductImage } from '../../infra/prisma/prisma-client';
-import { StorageBuckets, SupabaseAdminService } from '../../infra/supabase/supabase-admin.service';
+import { ImageStorage } from '../../infra/storage/image-storage.port';
 import { AuthService } from '../auth/auth.service';
 import {
   AdminAuditActions,
@@ -37,7 +37,7 @@ const EXTENSIONS: Readonly<Record<string, string>> = {
  * Product images.
  *
  * Files never stream through this API: staff ask for a signed URL and PUT straight to
- * Supabase Storage, then register the result. That keeps a 5 MB upload off this process
+ * storage, then register the result. That keeps a 5 MB upload off this process
  * entirely.
  *
  * The client supplies an OBJECT PATH, never a URL. A caller-supplied URL could point
@@ -50,7 +50,7 @@ export class AdminImageService {
   constructor(
     private readonly repository: AdminCatalogRepository,
     private readonly authService: AuthService,
-    private readonly storage: SupabaseAdminService,
+    private readonly storage: ImageStorage,
     @InjectPinoLogger(AdminImageService.name) private readonly logger: PinoLogger,
   ) {}
 
@@ -74,10 +74,7 @@ export class AdminImageService {
       // path-traversal and collision vector, and nothing downstream needs the original.
       const extension = EXTENSIONS[dto.contentType];
       const objectPath = `${AdminImageService.prefix(productId)}${randomUUID()}.${extension}`;
-      const signed = await this.storage.createSignedUploadUrl(
-        StorageBuckets.ProductImages,
-        objectPath,
-      );
+      const signed = await this.storage.createSignedUploadUrl(objectPath, dto.contentType);
 
       if (!signed) {
         return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, AdminMessages.StorageUnavailable);
@@ -130,7 +127,7 @@ export class AdminImageService {
         );
       }
 
-      const url = this.storage.getPublicUrl(StorageBuckets.ProductImages, dto.objectPath);
+      const url = this.storage.getPublicUrl(dto.objectPath);
       if (!url) {
         return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, AdminMessages.StorageUnavailable);
       }

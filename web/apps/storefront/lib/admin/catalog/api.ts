@@ -117,7 +117,6 @@ export interface ImportReport {
 
 export interface UploadTicket {
   signedUrl: string;
-  token: string;
   expiresInSeconds: number;
   objectPath: string;
 }

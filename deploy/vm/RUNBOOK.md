@@ -128,9 +128,11 @@ systemctl list-timers barakah-db-backup.timer
   into an empty database with
   `docker exec -i barakah-postgres pg_restore -U barakah_admin -d barakah --clean < FILE`. Off the
   VM, use the encrypted copies on the owner's Mac (below).
-- **Storage:** Supabase Storage is optional. Without `SUPABASE_URL` and
-  `SUPABASE_SERVICE_ROLE_KEY`, admin image uploads are unavailable and health reports storage as
-  `disabled`. Set both in `app.env` to enable it.
+- **Storage:** product pictures live in a Cloudflare R2 bucket and are served from the domain
+  connected to it. Without `STORAGE_PROVIDER=r2` and the five `R2_*` settings in `app.env`, staff
+  cannot add pictures and health reports storage as `disabled`; with only some of them the app
+  refuses to start. The bucket needs a CORS rule that lets `https://barakahstore.org` send `PUT`
+  with a `Content-Type` header, because the browser sends each picture straight to R2.
 
 ## First SUPER_ADMIN (or nobody can sign in to /admin)
 

@@ -474,6 +474,63 @@ describe('validateEnv', () => {
     });
   });
 
+  describe('storage provider', () => {
+    const r2 = {
+      STORAGE_PROVIDER: 'r2',
+      R2_ACCOUNT_ID: '0123456789abcdef0123456789abcdef',
+      R2_BUCKET: 'shop-pictures',
+      R2_ACCESS_KEY_ID: 'key-id',
+      R2_SECRET_ACCESS_KEY: 'key-value',
+      R2_PUBLIC_BASE_URL: 'https://images.example.com',
+    };
+
+    it('is off by default', () => {
+      expect(validateEnv({}).STORAGE_PROVIDER).toBe('noop');
+    });
+
+    it('accepts R2 in production with all five settings', () => {
+      expect(validateEnv({ ...productionEnv, ...r2 }).R2_BUCKET).toBe('shop-pictures');
+    });
+
+    it.each([
+      'R2_ACCOUNT_ID',
+      'R2_BUCKET',
+      'R2_ACCESS_KEY_ID',
+      'R2_SECRET_ACCESS_KEY',
+      'R2_PUBLIC_BASE_URL',
+    ])('refuses R2 in production without %s', (key) => {
+      expect(() => validateEnv({ ...productionEnv, ...r2, [key]: '' })).toThrow(
+        'STORAGE_PROVIDER is set but its settings are not.',
+      );
+    });
+
+    it('refuses Supabase in staging without its keys', () => {
+      expect(() =>
+        validateEnv({ ...withoutSupabase(stagingEnv), STORAGE_PROVIDER: 'supabase' }),
+      ).toThrow('STORAGE_PROVIDER is set but its settings are not.');
+    });
+
+    it('accepts Supabase in production with its keys', () => {
+      expect(() => validateEnv({ ...productionEnv, STORAGE_PROVIDER: 'supabase' })).not.toThrow();
+    });
+
+    it('refuses to serve pictures over http in production', () => {
+      expect(() =>
+        validateEnv({ ...productionEnv, ...r2, R2_PUBLIC_BASE_URL: 'http://images.example.com' }),
+      ).toThrow('R2_PUBLIC_BASE_URL must begin with https:// in a deployed environment');
+    });
+
+    it('refuses an account id that is a whole address', () => {
+      expect(() => validateEnv({ R2_ACCOUNT_ID: 'https://abc.r2.cloudflarestorage.com' })).toThrow(
+        'R2_ACCOUNT_ID must be the 32-character account id alone, not an address',
+      );
+    });
+
+    it('stays permissive in development', () => {
+      expect(() => validateEnv({ STORAGE_PROVIDER: 'r2' })).not.toThrow();
+    });
+  });
+
   describe('payment provider', () => {
     const PAYMENT_KEYS = [
       'PAYMENT_API_URL',

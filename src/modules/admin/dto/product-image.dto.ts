@@ -29,8 +29,8 @@ export class ImageUploadUrlDto {
 
 /** What the client needs to upload, and the URL to register afterwards. */
 export class ImageUploadUrlResponseDto {
-  @ApiProperty({ description: 'PUT the file here' }) signedUrl!: string;
-  @ApiProperty() token!: string;
+  @ApiProperty({ description: 'PUT the file here, with the same Content-Type' })
+  signedUrl!: string;
   @ApiProperty() expiresInSeconds!: number;
   @ApiProperty({ description: 'Send this back to POST …/images once the upload succeeds' })
   objectPath!: string;

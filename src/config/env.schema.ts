@@ -44,6 +44,20 @@ const baseEnvSchema = z.object({
   DATABASE_URL: z.string().min(1).optional(),
   DIRECT_URL: z.string().min(1).optional(),
 
+  // ── Product pictures ──────────────────────────────────────────────────────
+  // Defaults to noop, which refuses uploads; the shop serves without it.
+  STORAGE_PROVIDER: z.enum(['noop', 'supabase', 'r2']).default('noop'),
+  R2_ACCOUNT_ID: z
+    .string()
+    .regex(EnvConstants.R2AccountIdPattern, EnvValidationMessages.R2AccountIdMalformed)
+    .optional(),
+  R2_BUCKET: z.string().min(1).optional(),
+  /** An R2 API token's S3 credentials, limited to the one bucket. Server-side only. */
+  R2_ACCESS_KEY_ID: z.string().min(1).optional(),
+  R2_SECRET_ACCESS_KEY: z.string().min(1).optional(),
+  /** The domain connected to the bucket, which pictures are served from. */
+  R2_PUBLIC_BASE_URL: z.url().optional(),
+
   // ── Supabase (Storage only) ───────────────────────────────────────────────
   // No auth keys: this API issues its own tokens and reads roles from its own tables. What
   // remains is the storage client, which needs a project and the service-role key to sign
@@ -288,6 +302,18 @@ const PAYMENT_PROVIDER_REQUIRED_KEYS = {
   ],
 } as const satisfies Record<BaseEnv['PAYMENT_PROVIDER'], readonly (keyof BaseEnv)[]>;
 
+const STORAGE_PROVIDER_REQUIRED_KEYS = {
+  noop: [],
+  supabase: ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'],
+  r2: [
+    'R2_ACCOUNT_ID',
+    'R2_BUCKET',
+    'R2_ACCESS_KEY_ID',
+    'R2_SECRET_ACCESS_KEY',
+    'R2_PUBLIC_BASE_URL',
+  ],
+} as const satisfies Record<BaseEnv['STORAGE_PROVIDER'], readonly (keyof BaseEnv)[]>;
+
 const isDeployedEnv = (nodeEnv: BaseEnv['NODE_ENV']): boolean =>
   (DEPLOYED_ENVS as readonly string[]).includes(nodeEnv);
 
@@ -338,6 +364,29 @@ const enforcePaymentProviderRules = (env: BaseEnv, ctx: z.RefinementCtx): void =
 };
 
 /**
+ * Storage is optional: without it uploads are unavailable and health reports it as disabled, but
+ * the shop still serves. Half a configuration is a typo, though: it would boot looking configured
+ * and fail on the first upload.
+ */
+const enforceStorageProviderRules = (env: BaseEnv, ctx: z.RefinementCtx): void => {
+  if ((env.SUPABASE_URL === undefined) !== (env.SUPABASE_SERVICE_ROLE_KEY === undefined)) {
+    addIssue(ctx, 'SUPABASE_URL', EnvValidationMessages.SupabaseHalfConfigured);
+  }
+
+  if (STORAGE_PROVIDER_REQUIRED_KEYS[env.STORAGE_PROVIDER].some((key) => env[key] === undefined)) {
+    addIssue(ctx, 'STORAGE_PROVIDER', EnvValidationMessages.StorageProviderNotConfigured);
+  }
+
+  if (
+    env.STORAGE_PROVIDER === 'r2' &&
+    env.R2_PUBLIC_BASE_URL !== undefined &&
+    !env.R2_PUBLIC_BASE_URL.startsWith(EnvConstants.HttpsScheme)
+  ) {
+    addIssue(ctx, 'R2_PUBLIC_BASE_URL', EnvValidationMessages.R2PublicBaseUrlNotHttps);
+  }
+};
+
+/**
  * Rules every deployed environment must satisfy, kept out of the base schema so
  * development and test stay cheap to run.
  */
@@ -359,12 +408,7 @@ const enforceDeployedEnvRules = (env: BaseEnv, ctx: z.RefinementCtx): void => {
     addIssue(ctx, 'CORS_ALLOWED_ORIGINS', EnvValidationMessages.CorsAllowlistEmpty);
   }
 
-  // Supabase is Storage only and optional: without it uploads are unavailable and health reports
-  // storage as disabled, but the shop still serves. Half a configuration is a typo, though: it
-  // would boot looking configured and fail on the first upload.
-  if ((env.SUPABASE_URL === undefined) !== (env.SUPABASE_SERVICE_ROLE_KEY === undefined)) {
-    addIssue(ctx, 'SUPABASE_URL', EnvValidationMessages.SupabaseHalfConfigured);
-  }
+  enforceStorageProviderRules(env, ctx);
 
   // A configured (non-noop) provider with no credentials would boot and then fail every send
   // at request time instead of at start-up, where the operator can actually see it.
