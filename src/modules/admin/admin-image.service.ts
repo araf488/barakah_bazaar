@@ -252,6 +252,11 @@ export class AdminImageService {
     }
   }
 
+  /**
+   * Deletes the picture and its file. The file goes first: were the row to go first and storage
+   * then fail, nothing would be left to try again from, and a picture taken down for a reason
+   * would stay readable at its address. Both halves can be repeated safely.
+   */
   async removeImage(user: AuthenticatedUser, id: string): Promise<ServiceResponse<void>> {
     try {
       const owner = await this.authService.resolveActiveUserId(user);
@@ -262,6 +267,11 @@ export class AdminImageService {
       const existing = await this.repository.findImageById(id);
       if (!existing) {
         return AdminImageService.missing(existing, AdminConstants.ImageResourceName);
+      }
+
+      const fileGone = await this.deleteOwnFile(existing);
+      if (!fileGone.ok) {
+        return fileGone;
       }
 
       const deleted = await this.repository.deleteImage(id, (image) =>
@@ -291,6 +301,28 @@ export class AdminImageService {
   }
 
   // ── Helpers ───────────────────────────────────────────────────────────────
+
+  /**
+   * Deletes the picture's file from storage, unless it is not ours to delete: a picture that ships
+   * with the shop, one kept by an earlier provider, or a file something else still shows.
+   */
+  private async deleteOwnFile(image: ProductImage): Promise<ServiceResponse<void>> {
+    const fileName = image.url.slice(image.url.lastIndexOf('/') + 1);
+    const objectPath = `${AdminImageService.prefix(image.productId)}${fileName}`;
+    if (this.storage.getPublicUrl(objectPath) !== image.url) {
+      return serviceOk<void>(undefined);
+    }
+
+    const otherUses = await this.repository.countOtherImageUses(image);
+    if (otherUses === null) {
+      return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, ErrorMessages.ServiceUnavailable);
+    }
+
+    if (otherUses > 0 || (await this.storage.deleteFile(objectPath))) {
+      return serviceOk<void>(undefined);
+    }
+    return serviceFail(HttpStatus.BAD_GATEWAY, AdminMessages.ImageFileNotDeleted);
+  }
 
   /** Every file for a product lives under its own prefix, which is what scopes access. */
   private static prefix(productId: string): string {

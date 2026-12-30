@@ -11,4 +11,8 @@ export class NoopImageStorage extends ImageStorage {
   getPublicUrl(): null {
     return null;
   }
+
+  deleteFile(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
 }

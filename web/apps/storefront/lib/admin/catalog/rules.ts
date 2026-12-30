@@ -27,9 +27,6 @@ export type StorageType = (typeof STORAGE_TYPES)[number];
 export const LISTING_STATUSES = ['PUBLISHED', 'SCHEDULED', 'DRAFT', 'INACTIVE'] as const;
 export type ListingStatus = (typeof LISTING_STATUSES)[number];
 
-/** Image types the upload URL accepts (`ImageUploadUrlDto`). */
-export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
-
 /** Products per page in the staff list. */
 export const PRODUCTS_PAGE_SIZE = 20;
 

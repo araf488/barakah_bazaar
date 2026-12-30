@@ -80,10 +80,56 @@ describe('R2ImageStorage', () => {
     expect(logger.error).toHaveBeenCalledTimes(2);
     expect(JSON.stringify(logger.error.mock.calls)).not.toContain('key-value');
   });
+
+  describe('deleteFile', () => {
+    let fetchMock: jest.SpyInstance;
+
+    beforeEach(() => {
+      fetchMock = jest.spyOn(globalThis, 'fetch');
+    });
+
+    afterEach(() => fetchMock.mockRestore());
+
+    it('asks the S3 address to delete that one file, with a signature good for a minute', async () => {
+      fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+
+      await expect(new R2ImageStorage(r2Settings(), logger).deleteFile(PATH)).resolves.toBe(true);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [address, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      const url = new URL(address);
+      expect(url.origin).toBe(`https://${ACCOUNT}.r2.cloudflarestorage.com`);
+      expect(url.pathname).toBe('/shop-pictures/products/prod-1/abc.jpg');
+      expect(url.searchParams.get('X-Amz-Expires')).toBe('60');
+      expect(url.searchParams.get('X-Amz-SignedHeaders')).toBe('host');
+      expect(init.method).toBe('DELETE');
+      expect(init.signal).toBeInstanceOf(AbortSignal);
+    });
+
+    it('answers false and logs the status, never the signed address, when R2 refuses', async () => {
+      fetchMock.mockResolvedValue(new Response('AccessDenied', { status: 403 }));
+
+      await expect(new R2ImageStorage(r2Settings(), logger).deleteFile(PATH)).resolves.toBe(false);
+
+      expect(logger.error).toHaveBeenCalledWith(
+        { objectPath: PATH, status: 403 },
+        'R2 refused to delete a file',
+      );
+    });
+
+    it('answers false and logs when R2 cannot be reached', async () => {
+      fetchMock.mockRejectedValue(new TypeError('fetch failed'));
+
+      await expect(new R2ImageStorage(r2Settings(), logger).deleteFile(PATH)).resolves.toBe(false);
+
+      expect(logger.error).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(logger.error.mock.calls)).not.toContain('X-Amz');
+    });
+  });
 });
 
 describe('SupabaseImageStorage', () => {
-  const bucket = { createSignedUploadUrl: jest.fn(), getPublicUrl: jest.fn() };
+  const bucket = { createSignedUploadUrl: jest.fn(), getPublicUrl: jest.fn(), remove: jest.fn() };
   const from = jest.fn(() => bucket);
   let storage: SupabaseImageStorage;
 
@@ -130,14 +176,32 @@ describe('SupabaseImageStorage', () => {
 
     expect(storage.getPublicUrl(PATH)).toBe('https://cdn.example.test/a.jpg');
   });
+
+  it('deletes one file from the bucket', async () => {
+    bucket.remove.mockResolvedValue({ data: [], error: null });
+
+    await expect(storage.deleteFile(PATH)).resolves.toBe(true);
+    expect(from).toHaveBeenCalledWith('product-images');
+    expect(bucket.remove).toHaveBeenCalledWith([PATH]);
+  });
+
+  it('answers false and logs when the delete is refused or throws', async () => {
+    bucket.remove.mockResolvedValueOnce({ data: null, error: new Error('refused') });
+    bucket.remove.mockRejectedValueOnce(new Error('offline'));
+
+    await expect(storage.deleteFile(PATH)).resolves.toBe(false);
+    await expect(storage.deleteFile(PATH)).resolves.toBe(false);
+    expect(logger.error).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('NoopImageStorage', () => {
-  it('refuses uploads and has no addresses', async () => {
+  it('refuses uploads, has no addresses and deletes nothing', async () => {
     const storage = new NoopImageStorage();
 
     expect(storage.isConfigured).toBe(false);
     await expect(storage.createSignedUploadUrl()).resolves.toBeNull();
     expect(storage.getPublicUrl()).toBeNull();
+    await expect(storage.deleteFile()).resolves.toBe(false);
   });
 });

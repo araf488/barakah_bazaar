@@ -40,6 +40,7 @@ describe('presignS3Url', () => {
 
   it.each<[string, Partial<PresignRequest>]>([
     ['another method', { method: 'PUT' }],
+    ['a delete', { method: 'DELETE' }],
     ['another file', { url: new URL('https://examplebucket.s3.amazonaws.com/other.txt') }],
     ['another content type', { headers: { 'content-type': 'text/html' } }],
     ['a longer life', { expiresInSeconds: 86401 }],

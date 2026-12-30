@@ -16,8 +16,13 @@ import {
 } from '../../../lib/admin/catalog/actions';
 import type { AdminProductImage } from '../../../lib/admin/catalog/api';
 import { CATALOG_FORM_ERRORS, IMAGE_COPY } from '../../../lib/admin/catalog/copy';
-import { ALT_TEXT_MAX_LENGTH, IMAGE_TYPES } from '../../../lib/admin/catalog/rules';
+import { ALT_TEXT_MAX_LENGTH } from '../../../lib/admin/catalog/rules';
 import { IDLE, type StaffActionState, staffError } from '../../../lib/admin/staffCall';
+import { PICTURE_COPY } from '../../../lib/media/copy';
+import { PICTURE_FRAMES } from '../../../lib/media/frames';
+import { savePicture } from '../../../lib/media/picture';
+import { sendPicture } from '../../../lib/media/upload';
+import { type ChosenPicture, PicturePicker } from '../../media/PicturePicker';
 import { DANGER_BUTTON, QUIET_BUTTON } from '../fields';
 import { StaffNotice } from '../StaffNotice';
 
@@ -33,6 +38,9 @@ const submitWithButton = (
   const data = new FormData(event.currentTarget, (event.nativeEvent as SubmitEvent).submitter);
   startTransition(() => dispatch(data));
 };
+
+/** The API names files itself and only wants one filled in; a phone's own name can be too long. */
+const UPLOAD_NAME = 'picture';
 
 /** One picture: its description, made the main one, or removed after a second press. */
 function ImageItem({ image }: { image: AdminProductImage }) {
@@ -138,34 +146,36 @@ function ImageItem({ image }: { image: AdminProductImage }) {
 }
 
 /**
- * Adds a picture: the API hands out a one-time upload address, the browser sends the file
- * straight to storage, and the API records it. The first picture becomes the main one.
+ * Adds a picture, edited first: the API hands out a one-time upload address, the browser sends
+ * the file straight to storage, and the API records it. The first picture becomes the main one.
  */
 function ImageUploader({ productId, first }: { productId: string; first: boolean }) {
   const [state, setState] = useState<StaffActionState>(IDLE);
   const [pending, startTransition] = useTransition();
   const [attempt, setAttempt] = useState(0);
+  const [chosen, setChosen] = useState<ChosenPicture | null>(null);
   const id = useId();
 
   const upload = (form: FormData) =>
     startTransition(async () => {
-      const file = form.get('file');
       const altText = String(form.get('altText') ?? '');
-      if (!(file instanceof File) || !(IMAGE_TYPES as readonly string[]).includes(file.type)) {
-        setState(staffError(CATALOG_FORM_ERRORS.imageType));
+      if (!chosen) {
+        setState(staffError(PICTURE_COPY.wrongType));
         return;
       }
-      const ticket = await requestUploadAction(productId, file.name, file.type);
+      const file = await savePicture(chosen.picture, chosen.edit, PICTURE_FRAMES.product).catch(
+        () => null,
+      );
+      if (!file) {
+        setState(staffError(PICTURE_COPY.unreadable));
+        return;
+      }
+      const ticket = await requestUploadAction(productId, UPLOAD_NAME, file.type);
       if (ticket.status === 'error') {
         setState(staffError(ticket.message));
         return;
       }
-      const sent = await fetch(ticket.signedUrl, {
-        method: 'PUT',
-        body: file,
-        headers: { 'Content-Type': file.type },
-      }).catch(() => null);
-      if (!sent?.ok) {
+      if (!(await sendPicture(ticket.signedUrl, file))) {
         setState(staffError(CATALOG_FORM_ERRORS.uploadFailed));
         return;
       }
@@ -175,6 +185,7 @@ function ImageUploader({ productId, first }: { productId: string; first: boolean
       startTransition(() => {
         setState(recorded);
         if (recorded.status === 'done') {
+          setChosen(null);
           setAttempt((count) => count + 1);
         }
       });
@@ -190,18 +201,12 @@ function ImageUploader({ productId, first }: { productId: string; first: boolean
       noValidate
       className="space-y-3"
     >
-      <div>
-        <label htmlFor={`${id}-file`} className="mb-1.5 block text-sm font-semibold text-ink">
-          {IMAGE_COPY.file}
-        </label>
-        <input
-          id={`${id}-file`}
-          name="file"
-          type="file"
-          accept={IMAGE_TYPES.join(',')}
-          className="block min-h-11 w-full rounded-xl border border-border bg-white px-3 py-2 text-sm text-ink file:mr-3 file:rounded-lg file:border-0 file:bg-warm file:px-3 file:py-2 file:font-semibold file:text-ink"
-        />
-      </div>
+      <PicturePicker
+        frame={PICTURE_FRAMES.product}
+        chosen={chosen}
+        disabled={pending}
+        onChange={setChosen}
+      />
       <div>
         <label htmlFor={`${id}-alt`} className="mb-1.5 block text-sm font-semibold text-ink">
           {IMAGE_COPY.altText}

@@ -62,4 +62,24 @@ export class SupabaseImageStorage extends ImageStorage {
       return null;
     }
   }
+
+  async deleteFile(objectPath: string): Promise<boolean> {
+    try {
+      const { error } = await this.client.storage
+        .from(StorageConstants.SupabaseProductImagesBucket)
+        .remove([objectPath]);
+
+      if (error) {
+        this.logger.error({ err: error, objectPath }, 'Storage refused to delete a file');
+        return false;
+      }
+      return true;
+    } catch (error) {
+      this.logger.error(
+        { err: error, objectPath },
+        'Exception occurred in SupabaseImageStorage.deleteFile',
+      );
+      return false;
+    }
+  }
 }

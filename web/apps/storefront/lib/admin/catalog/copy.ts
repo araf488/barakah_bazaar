@@ -38,7 +38,6 @@ export const CATALOG_FORM_ERRORS = {
   imageUrl: 'The image link must start with https://.',
   csvMissing: 'Choose a CSV file or paste its text.',
   csvLarge: 'The file is over 1 MB. Split it into smaller files.',
-  imageType: 'Choose a JPEG, PNG or WebP picture.',
   uploadFailed: 'The picture could not be uploaded. Try again.',
 } as const;
 
@@ -142,11 +141,11 @@ export const IMAGE_COPY = {
   altText: 'Description for screen readers',
   saveAlt: 'Save description',
   remove: 'Remove',
-  removeConfirm: 'Remove this picture? It disappears from the shop at once.',
+  removeConfirm:
+    'Remove this picture? It disappears from the shop at once and cannot be brought back.',
   removeYes: 'Yes, remove',
   keep: 'Keep it',
   upload: 'Add a picture',
-  file: 'Picture file (JPEG, PNG or WebP)',
   uploading: 'Uploading…',
   uploaded: 'Picture added.',
   saved: 'Picture updated.',

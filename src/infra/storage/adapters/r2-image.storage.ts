@@ -1,7 +1,7 @@
 import { PinoLogger } from 'nestjs-pino';
 import { ImageStorage, SignedUpload } from '../image-storage.port';
 import { StorageConstants } from '../storage.constants';
-import { encodeRfc3986, presignS3Url } from './s3-presigner';
+import { encodeRfc3986, PresignRequest, presignS3Url } from './s3-presigner';
 
 export interface R2Settings {
   accountId: string;
@@ -19,7 +19,7 @@ export const r2UploadOrigin = (accountId: string): string =>
 const encodePath = (objectPath: string): string =>
   objectPath.split('/').map(encodeRfc3986).join('/');
 
-/** Product pictures in a Cloudflare R2 bucket. Signing is local: nothing is asked of R2. */
+/** Product pictures in a Cloudflare R2 bucket. Signing is local; only a delete calls R2. */
 export class R2ImageStorage extends ImageStorage {
   readonly isConfigured = true;
 
@@ -32,15 +32,9 @@ export class R2ImageStorage extends ImageStorage {
 
   createSignedUploadUrl(objectPath: string, contentType: string): Promise<SignedUpload | null> {
     try {
-      const { accountId, bucket, accessKeyId, secretAccessKey } = this.settings;
-      const signedUrl = presignS3Url({
+      const signedUrl = this.sign(objectPath, {
         method: 'PUT',
-        url: new URL(`${r2UploadOrigin(accountId)}/${bucket}/${encodePath(objectPath)}`),
-        region: StorageConstants.R2Region,
-        accessKeyId,
-        secretAccessKey,
         expiresInSeconds: StorageConstants.SignedUploadTtlSeconds,
-        now: new Date(),
         // Signed, so that an address given out for a picture cannot store a web page.
         headers: { 'content-type': contentType },
       });
@@ -68,5 +62,46 @@ export class R2ImageStorage extends ImageStorage {
       );
       return null;
     }
+  }
+
+  async deleteFile(objectPath: string): Promise<boolean> {
+    try {
+      const signedUrl = this.sign(objectPath, {
+        method: 'DELETE',
+        expiresInSeconds: StorageConstants.DeleteTtlSeconds,
+      });
+      const response = await fetch(signedUrl, {
+        method: 'DELETE',
+        signal: AbortSignal.timeout(StorageConstants.DeleteTimeoutMs),
+      });
+
+      // R2 answers 204 for a file that is not there as well, which is the outcome wanted.
+      if (!response.ok) {
+        this.logger.error({ objectPath, status: response.status }, 'R2 refused to delete a file');
+      }
+      return response.ok;
+    } catch (error) {
+      this.logger.error(
+        { err: error, objectPath },
+        'Exception occurred in R2ImageStorage.deleteFile',
+      );
+      return false;
+    }
+  }
+
+  /** An address on R2's own API, good for one kind of request on one file. */
+  private sign(
+    objectPath: string,
+    request: Pick<PresignRequest, 'method' | 'expiresInSeconds' | 'headers'>,
+  ): string {
+    const { accountId, bucket, accessKeyId, secretAccessKey } = this.settings;
+    return presignS3Url({
+      ...request,
+      url: new URL(`${r2UploadOrigin(accountId)}/${bucket}/${encodePath(objectPath)}`),
+      region: StorageConstants.R2Region,
+      accessKeyId,
+      secretAccessKey,
+      now: new Date(),
+    });
   }
 }

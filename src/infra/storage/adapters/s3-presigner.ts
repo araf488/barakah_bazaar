@@ -8,7 +8,7 @@ const KEY_PREFIX = 'AWS4';
 const UNSIGNED_PAYLOAD = 'UNSIGNED-PAYLOAD';
 
 export interface PresignRequest {
-  method: 'GET' | 'PUT';
+  method: 'GET' | 'PUT' | 'DELETE';
   /** The object's address on the S3 API, its path already percent-encoded. */
   url: URL;
   region: string;
@@ -43,8 +43,8 @@ const signingKey = (secret: string, day: string, region: string): Buffer =>
 
 /**
  * Signs an S3 request into its address (AWS Signature Version 4, query-string form), which R2
- * accepts too. Written out rather than taken from the AWS SDK: this is the only call the shop
- * makes, and the SDK is dozens of packages. Checked against the worked example AWS publishes.
+ * accepts too. Written out rather than taken from the AWS SDK: the shop makes two
+ * kinds of call, and the SDK is dozens of packages. Checked against the worked example AWS publishes.
  */
 export const presignS3Url = (request: PresignRequest): string => {
   const { method, url, region, now } = request;

@@ -33,7 +33,11 @@ const image = (overrides = {}) => ({
 describe('AdminImageService', () => {
   let repository: Record<string, jest.Mock>;
   let authService: { resolveActiveUserId: jest.Mock };
-  let storage: { createSignedUploadUrl: jest.Mock; getPublicUrl: jest.Mock };
+  let storage: {
+    createSignedUploadUrl: jest.Mock;
+    getPublicUrl: jest.Mock;
+    deleteFile: jest.Mock;
+  };
   let logger: jest.Mocked<PinoLogger>;
   let service: AdminImageService;
 
@@ -47,6 +51,7 @@ describe('AdminImageService', () => {
       updateImage: jest.fn().mockResolvedValue(image()),
       promoteImage: jest.fn().mockResolvedValue(image()),
       deleteImage: jest.fn().mockResolvedValue(image()),
+      countOtherImageUses: jest.fn().mockResolvedValue(0),
     };
     authService = {
       resolveActiveUserId: jest.fn().mockResolvedValue({ ok: true, data: 'user-1' }),
@@ -56,6 +61,7 @@ describe('AdminImageService', () => {
         .fn()
         .mockResolvedValue({ signedUrl: 'https://upload', expiresInSeconds: 300 }),
       getPublicUrl: jest.fn().mockReturnValue('https://cdn.test/product-images/a.jpg'),
+      deleteFile: jest.fn().mockResolvedValue(true),
     };
     logger = createMockLogger();
     service = new AdminImageService(
@@ -231,6 +237,91 @@ describe('AdminImageService', () => {
       const result = await service.removeImage(actor, 'img-1');
 
       expect(!result.ok && result.status).toBe(HttpStatus.SERVICE_UNAVAILABLE);
+    });
+  });
+
+  describe('removeImage and the stored file', () => {
+    const STORED = 'https://images.test/products/prod-1/abc.jpg';
+
+    beforeEach(() => {
+      repository.findImageById.mockResolvedValue(image({ url: STORED }));
+      storage.getPublicUrl.mockImplementation((path: string) => `https://images.test/${path}`);
+    });
+
+    it('deletes the file, then the picture', async () => {
+      await expect(service.removeImage(actor, 'img-1')).resolves.toEqual({
+        ok: true,
+        data: undefined,
+      });
+
+      expect(storage.deleteFile).toHaveBeenCalledWith('products/prod-1/abc.jpg');
+      expect(storage.deleteFile.mock.invocationCallOrder[0]).toBeLessThan(
+        repository.deleteImage.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('keeps the picture, and says so, when the file could not be deleted', async () => {
+      storage.deleteFile.mockResolvedValue(false);
+
+      await expect(service.removeImage(actor, 'img-1')).resolves.toMatchObject({
+        ok: false,
+        status: 502,
+        message:
+          'The picture file could not be deleted, so the picture is still in the shop. Please try again.',
+      });
+      expect(repository.deleteImage).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a picture that ships with the shop', '/images/products/mishti-doi.webp'],
+      ['one at another address', 'https://elsewhere.test/products/prod-1/abc.jpg'],
+      ["another product's file", 'https://images.test/products/prod-2/abc.jpg'],
+    ])('removes %s without touching storage', async (_, url) => {
+      repository.findImageById.mockResolvedValue(image({ url }));
+
+      await expect(service.removeImage(actor, 'img-1')).resolves.toMatchObject({ ok: true });
+
+      expect(storage.deleteFile).not.toHaveBeenCalled();
+      expect(repository.deleteImage).toHaveBeenCalledTimes(1);
+    });
+
+    it('removes the picture only, while storage is switched off', async () => {
+      storage.getPublicUrl.mockReturnValue(null);
+
+      await expect(service.removeImage(actor, 'img-1')).resolves.toMatchObject({ ok: true });
+
+      expect(storage.deleteFile).not.toHaveBeenCalled();
+    });
+
+    it('keeps a file that something else still shows', async () => {
+      repository.countOtherImageUses.mockResolvedValue(1);
+
+      await expect(service.removeImage(actor, 'img-1')).resolves.toMatchObject({ ok: true });
+
+      expect(storage.deleteFile).not.toHaveBeenCalled();
+      expect(repository.deleteImage).toHaveBeenCalledTimes(1);
+    });
+
+    it('changes nothing when it cannot tell whether the file is still used', async () => {
+      repository.countOtherImageUses.mockResolvedValue(null);
+
+      await expect(service.removeImage(actor, 'img-1')).resolves.toMatchObject({
+        ok: false,
+        status: 503,
+      });
+      expect(storage.deleteFile).not.toHaveBeenCalled();
+      expect(repository.deleteImage).not.toHaveBeenCalled();
+    });
+
+    it('answers 500 and logs when storage throws', async () => {
+      storage.deleteFile.mockRejectedValue(new Error('boom'));
+
+      await expect(service.removeImage(actor, 'img-1')).resolves.toMatchObject({
+        ok: false,
+        status: 500,
+      });
+      expect(logger.error).toHaveBeenCalledTimes(1);
+      expect(repository.deleteImage).not.toHaveBeenCalled();
     });
   });
 

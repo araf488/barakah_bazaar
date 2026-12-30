@@ -133,6 +133,9 @@ systemctl list-timers barakah-db-backup.timer
   cannot add pictures and health reports storage as `disabled`; with only some of them the app
   refuses to start. The bucket needs a CORS rule that lets `https://barakahstore.org` send `PUT`
   with a `Content-Type` header, because the browser sends each picture straight to R2.
+  Removing a picture in `/admin` deletes its file as well, so the R2 token needs **Object Read &
+  Write**. Cloudflare and browsers may go on showing a copy they already hold for a few hours: to
+  end that at once, purge the picture's address (Cloudflare, Caching, Configuration, Custom Purge).
 
 ## First SUPER_ADMIN (or nobody can sign in to /admin)
 

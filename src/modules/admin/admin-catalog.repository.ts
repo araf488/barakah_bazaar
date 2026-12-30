@@ -407,6 +407,23 @@ export class AdminCatalogRepository {
     }
   }
 
+  /** How many other pictures and categories show this same file. */
+  async countOtherImageUses(image: ProductImage): Promise<number | null> {
+    try {
+      const [images, categories] = await Promise.all([
+        this.prisma.productImage.count({ where: { url: image.url, id: { not: image.id } } }),
+        this.prisma.category.count({ where: { imageUrl: image.url } }),
+      ]);
+      return images + categories;
+    } catch (error) {
+      this.logger.error(
+        { err: error, imageId: image.id },
+        'Exception occurred in AdminCatalogRepository.countOtherImageUses',
+      );
+      return null;
+    }
+  }
+
   async listImages(productId: string): Promise<ProductImage[] | null> {
     try {
       return await this.prisma.productImage.findMany({

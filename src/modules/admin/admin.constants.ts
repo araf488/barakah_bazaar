@@ -244,6 +244,9 @@ export const AdminMessages = {
   ImageTypeUnsupportedTemplate: '{0} is not a supported image type. Use one of: {1}.',
   /** Storage is not configured, so no upload URL can be minted. */
   StorageUnavailable: 'Image uploads are not available right now.',
+  /** Storage did not delete the file, so the picture was left where it is. */
+  ImageFileNotDeleted:
+    'The picture file could not be deleted, so the picture is still in the shop. Please try again.',
   /** The file had no usable rows. */
   ImportEmpty: 'The file contains no product rows.',
   /** {0} = the row cap. */

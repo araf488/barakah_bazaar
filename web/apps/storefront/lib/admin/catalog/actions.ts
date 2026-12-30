@@ -3,6 +3,8 @@
 import { refresh } from 'next/cache';
 import { redirect } from 'next/navigation';
 
+import { PICTURE_COPY } from '../../media/copy';
+import { isPictureType } from '../../media/frames';
 import { staffCaller } from '../session';
 import {
   STAFF_CALL_ERRORS,
@@ -15,13 +17,7 @@ import { staffCatalogApi } from './api';
 import { CATALOG_FORM_ERRORS } from './copy';
 import { parseCategoryForm, parseProductForm, parseVariantForm } from './forms';
 import { productPath } from './query';
-import {
-  ALT_TEXT_MAX_LENGTH,
-  IMAGE_TYPES,
-  MAX_IMPORT_BYTES,
-  PRICING_MODES,
-  type PricingMode,
-} from './rules';
+import { ALT_TEXT_MAX_LENGTH, MAX_IMPORT_BYTES, PRICING_MODES, type PricingMode } from './rules';
 
 const field = (form: FormData, name: string): string => String(form.get(name) ?? '').trim();
 
@@ -175,8 +171,8 @@ export async function requestUploadAction(
   fileName: string,
   contentType: string,
 ): Promise<UploadTicketState> {
-  if (!productId || !fileName || !(IMAGE_TYPES as readonly string[]).includes(contentType)) {
-    return { status: 'error', message: CATALOG_FORM_ERRORS.imageType };
+  if (!productId || !fileName || !isPictureType(contentType)) {
+    return { status: 'error', message: PICTURE_COPY.wrongType };
   }
   const caller = await staffCaller();
   if (!caller) {

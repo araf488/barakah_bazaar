@@ -31,4 +31,10 @@ export abstract class ImageStorage {
    * point anywhere, turning a product image into an arbitrary-content embed on the storefront.
    */
   abstract getPublicUrl(objectPath: string): string | null;
+
+  /**
+   * Deletes a stored file. True once it is gone, which includes a file that was never there, so
+   * a removal that failed halfway can be tried again. False when storage could not do it.
+   */
+  abstract deleteFile(objectPath: string): Promise<boolean>;
 }
