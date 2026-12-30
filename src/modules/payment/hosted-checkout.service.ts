@@ -20,6 +20,7 @@ import {
 } from '../../infra/prisma/prisma-client';
 import { AuthService } from '../auth/auth.service';
 import { NotificationService } from '../notification/notification.service';
+import { announcementOf } from '../order/order-announcement';
 import { OrderConstants } from '../order/order.constants';
 import { OrderRepository, OrderWithDetail } from '../order/order.repository';
 import {
@@ -28,11 +29,13 @@ import {
   PaymentMethodsDto,
 } from './dto/hosted-checkout.dto';
 import {
+  CASH_PAYABLE_ONLINE,
   HOSTED_PAYMENTS,
   HostedPaymentMethod,
   hostedMethodFor,
   hostedProfileOf,
   isHostedMethod,
+  isInAmountRange,
 } from './hosted-payment';
 import {
   PaymentOutcome,
@@ -74,6 +77,9 @@ type OrderRecipient = Pick<
   OrderWithDetail,
   'recipientName' | 'phone' | 'addressLine' | 'district' | 'postCode'
 >;
+
+/** Where an order placed to be paid online can be paid: its payment is what confirms it. */
+const ONLINE_PAYABLE: readonly OrderStatus[] = [OrderStatus.PLACED];
 
 /** Seconds an online attempt stays open: what the customer is told, and how far the hold moves. */
 const ATTEMPT_WINDOW_SECONDS =
@@ -137,6 +143,9 @@ export class HostedCheckoutService {
    * active user like every other order route, checks the order can still be paid and has not hit
    * its attempt cap, asks the provider for a hosted checkout, and opens the attempt with the stock
    * hold stretched to cover it. The response carries only where to go and for how long.
+   *
+   * A cash order may be paid this way too, until the rider sets out. Starting changes nothing about
+   * it: it becomes an online order only when the money arrives.
    */
   async start(
     user: AuthenticatedUser,
@@ -162,17 +171,12 @@ export class HostedCheckoutService {
         );
       }
 
-      const method = order.paymentMethod;
-      if (!isHostedMethod(method)) {
-        return serviceFail(HttpStatus.CONFLICT, PaymentMessages.NotOnlineOrder);
-      }
-
-      const refusal = await this.refusalFor(order);
+      const refusal = HostedCheckoutService.stateRefusal(order) ?? (await this.holdRefusal(order));
       if (refusal) {
         return refusal;
       }
 
-      return await this.open(order, method, user.email);
+      return await this.startPayable(order, user.email);
     } catch (error) {
       this.logger.error(
         { err: error, orderId },
@@ -473,14 +477,39 @@ export class HostedCheckoutService {
     }
   }
 
+  /** The rest of a start, once the order itself may be paid: what the provider and the cap allow. */
+  private async startPayable(
+    order: PayableOrder & OrderRecipient,
+    email: string,
+  ): Promise<ServiceResponse<CheckoutStartedDto>> {
+    const method = this.methodFor(order);
+
+    if (method === null) {
+      return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, PaymentMessages.OnlinePaymentUnavailable);
+    }
+
+    if (!isInAmountRange(method, order.totalPoysha)) {
+      return serviceFail(HttpStatus.CONFLICT, PaymentMessages.AmountNotTakenOnline);
+    }
+
+    return (await this.capRefusal(order.id)) ?? (await this.open(order, method, email));
+  }
+
+  /** What an order is paid by online: its own method, or for a cash order whichever is on. */
+  private methodFor({ paymentMethod }: PayableOrder): HostedPaymentMethod | null {
+    const online = this.configuredMethod();
+    return paymentMethod === PaymentMethod.CASH_ON_DELIVERY || paymentMethod === online
+      ? online
+      : null;
+  }
+
   /**
-   * The §4 409s in the spec's order, then the hold, then whether the order's method is configured
-   * at all.
+   * Refuses an order whose stock is no longer held, since the reservation sweep may cancel it at any
+   * moment. That sweep leaves an order being packed alone, so its hold does not matter.
    */
-  private async refusalFor(order: PayableOrder): Promise<ServiceResponse<never> | null> {
-    const stateRefusal = HostedCheckoutService.stateRefusal(order);
-    if (stateRefusal) {
-      return stateRefusal;
+  private async holdRefusal(order: PayableOrder): Promise<ServiceResponse<never> | null> {
+    if (order.status === OrderStatus.PICKING) {
+      return null;
     }
 
     const held = await this.orders.holdActive(order.id);
@@ -489,15 +518,7 @@ export class HostedCheckoutService {
       return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, PaymentMessages.Unavailable);
     }
 
-    if (!held) {
-      return serviceFail(HttpStatus.CONFLICT, PaymentMessages.PaymentWindowClosed);
-    }
-
-    if (this.configuredMethod() !== order.paymentMethod) {
-      return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, PaymentMessages.OnlinePaymentUnavailable);
-    }
-
-    return await this.capRefusal(order.id);
+    return held ? null : serviceFail(HttpStatus.CONFLICT, PaymentMessages.PaymentWindowClosed);
   }
 
   /**
@@ -518,7 +539,14 @@ export class HostedCheckoutService {
   }
 
   private static stateRefusal(order: PayableOrder): ServiceResponse<never> | null {
-    if (order.status !== OrderStatus.PLACED) {
+    const isCash = order.paymentMethod === PaymentMethod.CASH_ON_DELIVERY;
+
+    if (isCash && order.status === OrderStatus.DISPATCHED) {
+      return serviceFail(HttpStatus.CONFLICT, PaymentMessages.RiderHasOrder);
+    }
+
+    const payableIn = isCash ? CASH_PAYABLE_ONLINE : ONLINE_PAYABLE;
+    if (!payableIn.includes(order.status)) {
       return serviceFail(HttpStatus.CONFLICT, PaymentMessages.OrderNotPayable);
     }
 
@@ -655,6 +683,10 @@ export class HostedCheckoutService {
       case 'confirmed':
         await this.announce(capture.order);
         return SettleResults.Paid;
+      case 'paid':
+        // Already confirmed, so only the money is news.
+        await this.notifications.notifyPaymentReceived(capture.order.id);
+        return SettleResults.Paid;
       case 'refund-due':
         await this.giveBack(capture.orderId, detachRefund);
         return SettleResults.Refunded;
@@ -738,7 +770,15 @@ export class HostedCheckoutService {
       return null;
     }
 
-    return closed ? result : await this.reread(attempt);
+    if (!closed) {
+      return await this.reread(attempt);
+    }
+
+    // Not for a payment the customer cancelled: they know, and may have meant to.
+    if (status === PaymentTransactionStatus.FAILED) {
+      await this.notifications.notifyPaymentFailed(attempt.orderId);
+    }
+    return result;
   }
 
   private async reread(attempt: PaymentTransaction): Promise<SettleResult | null> {
@@ -804,8 +844,13 @@ export class HostedCheckoutService {
           { ...context, claimId, refundReference: result.reference },
           'Online refund succeeded but could not be recorded',
         );
+        return false;
       }
-      return recorded === true;
+
+      if (!result.pending) {
+        await this.notifications.notifyRefunded(claimId);
+      }
+      return true;
     }
 
     if (result.ambiguous) {
@@ -835,15 +880,7 @@ export class HostedCheckoutService {
    */
   private async announce(order: OrderWithDetail): Promise<void> {
     try {
-      await this.notifications.notifyOrderStatus(OrderStatus.CONFIRMED, {
-        userId: order.userId,
-        // The phone snapshotted onto the order: whoever the customer chose to receive it.
-        phone: order.phone,
-        orderId: order.id,
-        orderNumber: order.orderNumber,
-        recipientName: order.recipientName,
-        totalPoysha: order.totalPoysha,
-      });
+      await this.notifications.notifyOrderStatus(OrderStatus.CONFIRMED, announcementOf(order));
     } catch (error) {
       this.logger.error(
         { err: error, orderId: order.id },

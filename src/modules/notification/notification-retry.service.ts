@@ -1,11 +1,12 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { Money } from '../../common/money/money';
-import { Notification } from '../../infra/prisma/prisma-client';
+import { Notification, NotificationChannel } from '../../infra/prisma/prisma-client';
 import { OrderRepository } from '../order/order.repository';
 import { NotificationConstants, TemplateVariables } from './notification.constants';
 import { NotificationRepository } from './notification.repository';
 import { NotificationService } from './notification.service';
+import { OrderEmailService } from './order-email.service';
 
 /**
  * Second delivery attempt for messages the inline send did not get out.
@@ -26,6 +27,7 @@ export class NotificationRetryService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly repository: NotificationRepository,
     private readonly notifications: NotificationService,
+    private readonly orderEmails: OrderEmailService,
     private readonly orders: OrderRepository,
     @InjectPinoLogger(NotificationRetryService.name) private readonly logger: PinoLogger,
   ) {}
@@ -76,6 +78,10 @@ export class NotificationRetryService implements OnModuleInit, OnModuleDestroy {
 
   /** Rebuilds the template variables from the order, then hands off to the service. */
   private async retryOne(notification: Notification): Promise<boolean> {
+    if (notification.channel === NotificationChannel.EMAIL) {
+      return await this.orderEmails.retry(notification);
+    }
+
     const variables = await this.resolveVariables(notification);
 
     if (variables === null) {

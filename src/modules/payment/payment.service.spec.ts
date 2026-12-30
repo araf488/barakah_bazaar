@@ -12,6 +12,7 @@ import {
 import { createMockConfig, createMockLogger } from '../../../test/support/mocks';
 import { AuditLogWriteData } from '../admin/audit-log.repository';
 import { AuthService } from '../auth/auth.service';
+import { NotificationService } from '../notification/notification.service';
 import { OrderRepository } from '../order/order.repository';
 import { PaymentGateway } from './ports/payment-gateway.port';
 import { PaymentRepository } from './payment.repository';
@@ -70,6 +71,7 @@ describe('PaymentService', () => {
   let orders: { findById: jest.Mock };
   let authService: { resolveActiveUserId: jest.Mock };
   let gateway: jest.Mocked<PaymentGateway>;
+  let notifications: { notifyRefunded: jest.Mock };
   let logger: jest.Mocked<PinoLogger>;
   let service: PaymentService;
 
@@ -79,11 +81,13 @@ describe('PaymentService', () => {
       orders as unknown as OrderRepository,
       authService as unknown as AuthService,
       gateway,
+      notifications as unknown as NotificationService,
       createMockConfig({ PAYMENT_PROVIDER: provider }),
       logger,
     );
 
   beforeEach(() => {
+    notifications = { notifyRefunded: jest.fn().mockResolvedValue(undefined) };
     repository = {
       settle: jest.fn().mockResolvedValue(paymentRow()),
       totalsForOrder: jest.fn().mockResolvedValue({ capturedPoysha: 0n, refundedPoysha: 0n }),
@@ -454,6 +458,23 @@ describe('PaymentService', () => {
       );
     });
 
+    it('tells the customer by the id of the refund, once it is recorded', async () => {
+      repository.settle.mockResolvedValue(paymentRow({ id: 'ref-1', direction: 'REFUND' }));
+
+      await service.refund(staff, 'ord-1', { amountPoysha: 100 });
+
+      expect(notifications.notifyRefunded).toHaveBeenCalledTimes(1);
+      expect(notifications.notifyRefunded).toHaveBeenCalledWith('ref-1');
+    });
+
+    it('tells the customer nothing about a refund it could not record', async () => {
+      repository.settle.mockResolvedValue(null);
+
+      await service.refund(staff, 'ord-1', {});
+
+      expect(notifications.notifyRefunded).not.toHaveBeenCalled();
+    });
+
     it('audits who issued the refund, which a bKash ledger row does not name', async () => {
       orders.findById.mockResolvedValue(
         order({ paymentMethod: PaymentMethod.BKASH, paymentStatus: PaymentStatus.PAID }),
@@ -718,6 +739,8 @@ describe('PaymentService', () => {
           null,
           expect.any(Function),
         );
+        // The money has not gone back yet, so nobody is told it has.
+        expect(notifications.notifyRefunded).not.toHaveBeenCalled();
       });
 
       it('audits it as asked for and not yet finished', async () => {
@@ -975,6 +998,8 @@ describe('PaymentService', () => {
         auditFor({ outcome: 'refunded', refundTransactionId: 'RFD-PORTAL-1', orderRefunded: true }),
       );
       expect(repository.releaseRefundClaim).not.toHaveBeenCalled();
+      expect(notifications.notifyRefunded).toHaveBeenCalledTimes(1);
+      expect(notifications.notifyRefunded).toHaveBeenCalledWith('claim-1');
     });
 
     it('leaves the order alone when money is still owed after this claim, as the sweep would', async () => {
@@ -1177,6 +1202,14 @@ describe('PaymentService', () => {
         status: HttpStatus.CONFLICT,
         message: 'This refund claim has already been resolved.',
       });
+      expect(notifications.notifyRefunded).not.toHaveBeenCalled();
+    });
+
+    it('tells the customer nothing when the claim is given up', async () => {
+      await service.resolveRefundClaim(admin, 'claim-1', { outcome: 'not-refunded' });
+
+      expect(repository.releaseRefundClaim).toHaveBeenCalledTimes(1);
+      expect(notifications.notifyRefunded).not.toHaveBeenCalled();
     });
 
     it('answers 409 when the refund trxID is already recorded on another row', async () => {

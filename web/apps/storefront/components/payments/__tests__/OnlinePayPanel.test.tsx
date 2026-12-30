@@ -8,7 +8,7 @@ vi.mock('../../../lib/payments/actions', () => ({ orderPaymentAction: vi.fn() })
 const { OnlinePayPanel } = await import('../OnlinePayPanel');
 const { orderPaymentAction } = await import('../../../lib/payments/actions');
 
-const PROPS = { orderId: 'order-1', totalPoysha: 256000, awaiting: true };
+const PROPS = { orderId: 'order-1', totalPoysha: 256000, offer: 'waiting' } as const;
 const payButton = () => screen.getByRole('button', { name: 'Pay ৳2,560.00 online' });
 const switchButton = () => screen.getByRole('button', { name: 'Pay in cash on delivery instead' });
 
@@ -63,7 +63,7 @@ describe('OnlinePayPanel', () => {
     fireEvent.click(switchButton());
     await waitFor(() => expect(orderPaymentAction).toHaveBeenCalled());
 
-    rerender(<OnlinePayPanel {...PROPS} awaiting={false} />);
+    rerender(<OnlinePayPanel {...PROPS} offer={null} />);
 
     expect(await screen.findByRole('status')).toHaveTextContent(
       'Done. You will pay in cash when the order arrives.',
@@ -81,15 +81,65 @@ describe('OnlinePayPanel', () => {
     fireEvent.click(payButton());
     await screen.findByRole('alert');
 
-    rerender(<OnlinePayPanel {...PROPS} awaiting={false} />);
+    rerender(<OnlinePayPanel {...PROPS} offer={null} />);
 
     expect(screen.getByRole('alert')).toHaveTextContent('This order is already paid.');
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
   it('shows nothing for an order that does not wait for a payment', () => {
-    const { container } = renderWithIntl(<OnlinePayPanel {...PROPS} awaiting={false} />);
+    const { container } = renderWithIntl(<OnlinePayPanel {...PROPS} offer={null} />);
     expect(container).toBeEmptyDOMElement();
+  });
+
+  describe('for a cash order', () => {
+    const CASH = { ...PROPS, offer: 'insteadOfCash' } as const;
+
+    it('offers to pay online as a choice, with nothing to switch and no hurry', () => {
+      renderWithIntl(<OnlinePayPanel {...CASH} />);
+      expect(
+        screen.getByRole('heading', { name: 'Pay online now if you like' }),
+      ).toBeInTheDocument();
+      expect(screen.getByText(/it still comes, and you pay in cash/)).toBeInTheDocument();
+      expect(screen.queryByText('Waiting for your payment')).not.toBeInTheDocument();
+      expect(screen.queryByText(/for a short time only/)).not.toBeInTheDocument();
+      expect(screen.getAllByRole('button')).toEqual([payButton()]);
+    });
+
+    it('pays online for this order', async () => {
+      vi.mocked(orderPaymentAction).mockResolvedValue({ status: 'idle' });
+      renderWithIntl(<OnlinePayPanel {...CASH} />);
+      fireEvent.click(payButton());
+
+      await waitFor(() => expect(orderPaymentAction).toHaveBeenCalled());
+      const form = vi.mocked(orderPaymentAction).mock.calls[0]![1];
+      expect(Object.fromEntries(form)).toEqual({ orderId: 'order-1' });
+    });
+
+    it('says to pay in cash when the rider set out first, and takes the button away', async () => {
+      vi.mocked(orderPaymentAction).mockResolvedValue({
+        status: 'error',
+        error: 'riderHasOrder',
+        at: 1,
+      });
+      const { rerender } = renderWithIntl(<OnlinePayPanel {...CASH} />);
+      fireEvent.click(payButton());
+      await screen.findByRole('alert');
+
+      rerender(<OnlinePayPanel {...CASH} offer={null} />);
+
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'The rider is already on the way with this order. Please pay in cash when it arrives.',
+      );
+      expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    });
+
+    it('says it in Bangla', () => {
+      renderWithIntl(<OnlinePayPanel {...CASH} />, 'bn');
+      expect(
+        screen.getByRole('heading', { name: 'চাইলে এখনই অনলাইনে পরিশোধ করুন' }),
+      ).toBeInTheDocument();
+    });
   });
 
   it('writes the total in Bengali digits on a Bangla page', () => {

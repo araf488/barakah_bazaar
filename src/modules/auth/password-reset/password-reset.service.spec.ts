@@ -65,8 +65,8 @@ const flushBackground = async (): Promise<void> => {
 
 /** Pulls the raw link and code back out of the plain-text body the reset email carries. */
 const extractCredentials = (body: string): { link: string; token: string; code: string } => {
-  const link = /Open this link:\n(.+)/.exec(body)?.[1] ?? '';
-  const code = /Or enter this code in the app:\n(\d+)/.exec(body)?.[1] ?? '';
+  const link = /^http.+token=.+$/m.exec(body)?.[0] ?? '';
+  const code = /^\d{6}$/m.exec(body)?.[0] ?? '';
   return { link, token: link.split('token=')[1] ?? '', code };
 };
 
@@ -170,7 +170,7 @@ describe('PasswordResetService', () => {
     it.each([
       ['an English customer', { preferredLanguage: Language.EN }],
       ['a staff member, whose portal is English only', { role: UserRole.OPS }],
-    ])('links %s to the English page', async (_who, overrides) => {
+    ])('writes to %s in English, with a link to the English page', async (_who, overrides) => {
       users.findByEmail.mockResolvedValue(makeUser(overrides));
 
       await service.request('shopper@example.com');
@@ -187,7 +187,7 @@ describe('PasswordResetService', () => {
       expect(repository.create.mock.calls[0][0].expiresAt).toEqual(
         new Date('2026-10-05T01:00:00.000Z'),
       );
-      expect(email.send.mock.calls[0][0].body).toContain('60 minutes');
+      expect(email.send.mock.calls[0][0].body).toContain('মেয়াদ ৬০ মিনিট');
     });
 
     it('closes every earlier live record before issuing, so only the newest email works', async () => {

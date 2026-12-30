@@ -19,9 +19,14 @@ vi.mock('../../../../../i18n/navigation', async (importOriginal) => ({
 vi.mock('../../../../../lib/auth/session', () => ({ getCurrentUser: vi.fn() }));
 vi.mock('../../../../../lib/payments/findOrder', () => ({ findOrderByNumber: vi.fn() }));
 vi.mock('../../../../../lib/payments/actions', () => ({}));
+vi.mock('../../../../../lib/payments/methods', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../../../lib/payments/methods')>()),
+  getPaymentOffer: vi.fn(),
+}));
 
 const { default: PaymentResultPage } = await import('../page');
 const { getCurrentUser } = await import('../../../../../lib/auth/session');
+const { getPaymentOffer } = await import('../../../../../lib/payments/methods');
 const { findOrderByNumber } = await import('../../../../../lib/payments/findOrder');
 const { redirect } = await import('../../../../../i18n/navigation');
 const { OnlinePayPanel } = await import('../../../../../components/payments/OnlinePayPanel');
@@ -55,6 +60,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(getCurrentUser).mockResolvedValue(USER);
   vi.mocked(findOrderByNumber).mockResolvedValue(WAITING);
+  vi.mocked(getPaymentOffer).mockResolvedValue({
+    methods: ['CASH_ON_DELIVERY', 'SSLCOMMERZ'],
+    onlineRange: null,
+  });
 });
 
 describe('payment result page', () => {
@@ -81,7 +90,7 @@ describe('payment result page', () => {
     expect(textOf(tree)).toContain('t:paid.body');
     expect(textOf(tree)).toContain('BB-7');
     expect(tree.some((el) => el.props.href === '/account/orders/order-7')).toBe(true);
-    expect(panelOf(tree)?.awaiting).toBe(false);
+    expect(panelOf(tree)?.offer).toBeNull();
   });
 
   it('does not say a paid order is being packed while its payment is checked', async () => {
@@ -98,20 +107,50 @@ describe('payment result page', () => {
     for (const outcome of ['failed', 'cancelled']) {
       const tree = await render({ order: 'BB-7', outcome });
       expect(textOf(tree)).toContain(`t:${outcome}.body`);
-      expect(panelOf(tree)).toEqual({ orderId: 'order-7', totalPoysha: 256000, awaiting: true });
+      expect(panelOf(tree)).toEqual({ orderId: 'order-7', totalPoysha: 256000, offer: 'waiting' });
     }
+  });
+
+  it('says a cash order is still the cash order it was, and offers another try', async () => {
+    vi.mocked(findOrderByNumber).mockResolvedValue(order({ id: 'order-7', orderNumber: 'BB-7' }));
+    for (const outcome of ['failed', 'cancelled']) {
+      const tree = await render({ order: 'BB-7', outcome });
+      expect(textOf(tree)).toContain(`t:${outcome}.cashBody`);
+      expect(textOf(tree)).not.toContain(`t:${outcome}.body`);
+      expect(panelOf(tree)?.offer).toBe('insteadOfCash');
+    }
+    const pending = await render({ order: 'BB-7', outcome: 'pending' });
+    expect(textOf(pending)).toContain('t:pending.body');
+    expect(panelOf(pending)?.offer).toBeNull();
+  });
+
+  it('does not say it failed when the money came after the rider set out', async () => {
+    const onTheWay = { id: 'order-7', orderNumber: 'BB-7', status: 'DISPATCHED' } as const;
+    vi.mocked(findOrderByNumber).mockResolvedValue(
+      order({ ...onTheWay, refundOnItsWayPoysha: 256000 }),
+    );
+    const late = await render({ order: 'BB-7', outcome: 'failed' });
+    expect(textOf(late)).toContain('t:late.heading');
+    expect(textOf(late)).toContain('t:late.body');
+    expect(textOf(late)).not.toContain('t:failed');
+    expect(panelOf(late)?.offer).toBeNull();
+
+    vi.mocked(findOrderByNumber).mockResolvedValue(order({ ...onTheWay, refundOnItsWayPoysha: 0 }));
+    const failed = await render({ order: 'BB-7', outcome: 'failed' });
+    expect(textOf(failed)).toContain('t:failed.heading');
+    expect(textOf(failed)).toContain('t:failed.cashBody');
   });
 
   it('never offers another try while the provider is still deciding', async () => {
     const tree = await render({ order: 'BB-7', outcome: 'pending' });
     expect(textOf(tree)).toContain('t:pending.heading');
-    expect(panelOf(tree)?.awaiting).toBe(false);
+    expect(panelOf(tree)?.offer).toBeNull();
   });
 
   it('offers no retry once the order no longer waits, whatever the word says', async () => {
     vi.mocked(findOrderByNumber).mockResolvedValue(order({ ...WAITING, status: 'CANCELLED' }));
     const tree = await render({ order: 'BB-7', outcome: 'failed' });
-    expect(panelOf(tree)?.awaiting).toBe(false);
+    expect(panelOf(tree)?.offer).toBeNull();
   });
 
   it('says the refund is on its way when the order was cancelled after it was paid', async () => {

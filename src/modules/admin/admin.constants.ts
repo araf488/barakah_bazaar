@@ -41,18 +41,6 @@ export const AdminConstants = {
    * The portal is served by the storefront app under /admin (staff cookies are scoped there).
    */
   InvitationAcceptPath: '/admin/accept-invitation',
-  /** Subject line of the staff invitation email. */
-  InvitationEmailSubject: 'You have been invited to the Barakah Bazaar backoffice',
-  /**
-   * Body of the staff invitation email: role, link, validity in days.
-   *
-   * The raw token appears only inside the link ({1}), which makes this template the one place
-   * a raw token is allowed to appear. It must never be logged.
-   */
-  InvitationEmailTemplate:
-    'You have been invited to join the Barakah Bazaar backoffice as {0}.\n\n' +
-    'Open this link to choose your password and create your account:\n\n  {1}\n\n' +
-    'The invitation is valid for {2} days. If you were not expecting this, ignore it.',
   MaxUserSearchLength: 120,
   /** How many of a customer's orders staff see beside the account. */
   RecentOrdersShown: 10,

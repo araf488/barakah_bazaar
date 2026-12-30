@@ -6,6 +6,7 @@ import {
   NotificationChannel,
   NotificationStatus,
   Prisma,
+  User,
 } from '../../infra/prisma/prisma-client';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { NotificationConstants } from './notification.constants';
@@ -22,6 +23,12 @@ export interface RecordNotificationData {
   referenceType: string | null;
   referenceId: string | null;
 }
+
+/** What decides whether, how and in which language a customer is emailed. */
+export type EmailReader = Pick<
+  User,
+  'email' | 'emailVerifiedAt' | 'fullName' | 'preferredLanguage' | 'role'
+>;
 
 export interface NotificationPage {
   items: Notification[];
@@ -53,6 +60,21 @@ export class NotificationRepository {
     }
   }
 
+  /** Whether this message about this record was ever written down. `null` means it could not be read. */
+  async wasRecorded(
+    message: Pick<Notification, 'channel' | 'templateId' | 'referenceType' | 'referenceId'>,
+  ): Promise<boolean | null> {
+    try {
+      return (await this.prisma.notification.count({ where: message })) > 0;
+    } catch (error) {
+      this.logger.error(
+        { err: error, templateId: message.templateId, referenceId: message.referenceId },
+        'Exception occurred in NotificationRepository.wasRecorded',
+      );
+      return null;
+    }
+  }
+
   /**
    * Which language to write to this customer in.
    *
@@ -71,6 +93,30 @@ export class NotificationRepository {
       this.logger.error(
         { err: error, userId },
         'Exception occurred in NotificationRepository.findLanguage',
+      );
+      return null;
+    }
+  }
+
+  /** `undefined` means no such account; `null` means it could not be read. */
+  async findEmailReader(userId: string): Promise<EmailReader | null | undefined> {
+    try {
+      return (
+        (await this.prisma.user.findUnique({
+          where: { id: userId },
+          select: {
+            email: true,
+            emailVerifiedAt: true,
+            fullName: true,
+            preferredLanguage: true,
+            role: true,
+          },
+        })) ?? undefined
+      );
+    } catch (error) {
+      this.logger.error(
+        { err: error, userId },
+        'Exception occurred in NotificationRepository.findEmailReader',
       );
       return null;
     }
@@ -110,10 +156,15 @@ export class NotificationRepository {
    */
   async findRetryable(): Promise<Notification[] | null> {
     try {
+      const untouchedSince = new Date(Date.now() - NotificationConstants.PendingGraceMs);
+
       return await this.prisma.notification.findMany({
         where: {
-          status: { in: [NotificationStatus.PENDING, NotificationStatus.FAILED] },
           attempts: { lt: NotificationConstants.MaxAttempts },
+          OR: [
+            { status: NotificationStatus.FAILED },
+            { status: NotificationStatus.PENDING, createdAt: { lt: untouchedSince } },
+          ],
         },
         orderBy: { createdAt: 'asc' },
         take: NotificationConstants.RetryBatchSize,

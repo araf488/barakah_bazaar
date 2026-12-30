@@ -167,10 +167,12 @@ export const PaymentMessages = {
   Unavailable: 'Could not process the payment. Please try again.',
   /** No adapter is configured for the order's payment method. */
   MethodUnsupported: 'This payment method is not available yet.',
-  /** An online payment was started on an order that is not paid online. */
-  NotOnlineOrder: 'This order is not paid online.',
   /** An online payment was started on an order that is cancelled or already settled. */
   OrderNotPayable: 'This order can no longer be paid.',
+  /** Returned (409) when an online payment is started on a cash order the rider has already taken. */
+  RiderHasOrder: 'The rider is already on the way with this order. Please pay in cash.',
+  /** Returned (409) when the order is too small or too large for the configured provider. */
+  AmountNotTakenOnline: 'Online payment does not take an order of this amount.',
   /** An online payment was started after the order's payment window ended. */
   PaymentWindowClosed: 'The time to pay for this order has passed.',
   /** The order's method is not the one the configured provider takes, so it cannot be offered. */

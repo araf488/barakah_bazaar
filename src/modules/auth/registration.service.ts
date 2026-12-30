@@ -8,6 +8,7 @@ import { AuthTokens } from './auth.constants';
 import { AuthRepository } from './auth.repository';
 import { PasswordHasher } from './crypto/password-hasher';
 import { RegisterDto } from './dto/register.dto';
+import { emailLanguageOf } from './emails/email-links';
 import { buildAlreadyRegisteredEmail } from './emails/verification-emails';
 import { PasswordPolicy } from './passwords/password-policy';
 import { EmailVerificationService } from './verification/email-verification.service';
@@ -75,7 +76,11 @@ export class RegistrationService {
 
     // No credential of any kind: whoever triggered this may not be the account's owner.
     await this.email.send(
-      buildAlreadyRegisteredEmail({ to: user.email, fullName: user.fullName ?? '' }),
+      buildAlreadyRegisteredEmail({
+        to: user.email,
+        fullName: user.fullName ?? '',
+        language: emailLanguageOf(user),
+      }),
     );
   }
 

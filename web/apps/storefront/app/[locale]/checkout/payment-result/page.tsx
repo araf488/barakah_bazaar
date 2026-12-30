@@ -13,7 +13,8 @@ import {
   type PaymentResultParams,
   parsePaymentResult,
 } from '../../../../lib/payments/outcome';
-import { awaitsOnlinePayment, refundOnItsWay } from '../../../../lib/payments/rules';
+import { type PayOffer, payOfferFor } from '../../../../lib/payments/payOffer';
+import { owesCash, refundOnItsWay } from '../../../../lib/payments/rules';
 import { orderPath, ROUTES } from '../../../../lib/routes';
 
 export const dynamic = 'force-dynamic';
@@ -31,13 +32,17 @@ export async function generateMetadata({ params }: Props) {
   };
 }
 
+/** How the page reads: the outcome, or `late` for money that came once the rider had set out with a cash order. */
+type ResultView = PaymentOutcome | 'late';
+
 /**
  * A tick for money received, a clock while the provider decides, a warning when it failed. A payment the
  * shopper cancelled is their own choice, not a fault, so its mark is quiet.
  */
-const OUTCOME_ICON: Record<PaymentOutcome, { Icon: typeof CircleCheck; tone: string }> = {
+const OUTCOME_ICON: Record<ResultView, { Icon: typeof CircleCheck; tone: string }> = {
   paid: { Icon: CircleCheck, tone: 'text-brand' },
   pending: { Icon: Clock, tone: 'text-gold' },
+  late: { Icon: Clock, tone: 'text-gold' },
   failed: { Icon: CircleAlert, tone: 'text-red-700' },
   cancelled: { Icon: CircleAlert, tone: 'text-subtle' },
 };
@@ -52,16 +57,38 @@ const selfPath = ({ orderNumber, outcome }: PaymentResultParams): string =>
     outcome,
   })}`;
 
-/**
- * Trying again makes sense only when the provider said the attempt did not complete and the order still
- * waits. While it is still deciding, a second attempt could take the money twice.
- */
-const offersRetry = (outcome: PaymentOutcome, order: Order | null): boolean =>
-  order !== null && (outcome === 'failed' || outcome === 'cancelled') && awaitsOnlinePayment(order);
+/** The outcomes that brought no money in. */
+type NothingPaid = Extract<PaymentOutcome, 'failed' | 'cancelled'>;
 
-/** What to say about it. A paid order whose payment is still being checked is not being packed yet. */
-const bodyOf = (outcome: PaymentOutcome, order: Order | null) =>
-  outcome === 'paid' && order?.paymentHeld ? 'paid.checking' : (`${outcome}.body` as const);
+const isNothingPaid = (outcome: PaymentOutcome): outcome is NothingPaid =>
+  outcome === 'failed' || outcome === 'cancelled';
+
+/**
+ * Trying again makes sense only when the provider said the attempt did not complete and the order can
+ * still be paid. While it is still deciding, a second attempt could take the money twice.
+ */
+const retryOffer = async (
+  outcome: PaymentOutcome,
+  order: Order | null,
+): Promise<PayOffer | null> => (order && isNothingPaid(outcome) ? payOfferFor(order) : null);
+
+/**
+ * A cash order that nothing was paid for, yet has money going back, was paid too late. "The payment did
+ * not go through" would be untrue: the shopper's card was charged.
+ */
+const viewOf = (outcome: PaymentOutcome, order: Order | null): ResultView =>
+  order && isNothingPaid(outcome) && owesCash(order) && refundOnItsWay(order) ? 'late' : outcome;
+
+/**
+ * What to say about it. A paid order whose payment is still being checked does not move on yet, and a
+ * cash order nothing was paid for is the cash order it was.
+ */
+const bodyOf = (view: ResultView, order: Order | null) => {
+  if (order && (view === 'failed' || view === 'cancelled') && owesCash(order)) {
+    return `${view}.cashBody` as const;
+  }
+  return view === 'paid' && order?.paymentHeld ? 'paid.checking' : (`${view}.body` as const);
+};
 
 /**
  * Where the API's payment return route sends the shopper back to, with the order number and one word
@@ -84,15 +111,15 @@ export default async function PaymentResultPage({ params, searchParams }: Props)
     result.orderNumber ? findOrderByNumber(result.orderNumber) : Promise.resolve(null),
     getTranslations('payment.result'),
   ]);
-  const { Icon, tone } = OUTCOME_ICON[result.outcome];
+  const offer = await retryOffer(result.outcome, order);
+  const view = viewOf(result.outcome, order);
+  const { Icon, tone } = OUTCOME_ICON[view];
 
   return (
     <div className="mx-auto max-w-xl space-y-8 px-4 py-10 sm:px-6">
       <div className="space-y-3 text-center">
         <Icon aria-hidden="true" size={48} className={`mx-auto ${tone}`} />
-        <h1 className="font-display text-3xl font-semibold text-ink">
-          {t(`${result.outcome}.heading`)}
-        </h1>
+        <h1 className="font-display text-3xl font-semibold text-ink">{t(`${view}.heading`)}</h1>
         {order ? (
           <p className="text-subtle">
             {t('order')}{' '}
@@ -101,15 +128,11 @@ export default async function PaymentResultPage({ params, searchParams }: Props)
             </span>
           </p>
         ) : null}
-        <p className="text-ink">{t(bodyOf(result.outcome, order))}</p>
+        <p className="text-ink">{t(bodyOf(view, order))}</p>
       </div>
       {order ? <RefundNotice refund={refundOnItsWay(order)} /> : null}
       {order ? (
-        <OnlinePayPanel
-          orderId={order.id}
-          totalPoysha={order.totalPoysha}
-          awaiting={offersRetry(result.outcome, order)}
-        />
+        <OnlinePayPanel orderId={order.id} totalPoysha={order.totalPoysha} offer={offer} />
       ) : (
         <p className="rounded-2xl bg-warm px-4 py-3 text-sm text-ink">{t('noOrder')}</p>
       )}

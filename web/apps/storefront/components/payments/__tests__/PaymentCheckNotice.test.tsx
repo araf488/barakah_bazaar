@@ -10,7 +10,7 @@ describe('PaymentCheckNotice', () => {
 
     const notice = screen.getByRole('region', { name: 'We are checking your payment' });
     expect(notice).toHaveTextContent('We have received it.');
-    expect(notice).toHaveTextContent('before we start packing');
+    expect(notice).toHaveTextContent('before your order goes any further');
     expect(notice).toHaveTextContent('You do not need to do anything.');
     expect(notice).not.toHaveTextContent(/risk|fraud|suspicious/i);
   });

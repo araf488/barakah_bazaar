@@ -1,4 +1,4 @@
-import type { Order, PaymentMethod, PaymentStatus } from '../checkout/api';
+import type { Order, OrderStatus, PaymentMethod, PaymentStatus } from '../checkout/api';
 
 export const CASH_ON_DELIVERY: PaymentMethod = 'CASH_ON_DELIVERY';
 
@@ -30,6 +30,22 @@ export const awaitsOnlinePayment = (order: PayableOrder): boolean =>
   isOnlineMethod(order.paymentMethod) &&
   order.status === 'PLACED' &&
   order.paymentStatus !== 'PAID';
+
+/** The cash orders the API still takes an online payment for (`CASH_PAYABLE_ONLINE`): not out for delivery. */
+const CASH_PAYABLE_ONLINE: readonly OrderStatus[] = ['PLACED', 'CONFIRMED', 'PICKING'];
+
+/** An order that will never be paid any more. */
+const CLOSED: readonly OrderStatus[] = ['CANCELLED', 'REFUNDED'];
+
+/** Whether the shopper still owes this order's total in cash, to the rider. */
+export const owesCash = (order: PayableOrder): boolean =>
+  order.paymentMethod === CASH_ON_DELIVERY &&
+  order.paymentStatus !== 'PAID' &&
+  !CLOSED.includes(order.status);
+
+/** Whether a cash order may be paid online instead: nobody has paid it and the rider has not set out. */
+export const cashPayableOnline = (order: PayableOrder): boolean =>
+  owesCash(order) && CASH_PAYABLE_ONLINE.includes(order.status);
 
 /** Cancelled after it was paid online: the API keeps it `PAID` until the refund has really finished. */
 const cancelledAfterPaying = (order: PayableOrder): boolean =>

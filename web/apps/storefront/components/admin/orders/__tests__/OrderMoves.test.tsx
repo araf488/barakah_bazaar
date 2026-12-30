@@ -93,7 +93,7 @@ describe('OrderMoves', () => {
 
     const picking = screen.getByRole('button', { name: 'Start picking' });
     expect(picking).toBeDisabled();
-    expect(picking).toHaveAccessibleDescription('Picking starts once the payment is approved.');
+    expect(picking).toHaveAccessibleDescription('The order goes on once the payment is approved.');
     expect(screen.getByRole('button', { name: 'Cancel order' })).toBeEnabled();
 
     rerender(<OrderMoves order={{ ...held, paymentHeld: false }} />);

@@ -140,6 +140,12 @@ describe('RegistrationService', () => {
       const sent = email.send.mock.calls[0][0];
       expect(`${sent.body}${sent.html ?? ''}`).not.toMatch(/\b\d{6}\b/);
     });
+
+    it("writes it in the account's own language, not in the one the form was sent from", async () => {
+      await service.register({ ...dto, preferredLanguage: Language.EN });
+
+      expect(email.send.mock.calls[0][0].subject).toBe('বারাকাহ বাজারে আপনার অ্যাকাউন্ট আগেই আছে');
+    });
   });
 
   it('answers 503 when the address lookup fails, rather than creating a duplicate', async () => {

@@ -80,7 +80,8 @@ const PHONE_DAILY_LIMIT =
   'Too many codes were requested for this number today. Try again tomorrow.';
 const PHONE_ACCOUNT_LIMIT =
   'Too many verification codes were requested for this account today. Try again tomorrow.';
-const PHONE_LINKED_SUBJECT = 'A phone number was linked to your account';
+/** In Bangla: the seeded customers keep the account's default language. */
+const PHONE_LINKED_SUBJECT = 'আপনার অ্যাকাউন্টে একটি ফোন নম্বর যুক্ত হয়েছে';
 const OTHER_CUSTOMER_EMAIL = 'neighbour@barakahbazaar.com.bd';
 
 const ME = '/api/v1/auth/me';
@@ -2027,7 +2028,7 @@ describe('Identity (end to end)', () => {
       const base = app.get(ConfigService).get<string>('APP_PUBLIC_BASE_URL');
       const prefix = `${base}/admin/accept-invitation?token=`;
       expect(body).toContain(prefix);
-      expect(body).toContain('as OPS');
+      expect(body).toContain('Your role is Operations.');
       expect(body).toContain('valid for 7 days');
       const linkToken = body.split(prefix)[1].split('\n')[0];
       expect(linkToken).toMatch(/^[\w-]{43}$/);

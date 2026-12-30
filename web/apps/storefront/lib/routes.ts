@@ -57,6 +57,10 @@ export const orderPath = (orderId: string): string =>
 export const orderPlacedPath = (orderId: string): string =>
   `${ROUTES.checkout}/placed/${encodeURIComponent(orderId)}`;
 
+/** Where one unpaid order is paid. The order emails link here (`buildOrderPaymentLink` in the API). */
+export const orderPayPath = (orderId: string): string =>
+  `${ROUTES.checkout}/pay/${encodeURIComponent(orderId)}`;
+
 export const categoryPath = (slug: string): string => `/c/${encodeURIComponent(slug)}`;
 
 export const productPath = (slug: string): string => `/p/${encodeURIComponent(slug)}`;

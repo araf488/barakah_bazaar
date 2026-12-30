@@ -31,7 +31,7 @@ function Legend({ names, lastStep }: Pick<TrendChartProps, 'names' | 'lastStep'>
   return (
     <ul className="mb-4 flex flex-wrap gap-x-5 gap-y-1 text-sm text-ink">
       <li className="flex items-center gap-2">
-        <span aria-hidden="true" className="h-0.5 w-5 rounded-full bg-brand" />
+        <span aria-hidden="true" className="h-0.5 w-5 rounded-full bg-chart-green" />
         {names.current}
       </li>
       <li className="flex items-center gap-2">
@@ -39,7 +39,7 @@ function Legend({ names, lastStep }: Pick<TrendChartProps, 'names' | 'lastStep'>
         {names.previous}
       </li>
       <li className="flex items-center gap-2">
-        <span aria-hidden="true" className="size-2 rounded-full bg-brand" />
+        <span aria-hidden="true" className="size-2 rounded-full bg-chart-green" />
         {lastStep}
       </li>
     </ul>
@@ -68,7 +68,7 @@ function Lines({ steps, top }: { steps: readonly TrendStep[]; top: number }) {
         preserveAspectRatio="none"
         className="absolute inset-0 size-full overflow-visible"
       >
-        <path d={areaPath(values, top)} className="fill-brand/10" />
+        <path d={areaPath(values, top)} className="fill-chart-green/15" />
         <path
           d={linePath(previous, top)}
           vectorEffect="non-scaling-stroke"
@@ -80,7 +80,7 @@ function Lines({ steps, top }: { steps: readonly TrendStep[]; top: number }) {
           vectorEffect="non-scaling-stroke"
           strokeLinejoin="round"
           strokeLinecap="round"
-          className="fill-none stroke-brand stroke-2"
+          className="fill-none stroke-chart-green stroke-2"
         />
       </svg>
       {steps.length === 1 ? (
@@ -90,7 +90,7 @@ function Lines({ steps, top }: { steps: readonly TrendStep[]; top: number }) {
         <Dot
           at={centreOf(last, steps.length)}
           height={heightOf(values[last] ?? 0, top)}
-          className="bg-brand"
+          className="bg-chart-green"
         />
       ) : null}
     </>

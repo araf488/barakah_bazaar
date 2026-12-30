@@ -611,9 +611,14 @@
     "loading": "Loading your orders"
   },
   "payment": {
+    "page": {
+      "title": "Pay for your order"
+    },
     "pay": {
       "title": "Waiting for your payment",
       "body": "We hold your items for a short time only, so please pay soon. If you would rather not pay online, pay in cash when it arrives.",
+      "cashTitle": "Pay online now if you like",
+      "cashBody": "Pay now and there is nothing left to pay when your order arrives. If you do not, it still comes, and you pay in cash.",
       "button": "Pay {total} online",
       "paying": "Opening the payment page…",
       "switch": "Pay in cash on delivery instead",
@@ -622,7 +627,8 @@
     },
     "paidOnline": "Paid {total} online.",
     "errors": {
-      "notOnline": "This order is not paid online.",
+      "riderHasOrder": "The rider is already on the way with this order. Please pay in cash when it arrives.",
+      "amountNotTaken": "Online payment does not take an order of this amount. Pay in cash on delivery instead.",
       "notPayable": "This order can no longer be paid. It may have been cancelled or already confirmed.",
       "alreadyPaid": "This order is already paid.",
       "windowClosed": "The time to pay for this order has passed. Please place a new order.",
@@ -641,19 +647,25 @@
       "paid": {
         "heading": "Payment received",
         "body": "Thank you. We have your payment and are getting the order ready.",
-        "checking": "Thank you. We have your payment. Our team checks it before we start packing, and your order page shows when that begins."
+        "checking": "Thank you. We have your payment. Our team checks it before your order goes any further, and your order page shows each step."
       },
       "pending": {
         "heading": "Confirming your payment",
         "body": "We do not have the result yet. It usually settles within a few minutes, and your order page will show it. Please do not pay twice."
       },
+      "late": {
+        "heading": "This payment came too late",
+        "body": "The rider already had your order, so we are sending this money back. Please pay in cash when it arrives."
+      },
       "failed": {
         "heading": "The payment did not go through",
-        "body": "If any money was taken, we will find it and either count it towards this order or send it back. If your order is still waiting, you can try again or pay in cash on delivery."
+        "body": "If any money was taken, we will find it and either count it towards this order or send it back. If your order is still waiting, you can try again or pay in cash on delivery.",
+        "cashBody": "Your order has not changed: it is on its usual way to you, and you pay in cash when it arrives. If any money was taken, we will find it and either count it towards this order or send it back."
       },
       "cancelled": {
         "heading": "You cancelled the payment",
-        "body": "Your order is still waiting. You can try again or pay in cash on delivery."
+        "body": "Your order is still waiting. You can try again or pay in cash on delivery.",
+        "cashBody": "Your order has not changed: it is on its usual way to you, and you pay in cash when it arrives."
       },
       "order": "Order",
       "seeOrder": "See your order",
@@ -662,7 +674,7 @@
     },
     "check": {
       "title": "We are checking your payment",
-      "body": "We have received it. A member of our team looks at it before we start packing. You do not need to do anything."
+      "body": "We have received it. A member of our team looks at it before your order goes any further. You do not need to do anything."
     },
     "refund": {
       "title": "Your refund is on its way",

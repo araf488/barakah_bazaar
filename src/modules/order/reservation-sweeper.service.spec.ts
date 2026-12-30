@@ -2,7 +2,8 @@ import { PinoLogger } from 'nestjs-pino';
 import { OrderStatus, PaymentStatus } from '../../infra/prisma/prisma-client';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { createMockLogger } from '../../../test/support/mocks';
-import { OrderRepository } from './order.repository';
+import { NotificationService } from '../notification/notification.service';
+import { OrderRepository, StockShortfall } from './order.repository';
 import { ReservationSweeper } from './reservation-sweeper.service';
 
 const staleOrder = (id: string, status: OrderStatus = OrderStatus.PLACED) =>
@@ -10,13 +11,18 @@ const staleOrder = (id: string, status: OrderStatus = OrderStatus.PLACED) =>
 
 describe('ReservationSweeper', () => {
   let repository: jest.Mocked<Pick<OrderRepository, 'findExpiredHolds' | 'transition'>>;
+  let notifications: { notifyOrderStatus: jest.Mock };
   let logger: jest.Mocked<PinoLogger>;
   let sweeper: ReservationSweeper;
+
+  const sweeperOver = (orders: OrderRepository): ReservationSweeper =>
+    new ReservationSweeper(orders, notifications as unknown as NotificationService, logger);
 
   beforeEach(() => {
     repository = { findExpiredHolds: jest.fn(), transition: jest.fn() };
     logger = createMockLogger();
-    sweeper = new ReservationSweeper(repository as unknown as OrderRepository, logger);
+    notifications = { notifyOrderStatus: jest.fn().mockResolvedValue(undefined) };
+    sweeper = sweeperOver(repository as unknown as OrderRepository);
   });
 
   it('cancels every abandoned order so its stock goes back on sale', async () => {
@@ -48,6 +54,44 @@ describe('ReservationSweeper', () => {
       null,
       expect.any(String),
     );
+  });
+
+  it('tells the customer, who was not there to see it cancelled', async () => {
+    const cancelled = {
+      id: 'ord-1',
+      userId: 'user-1',
+      phone: '+8801712345678',
+      orderNumber: 'BB-1',
+      recipientName: 'Rahim',
+      totalPoysha: 246_000n,
+    };
+    repository.findExpiredHolds.mockResolvedValue([staleOrder('ord-1')]);
+    repository.transition.mockResolvedValue(cancelled as never);
+
+    await sweeper.sweep();
+
+    expect(notifications.notifyOrderStatus).toHaveBeenCalledTimes(1);
+    expect(notifications.notifyOrderStatus).toHaveBeenCalledWith('CANCELLED', {
+      userId: 'user-1',
+      phone: '+8801712345678',
+      orderId: 'ord-1',
+      orderNumber: 'BB-1',
+      recipientName: 'Rahim',
+      totalPoysha: 246_000n,
+    });
+  });
+
+  it.each([
+    ['somebody else moved', 'stale' as const],
+    ['could not be moved', null],
+    ['ran short of stock', new StockShortfall('Dates', 1)],
+  ])('tells nobody about an order that %s', async (_what, result) => {
+    repository.findExpiredHolds.mockResolvedValue([staleOrder('ord-1')]);
+    repository.transition.mockResolvedValue(result);
+
+    await sweeper.sweep();
+
+    expect(notifications.notifyOrderStatus).not.toHaveBeenCalled();
   });
 
   it('does nothing when no hold has expired', async () => {
@@ -125,7 +169,7 @@ describe('ReservationSweeper', () => {
       const real = new OrderRepository(prisma as unknown as PrismaService, createMockLogger());
       const transition = jest.spyOn(real, 'transition').mockResolvedValue({} as never);
 
-      await new ReservationSweeper(real, logger).sweep();
+      await sweeperOver(real).sweep();
 
       expect(transition).toHaveBeenCalledTimes(1);
       expect(transition.mock.calls[0][0]).toBe('ord-open');
@@ -151,7 +195,7 @@ describe('ReservationSweeper', () => {
       const real = new OrderRepository(prisma as unknown as PrismaService, createMockLogger());
       const transition = jest.spyOn(real, 'transition').mockResolvedValue({} as never);
 
-      await new ReservationSweeper(real, logger).sweep();
+      await sweeperOver(real).sweep();
 
       expect(transition).toHaveBeenCalledTimes(1);
       expect(transition.mock.calls[0][0]).toBe('ord-open');

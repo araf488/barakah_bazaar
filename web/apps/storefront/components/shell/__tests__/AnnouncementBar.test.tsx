@@ -26,7 +26,7 @@ describe('AnnouncementBar', () => {
     renderWithIntl(<AnnouncementBar />, 'bn');
     expect(screen.getByRole('region', { name: 'ঘোষণা' })).toBeInTheDocument();
     expect(screen.getAllByRole('listitem')[0]).toHaveTextContent(
-      'বাংলাদেশের জন্য একটি হালাল-প্রথম বাজার',
+      'আপনার পরিবারের জন্য হালাল আর খাঁটি বাজার',
     );
   });
 

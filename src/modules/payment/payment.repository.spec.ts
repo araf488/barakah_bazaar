@@ -118,7 +118,11 @@ describe('PaymentRepository', () => {
       },
       orderEvent: { create: jest.fn() },
       stockReservation: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
-      $queryRaw: jest.fn().mockResolvedValue([{ status: 'PLACED', payment_method: 'BKASH' }]),
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValue([
+          { status: 'PLACED', payment_method: 'BKASH', payment_status: 'PENDING' },
+        ]),
       $executeRaw: jest.fn().mockResolvedValue(0),
     };
     prisma = {
@@ -642,12 +646,16 @@ describe('PaymentRepository', () => {
       requestId: null,
     });
 
-    it('releases only a confirmed order that is held, and audits it in the same transaction', async () => {
+    it('releases only an order that is held before it leaves, and audits it in the same transaction', async () => {
       await expect(repository.approveHold('ord-1', auditOf)).resolves.toEqual({ id: 'pay-1' });
 
       expect(prisma.$transaction).toHaveBeenCalledTimes(1);
       expect(tx.order.updateMany).toHaveBeenCalledWith({
-        where: { id: 'ord-1', status: 'CONFIRMED', paymentHeldAt: { not: null } },
+        where: {
+          id: 'ord-1',
+          status: { in: ['CONFIRMED', 'PICKING'] },
+          paymentHeldAt: { not: null },
+        },
         data: { paymentHeldAt: null },
       });
       expect(auditLog.appendWithin).toHaveBeenCalledWith(tx, auditOf({ id: 'pay-1' }));
@@ -697,8 +705,8 @@ describe('PaymentRepository', () => {
   });
 
   describe('captureAttempt', () => {
-    const lockedOrder = (status: string, paymentMethod: string) => [
-      { status, payment_method: paymentMethod },
+    const lockedOrder = (status: string, paymentMethod: string, paymentStatus = 'PENDING') => [
+      { status, payment_method: paymentMethod, payment_status: paymentStatus },
     ];
 
     it('captures an attempt that is open or was closed, never a captured one, and drops why it had failed', async () => {
@@ -750,7 +758,7 @@ describe('PaymentRepository', () => {
       expect(prisma.$transaction).toHaveBeenCalledTimes(1);
       expect(tx.order.updateMany).toHaveBeenCalledWith({
         where: { id: 'ord-1', status: OrderStatus.PLACED },
-        data: { status: OrderStatus.CONFIRMED, paymentStatus: PaymentStatus.PAID },
+        data: { status: 'CONFIRMED', paymentMethod: 'BKASH', paymentStatus: 'PAID' },
       });
       expect(tx.orderEvent.create).toHaveBeenCalledWith({
         data: {
@@ -774,9 +782,71 @@ describe('PaymentRepository', () => {
         where: { id: 'ord-1', status: OrderStatus.PLACED },
         data: {
           status: OrderStatus.CONFIRMED,
+          paymentMethod: 'BKASH',
           paymentStatus: PaymentStatus.PAID,
           paymentHeldAt: expect.any(Date) as Date,
         },
+      });
+    });
+
+    describe('on a cash order', () => {
+      it.each([
+        ['PLACED', 'CONFIRMED', 'confirmed'],
+        ['CONFIRMED', 'CONFIRMED', 'paid'],
+        ['PICKING', 'PICKING', 'paid'],
+      ])('pays one that is %s online, leaves it %s and answers %s', async (from, to, kind) => {
+        tx.$queryRaw.mockResolvedValue(lockedOrder(from, 'CASH_ON_DELIVERY'));
+
+        await expect(repository.captureAttempt('pay-1', 'TRX1', false)).resolves.toEqual({
+          kind,
+          order: { id: 'ord-1', status: 'CONFIRMED' },
+        });
+        expect(tx.order.updateMany).toHaveBeenCalledWith({
+          where: { id: 'ord-1', status: from },
+          data: { status: to, paymentMethod: 'BKASH', paymentStatus: 'PAID' },
+        });
+        expect(tx.orderEvent.create).toHaveBeenCalledWith({
+          data: {
+            orderId: 'ord-1',
+            fromStatus: from,
+            toStatus: to,
+            actorId: null,
+            note: 'Paid by bKash.',
+          },
+        });
+      });
+
+      it('holds one being packed when the provider warned about the payment', async () => {
+        tx.$queryRaw.mockResolvedValue(lockedOrder('PICKING', 'CASH_ON_DELIVERY'));
+
+        await repository.captureAttempt('pay-1', 'TRX1', true);
+
+        expect(tx.order.updateMany).toHaveBeenCalledWith({
+          where: { id: 'ord-1', status: 'PICKING' },
+          data: {
+            status: 'PICKING',
+            paymentMethod: 'BKASH',
+            paymentStatus: 'PAID',
+            paymentHeldAt: expect.any(Date) as Date,
+          },
+        });
+      });
+
+      it.each([
+        ['the rider has set out', 'DISPATCHED', 'PENDING'],
+        ['it was delivered', 'DELIVERED', 'PENDING'],
+        ['the cash was collected', 'DELIVERED', 'PAID'],
+        ['it was cancelled', 'CANCELLED', 'PENDING'],
+        ['it is paid already', 'CONFIRMED', 'PAID'],
+      ])('gives the money back when %s, and leaves the order alone', async (_why, status, paid) => {
+        tx.$queryRaw.mockResolvedValue(lockedOrder(status, 'CASH_ON_DELIVERY', paid));
+
+        await expect(repository.captureAttempt('pay-1', 'TRX1', false)).resolves.toEqual({
+          kind: 'refund-due',
+          orderId: 'ord-1',
+        });
+        expect(tx.order.updateMany).not.toHaveBeenCalled();
+        expect(tx.orderEvent.create).not.toHaveBeenCalled();
       });
     });
 
@@ -812,9 +882,10 @@ describe('PaymentRepository', () => {
         'the order is no longer PLACED',
         () => tx.$queryRaw.mockResolvedValue(lockedOrder('CANCELLED', 'BKASH')),
       ],
+      ['the order cannot be found', () => tx.$queryRaw.mockResolvedValue([])],
       [
-        'the order switched to cash on delivery',
-        () => tx.$queryRaw.mockResolvedValue(lockedOrder('PLACED', 'CASH_ON_DELIVERY')),
+        'an online order was confirmed by another payment',
+        () => tx.$queryRaw.mockResolvedValue(lockedOrder('CONFIRMED', 'BKASH', 'PAID')),
       ],
       [
         'the order is paid by a different online method than the attempt',

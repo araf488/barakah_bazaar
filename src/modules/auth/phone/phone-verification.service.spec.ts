@@ -1,7 +1,7 @@
 import { PinoLogger } from 'nestjs-pino';
 import { createMockLogger } from '../../../../test/support/mocks';
 import { AuthenticatedUser } from '../../../common/types/authenticated-user';
-import { UserRole } from '../../../infra/prisma/prisma-client';
+import { Language, UserRole } from '../../../infra/prisma/prisma-client';
 import * as credentials from '../credentials/emailed-credential';
 import { hashCredential } from '../credentials/emailed-credential';
 import { PhoneVerificationService } from './phone-verification.service';
@@ -10,6 +10,12 @@ const user: AuthenticatedUser = {
   userId: 'user-1',
   sessionId: 'session-1',
   email: 'aisha@example.com',
+  role: UserRole.CUSTOMER,
+};
+/** Who `confirm` says to tell about the new number. */
+const OWNER = {
+  fullName: 'Aisha Rahman',
+  preferredLanguage: Language.EN,
   role: UserRole.CUSTOMER,
 };
 /** A database fault answers 503 with this exact body. */
@@ -58,7 +64,7 @@ describe('PhoneVerificationService', () => {
       issue: jest.fn().mockResolvedValue({ kind: 'issued' }),
       findNewestLive: jest.fn().mockResolvedValue(liveRow()),
       claimAttempt: jest.fn().mockResolvedValue(true),
-      confirm: jest.fn().mockResolvedValue({ kind: 'confirmed', fullName: 'Aisha Rahman' }),
+      confirm: jest.fn().mockResolvedValue({ kind: 'confirmed', owner: OWNER }),
     };
     issuer = {
       mint: jest.fn().mockReturnValue({
@@ -449,12 +455,28 @@ describe('PhoneVerificationService', () => {
       });
 
       it('greets plainly when the account has no name', async () => {
-        repository.confirm.mockResolvedValue({ kind: 'confirmed', fullName: null });
+        repository.confirm.mockResolvedValue({
+          kind: 'confirmed',
+          owner: { ...OWNER, fullName: null },
+        });
 
         await service.confirm(user, dto);
 
         const [message] = email.send.mock.calls[0] as [{ body: string }];
         expect(message.body.startsWith('Hello,')).toBe(true);
+      });
+
+      it('is written in Bangla for an owner who reads Bangla', async () => {
+        repository.confirm.mockResolvedValue({
+          kind: 'confirmed',
+          owner: { ...OWNER, preferredLanguage: Language.BN },
+        });
+
+        await service.confirm(user, dto);
+
+        expect(email.send.mock.calls[0][0].subject).toBe(
+          'আপনার অ্যাকাউন্টে একটি ফোন নম্বর যুক্ত হয়েছে',
+        );
       });
 
       it('is not sent when the confirm did not link the number', async () => {

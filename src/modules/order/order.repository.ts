@@ -24,13 +24,51 @@ export const orderInclude = {
   events: { orderBy: { createdAt: 'asc' } },
 } satisfies Prisma.OrderInclude;
 
+/**
+ * Where a held payment stops an order: before it is picked, or before it leaves when a cash order was
+ * paid online while it was being packed.
+ */
+export const HOLDABLE_STATUSES: OrderStatus[] = [OrderStatus.CONFIRMED, OrderStatus.PICKING];
+
 /** An order waiting for staff to approve its payment. A cancelled one is past needing that. */
 export const PAYMENT_HELD = {
-  status: OrderStatus.CONFIRMED,
+  status: { in: HOLDABLE_STATUSES },
   paymentHeldAt: { not: null },
 } satisfies Prisma.OrderWhereInput;
 
+/** The moves a held payment stops: packing the order, and sending it out. */
+export const MOVES_A_HOLD_STOPS: readonly OrderStatus[] = [
+  OrderStatus.PICKING,
+  OrderStatus.DISPATCHED,
+];
+
 export type OrderWithDetail = Prisma.OrderGetPayload<{ include: typeof orderInclude }>;
+
+/**
+ * What an order email shows: the basket and the delivery window as it stands today. `payments` holds
+ * only the refund the email is about, once its money went back, and is empty in every other email.
+ */
+const emailInclude = (refundId: string | null) =>
+  ({
+    items: true,
+    deliverySlot: { select: { startMinute: true, endMinute: true } },
+    redemptions: { select: { promotion: { select: { code: true } } } },
+    // Only how it was cancelled: the rest of the history is no part of an email.
+    events: {
+      where: { toStatus: OrderStatus.CANCELLED },
+      select: { toStatus: true, actorId: true, note: true },
+    },
+    payments: {
+      where: {
+        id: { in: refundId === null ? [] : [refundId] },
+        direction: PaymentDirection.REFUND,
+        status: PaymentTransactionStatus.CAPTURED,
+      },
+      select: { method: true, amountPoysha: true, capturedAt: true },
+    },
+  }) satisfies Prisma.OrderInclude;
+
+export type OrderForEmail = Prisma.OrderGetPayload<{ include: ReturnType<typeof emailInclude> }>;
 
 /** What `transition` returns when the order was no longer in the status the caller expected. */
 export const TRANSITION_STALE = 'stale' as const;
@@ -286,6 +324,43 @@ export class OrderRepository {
     }
   }
 
+  /** `undefined` means no such order; `null` means it could not be read. */
+  async findForEmail(id: string): Promise<OrderForEmail | null | undefined> {
+    try {
+      return (
+        (await this.prisma.order.findUnique({ where: { id }, include: emailInclude(null) })) ??
+        undefined
+      );
+    } catch (error) {
+      this.logger.error(
+        { err: error, orderId: id },
+        'Exception occurred in OrderRepository.findForEmail',
+      );
+      return null;
+    }
+  }
+
+  /**
+   * The order one refund belongs to, with that refund, by the id of its ledger row. `undefined` means
+   * no such refund; `null` means it could not be read.
+   */
+  async findForRefundEmail(refundId: string): Promise<OrderForEmail | null | undefined> {
+    try {
+      return (
+        (await this.prisma.order.findFirst({
+          where: { payments: { some: { id: refundId } } },
+          include: emailInclude(refundId),
+        })) ?? undefined
+      );
+    } catch (error) {
+      this.logger.error(
+        { err: error, refundId },
+        'Exception occurred in OrderRepository.findForRefundEmail',
+      );
+      return null;
+    }
+  }
+
   /** Scoped by owner in the predicate, so another customer's id yields nothing. */
   async findForUser(userId: string, id: string): Promise<OrderWithDetail | null | undefined> {
     try {
@@ -352,7 +427,12 @@ export class OrderRepository {
     try {
       return await this.prisma.$transaction(async (tx) => {
         const swapped = await tx.order.updateMany({
-          where: { id: orderId, status: from },
+          where: {
+            id: orderId,
+            status: from,
+            // A payment can be held between the caller's read and this write.
+            ...(MOVES_A_HOLD_STOPS.includes(to) ? { paymentHeldAt: null } : {}),
+          },
           data: {
             status: to,
             ...(to === OrderStatus.DELIVERED ? { deliveredAt: new Date() } : {}),
@@ -595,8 +675,8 @@ export class OrderRepository {
    * The swap is conditional on the order still being a PLACED online order, so a payment that
    * confirmed it, a cancel, or a second switch gets {@link TRANSITION_STALE} and nothing else
    * is written. Touches only the order row, its reservations and its event: never a payment
-   * attempt. An attempt still open then settles through `captureAttempt`, which refunds
-   * it because the order is no longer paid that way.
+   * attempt. An attempt still open then settles through `captureAttempt`, which pays the order
+   * with it as long as the rider has not set out.
    *
    * Lock order: the order row (the conditional update), then the reservations. `captureAttempt`
    * locks the attempt row and then the order row, so the two meet only on the order row and

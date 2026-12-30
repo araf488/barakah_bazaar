@@ -18,8 +18,9 @@ and settles them but never redefines them.
 - **State machine.** `ORDER_TRANSITIONS` in `order.constants.ts` is the only definition of
   what may follow what: `PLACED → CONFIRMED → PICKING → DISPATCHED → DELIVERED`, with
   `CANCELLED` and `REFUNDED` as terminal branches. Transitions are validated, not assigned.
-- **A held payment stops picking.** An order whose payment the provider warned about stays
-  `CONFIRMED` until staff approve the payment or cancel the order. See "A payment the provider
+- **A held payment stops the order where it is.** An order whose payment the provider warned about is
+  not picked, and one already being packed is not sent out, until staff approve the payment or cancel
+  the order. See "A payment the provider
   warned about" in the payment README.
 - **Checkout is one transaction.** The order, its lines, the stock holds, the mirrored
   `quantity_reserved` counters, the `RESERVED` movements, the opening event and the cart
@@ -48,6 +49,10 @@ Applying the prepaid window to COD would release stock for perfectly good orders
 an hour and then sell those units twice. The COD window is a backstop against an order nobody
 ever actions, not a payment timeout.
 
+A cash order may be paid online until the rider sets out. Its hold stays the cash one: starting a payment only
+ever stretches a hold. The payment is recorded as an event that starts and ends in the order's status when the
+order was already confirmed, so anything that measures time in a status must ignore such events.
+
 ## The reservation sweep
 
 `ReservationSweeper` runs every five minutes on a plain interval and cancels orders whose
@@ -66,6 +71,9 @@ Three decisions worth keeping:
    disabled by default, and returning abandoned stock has to work on a bare deployment with
    no Redis. Two instances sweeping at once is harmless: the transition refuses an order that
    has already moved, so the loser finds nothing to do.
+
+The customer is told by SMS and email. The email knows a sweep cancelled the order by the note on the
+`CANCELLED` event, so `AbandonedBySweep` keeps its wording.
 
 A read failure returns `null` and the sweep does nothing — a failed query is not evidence
 that a hold is dead.

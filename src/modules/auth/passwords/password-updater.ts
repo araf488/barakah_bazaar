@@ -8,6 +8,7 @@ import { AuthTokens } from '../auth.constants';
 import { AuthEventsService } from '../auth-events.service';
 import { AuthRepository } from '../auth.repository';
 import { PasswordHasher } from '../crypto/password-hasher';
+import { emailLanguageOf } from '../emails/email-links';
 import { buildPasswordChangedEmail } from '../emails/password-emails';
 import { SessionService } from '../sessions/session.service';
 import { PasswordPolicy } from './password-policy';
@@ -118,7 +119,11 @@ export class PasswordUpdater {
     try {
       await this.events.recordPasswordChanged(user);
       await this.email.send(
-        buildPasswordChangedEmail({ to: user.email, fullName: user.fullName ?? '' }),
+        buildPasswordChangedEmail({
+          to: user.email,
+          fullName: user.fullName ?? '',
+          language: emailLanguageOf(user),
+        }),
       );
     } catch (error) {
       this.logger.error(

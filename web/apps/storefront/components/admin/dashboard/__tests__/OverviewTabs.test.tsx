@@ -20,7 +20,8 @@ describe('OverviewTabs', () => {
     expect(screen.getByRole('navigation', { name: 'Overview sections' })).toBeInTheDocument();
     const links = screen.getAllByRole('link');
     expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
-      ['Today', '/admin?range=7d'],
+      ['At a glance', '/admin?range=7d'],
+      ['Today', '/admin?tab=today&range=7d'],
       ['To send', '/admin?tab=queue&range=7d'],
       ['Stock', '/admin?tab=stock&range=7d'],
       ['Sales', '/admin?tab=sales&range=7d'],
@@ -37,9 +38,12 @@ describe('OverviewTabs', () => {
     ).toEqual(['Sales']);
   });
 
-  it('is left out for a role with a single tab', () => {
-    const { container } = render(<OverviewTabs role="SUPPORT" current="today" range="30d" />);
-    expect(container).toBeEmptyDOMElement();
+  it('gives support, who has the least, the charts and today', () => {
+    render(<OverviewTabs role="SUPPORT" current="glance" range="30d" />);
+    expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual([
+      'At a glance',
+      'Today',
+    ]);
   });
 
   it('says a tab is loading while its link is on the way', () => {

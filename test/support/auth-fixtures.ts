@@ -363,9 +363,9 @@ export const extractVerificationToken = (body: string): string => {
   return match[1];
 };
 
-/** Pulls the 6-digit verification code out of a verification email's body. */
+/** Pulls the 6-digit code out of an email's body: it stands alone on its line in every language. */
 export const extractVerificationCode = (body: string): string => {
-  const match = /this code in the app:\n(\d{6})/.exec(body);
+  const match = /^(\d{6})$/m.exec(body);
 
   if (!match) {
     throw new Error(`No verification code found in email body:\n${body}`);

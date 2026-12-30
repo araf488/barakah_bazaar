@@ -16,8 +16,8 @@ import {
   isLive,
   withinCooldown,
 } from '../credentials/emailed-credential';
-import { buildEmailLink } from '../emails/email-links';
-import { buildVerificationEmail, buildVerifiedEmail } from '../emails/verification-emails';
+import { buildEmailLink, buildShopLink, emailLanguageOf } from '../emails/email-links';
+import { buildVerificationEmail, buildWelcomeEmail } from '../emails/verification-emails';
 import {
   EmailVerificationRepository,
   EmailVerificationWithUser,
@@ -91,6 +91,7 @@ export class EmailVerificationService {
         buildVerificationEmail({
           to: created.email,
           fullName: user.fullName ?? '',
+          language: emailLanguageOf(user),
           link: buildEmailLink({
             baseUrl,
             path: AuthConstants.EmailVerificationLinkPath,
@@ -271,7 +272,15 @@ export class EmailVerificationService {
 
     await this.repository.consumeAllForUser(record.userId);
     await this.email.send(
-      buildVerifiedEmail({ to: record.email, fullName: record.user.fullName ?? '' }),
+      buildWelcomeEmail({
+        to: record.email,
+        fullName: record.user.fullName ?? '',
+        language: emailLanguageOf(record.user),
+        shopLink: buildShopLink({
+          baseUrl: this.config.get('APP_PUBLIC_BASE_URL', { infer: true }),
+          reader: record.user,
+        }),
+      }),
     );
 
     return serviceOk<void>(undefined);

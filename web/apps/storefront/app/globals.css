@@ -27,6 +27,10 @@
   --color-chart-green: #22794a;
   --color-chart-gold: #ba7f00;
   --color-chart-plum: #8a4fb0;
+  /* Safe beside each other in the order gold, blue, coral, teal or green, plum. */
+  --color-chart-blue: #2f6fd6;
+  --color-chart-coral: #d9562b;
+  --color-chart-teal: #0a93a3;
 }
 
 @layer base {

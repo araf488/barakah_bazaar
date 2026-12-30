@@ -28,6 +28,7 @@ import { CustomersCard } from './CustomersCard';
 import { DashboardSection } from './DashboardSection';
 import { HoursCard } from './HoursCard';
 import { KpiRow } from './KpiRow';
+import { MainAndSide } from './MainAndSide';
 import { NewCustomersSection } from './NewCustomersCard';
 import { NotSellingCard } from './NotSellingCard';
 import { OverviewHeading } from './OverviewHeading';
@@ -52,16 +53,6 @@ const SKELETON_ROWS = {
   customers: 4,
   profit: 4,
 } as const;
-
-/** Two thirds for the main cards and a third for the side ones, stacked on narrower screens. */
-function MainAndSide({ main, side }: { main: ReactNode; side: ReactNode }) {
-  return (
-    <div className="grid items-start gap-4 xl:grid-cols-3">
-      <div className="min-w-0 space-y-4 xl:col-span-2">{main}</div>
-      <div className="grid min-w-0 items-start gap-4 md:grid-cols-2 xl:grid-cols-1">{side}</div>
-    </div>
-  );
-}
 
 function SkeletonCard({ rows }: { rows: number }) {
   return (

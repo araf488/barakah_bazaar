@@ -1,5 +1,5 @@
 import { Env } from '../../config';
-import { PaymentMethod } from '../../infra/prisma/prisma-client';
+import { Order, OrderStatus, PaymentMethod, PaymentStatus } from '../../infra/prisma/prisma-client';
 import { SslcommerzApi } from './gateways/sslcommerz.api';
 import { PaymentConstants } from './payment.constants';
 
@@ -93,6 +93,39 @@ const METHOD_BY_PROVIDER: Readonly<Record<Env['PAYMENT_PROVIDER'], HostedPayment
 /** Whether a method is paid on a provider's page, and so goes through the gateway. */
 export const isHostedMethod = (method: PaymentMethod): method is HostedPaymentMethod =>
   HOSTED_PAYMENT_METHODS.some((hosted) => hosted === method);
+
+/** Whether the provider behind a method takes an order of this size. */
+export const isInAmountRange = (method: HostedPaymentMethod, totalPoysha: bigint): boolean => {
+  const range = HOSTED_PAYMENTS[method].amountRange;
+  return range === null || (totalPoysha >= range.minPoysha && totalPoysha <= range.maxPoysha);
+};
+
+/**
+ * Where a cash order may still be paid online instead: until the rider sets out. After that the rider
+ * asks for the cash, so money arriving online goes back.
+ */
+export const CASH_PAYABLE_ONLINE: readonly OrderStatus[] = [
+  OrderStatus.PLACED,
+  OrderStatus.CONFIRMED,
+  OrderStatus.PICKING,
+];
+
+/**
+ * The online method a cash order can be paid by right now instead, or null. For offering it; starting
+ * a payment and capturing one each check again.
+ */
+export const onlineInsteadOfCash = (
+  order: Pick<Order, 'status' | 'paymentMethod' | 'paymentStatus' | 'totalPoysha'>,
+  provider: Env['PAYMENT_PROVIDER'],
+): HostedPaymentMethod | null => {
+  const online = hostedMethodFor(provider);
+  const payable =
+    order.paymentMethod === PaymentMethod.CASH_ON_DELIVERY &&
+    order.paymentStatus !== PaymentStatus.PAID &&
+    CASH_PAYABLE_ONLINE.includes(order.status);
+
+  return online !== null && payable && isInAmountRange(online, order.totalPoysha) ? online : null;
+};
 
 /** The method the configured provider takes; null under noop, which takes nothing online. */
 export const hostedMethodFor = (provider: Env['PAYMENT_PROVIDER']): HostedPaymentMethod | null =>

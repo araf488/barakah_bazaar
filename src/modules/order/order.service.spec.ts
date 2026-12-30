@@ -486,10 +486,21 @@ describe('OrderService', () => {
           ok: false,
           status: HttpStatus.CONFLICT,
           message:
-            'This payment needs a check before the order is picked. Approve the payment, or cancel the order to refund it.',
+            'This payment needs a check before the order goes any further. Approve the payment, or cancel the order to refund it.',
         });
         expect(repository.transition).not.toHaveBeenCalled();
         expect(notifications.notifyOrderStatus).not.toHaveBeenCalled();
+      });
+
+      it('is not sent out either, when the payment came while it was being packed', async () => {
+        repository.findById.mockResolvedValue(held(OrderStatus.PICKING));
+
+        const result = await service.transitionOrder(staff, 'ord-1', {
+          status: OrderStatus.DISPATCHED,
+        });
+
+        expect(result).toMatchObject({ ok: false, status: HttpStatus.CONFLICT });
+        expect(repository.transition).not.toHaveBeenCalled();
       });
 
       it('can still be cancelled', async () => {
@@ -504,6 +515,7 @@ describe('OrderService', () => {
 
       it.each([
         ['true while it is confirmed', held(), true],
+        ['true while it is being packed', held(OrderStatus.PICKING), true],
         ['false once it is cancelled', held(OrderStatus.CANCELLED), false],
         ['false for any other order', order({ status: OrderStatus.CONFIRMED }), false],
       ])('is told to staff as paymentHeld: %s', async (_case, found, paymentHeld) => {
@@ -1466,7 +1478,7 @@ describe('OrderService', () => {
 
       expect(where()).toMatchObject({
         status: OrderStatus.PICKING,
-        AND: { status: 'CONFIRMED', paymentHeldAt: { not: null } },
+        AND: { status: { in: ['CONFIRMED', 'PICKING'] }, paymentHeldAt: { not: null } },
       });
       expect(where().OR).toHaveLength(2);
     });

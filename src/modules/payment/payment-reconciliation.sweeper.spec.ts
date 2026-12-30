@@ -6,6 +6,7 @@ import {
   PaymentTransaction,
   PaymentTransactionStatus,
 } from '../../infra/prisma/prisma-client';
+import { NotificationService } from '../notification/notification.service';
 import { HostedCheckoutService } from './hosted-checkout.service';
 import { PaymentReconciliationSweeper } from './payment-reconciliation.sweeper';
 import { PaymentRepository, RefundOwed } from './payment.repository';
@@ -73,6 +74,7 @@ describe('PaymentReconciliationSweeper', () => {
   >;
   let checkout: jest.Mocked<Pick<HostedCheckoutService, 'settle' | 'refundNow'>>;
   let gateway: jest.Mocked<Pick<PaymentGateway, 'queryCheckout' | 'queryRefund'>>;
+  let notifications: { notifyRefunded: jest.Mock };
   let logger: jest.Mocked<PinoLogger>;
   let provider: string;
   let sweeper: PaymentReconciliationSweeper;
@@ -82,6 +84,7 @@ describe('PaymentReconciliationSweeper', () => {
       payments as unknown as PaymentRepository,
       checkout as unknown as HostedCheckoutService,
       gateway as unknown as PaymentGateway,
+      notifications as unknown as NotificationService,
       createMockConfig({ PAYMENT_PROVIDER: provider }),
       logger,
     );
@@ -90,6 +93,7 @@ describe('PaymentReconciliationSweeper', () => {
     jest.useFakeTimers();
     jest.setSystemTime(NOW);
     provider = 'bkash';
+    notifications = { notifyRefunded: jest.fn().mockResolvedValue(undefined) };
     payments = {
       findPendingAttempts: jest.fn().mockResolvedValue([]),
       findClosedAttempts: jest.fn().mockResolvedValue([]),
@@ -716,6 +720,8 @@ describe('PaymentReconciliationSweeper', () => {
       expect(payments.findAcceptedRefunds).toHaveBeenCalledWith('SSLCOMMERZ', 50);
       expect(gateway.queryRefund).toHaveBeenCalledWith('REF-r1');
       expect(payments.completeRefund).toHaveBeenCalledWith('r1', 'REF-r1', false);
+      expect(notifications.notifyRefunded).toHaveBeenCalledTimes(1);
+      expect(notifications.notifyRefunded).toHaveBeenCalledWith('r1');
       expect(logger.info).toHaveBeenCalledWith(
         { examined: 1, settled: 0, refunded: 1, failed: 0 },
         'Payment reconciliation finished',
@@ -730,6 +736,7 @@ describe('PaymentReconciliationSweeper', () => {
 
         expect(payments.completeRefund).not.toHaveBeenCalled();
         expect(payments.markRefundTurnedDown).not.toHaveBeenCalled();
+        expect(notifications.notifyRefunded).not.toHaveBeenCalled();
         expect(logger.info).not.toHaveBeenCalled();
 
         jest.setSystemTime(NOW.getTime() + HOUR - 1);
@@ -765,6 +772,18 @@ describe('PaymentReconciliationSweeper', () => {
       expect(gateway.queryRefund.mock.invocationCallOrder[0]).toBeLessThan(
         checkout.refundNow.mock.invocationCallOrder[0],
       );
+    });
+
+    it.each([
+      ['another pass or a person finished it first', false],
+      ['it could not be recorded', null],
+    ])('tells the customer nothing when %s', async (_why, completed) => {
+      gateway.queryRefund.mockResolvedValue({ kind: 'refunded' });
+      payments.completeRefund.mockResolvedValue(completed);
+
+      await sweeper.sweep();
+
+      expect(notifications.notifyRefunded).not.toHaveBeenCalled();
     });
 
     it('counts a finished refund it could not record as failed', async () => {

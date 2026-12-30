@@ -29,9 +29,13 @@ export interface TimelineStep {
   note: string | null;
 }
 
-/** The latest event that moved the order into `status`. */
+/**
+ * The latest event that moved the order into `status`. One that starts and ends in the same status
+ * moved nothing: a payment that arrived while the order stood there.
+ */
 const lastEventInto = (events: readonly OrderEvent[], status: OrderStatus): OrderEvent | null =>
-  [...events].reverse().find((event) => event.toStatus === status) ?? null;
+  [...events].reverse().find((event) => event.toStatus === status && event.fromStatus !== status) ??
+  null;
 
 const reachedAt = (order: Order, events: readonly OrderEvent[], status: OrderStatus) =>
   lastEventInto(events, status)?.createdAt ?? (status === 'PLACED' ? order.placedAt : null);

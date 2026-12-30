@@ -162,10 +162,14 @@ describe('bKash payment (end to end)', () => {
   const confirmedEvents = (orderId: string): Promise<number> =>
     prisma.orderEvent.count({ where: { orderId, toStatus: OrderStatus.CONFIRMED } });
 
-  const confirmedNotifications = (orderId: string): Promise<number> =>
-    prisma.notification.count({
+  /** The channels the confirmation was recorded on: one SMS and one email, each only once. */
+  const confirmedNotifications = async (orderId: string): Promise<string[]> => {
+    const rows = await prisma.notification.findMany({
       where: { referenceId: orderId, templateId: CONFIRMED_TEMPLATE },
+      select: { channel: true },
     });
+    return rows.map(({ channel }) => channel).sort((a, b) => a.localeCompare(b));
+  };
 
   const confirmedMessagesFor = (orderNumber: string): number =>
     sms.sent.filter(
@@ -452,12 +456,12 @@ describe('bKash payment (end to end)', () => {
       expect(rows).toHaveLength(1);
       expect(rows[0].status).toBe(PaymentTransactionStatus.CAPTURED);
       expect(await confirmedEvents(order.id)).toBe(1);
-      expect(await confirmedNotifications(order.id)).toBe(1);
+      expect(await confirmedNotifications(order.id)).toEqual(['EMAIL', 'SMS']);
       expect(confirmedMessagesFor(order.orderNumber)).toBe(1);
       expect(gateway.refundCalls).toEqual([]);
     };
 
-    it('gives the same redirect again, with one CAPTURED row, one order event and one SMS', async () => {
+    it('gives the same redirect again, with one CAPTURED row, one order event, one SMS and one email', async () => {
       const order = await placeOrder();
       const paymentId = await openAttempt(order.id);
       gateway.scriptExecute(
@@ -566,7 +570,7 @@ describe('bKash payment (end to end)', () => {
       });
     });
 
-    it('switches to cash on delivery with 200, extends the hold, and refunds the old attempt when it later completes', async () => {
+    it('switches to cash on delivery with 200, extends the hold, and takes the old attempt as payment when it later completes', async () => {
       const order = await placeOrder();
       const total = BigInt(order.totalPoysha);
       const paymentId = await openAttempt(order.id);
@@ -588,26 +592,20 @@ describe('bKash payment (end to end)', () => {
       gateway.scriptExecute(paymentId, completedOutcome('TRX-6', total, order.orderNumber));
       const landed = await callback(paymentId);
 
-      expect(landed.headers.location).toBe(resultUrl(order.orderNumber, 'failed'));
-      await refundsSettled(order.id);
+      expect(landed.headers.location).toBe(resultUrl(order.orderNumber, 'paid'));
       expect(await orderRow(order.id)).toMatchObject({
-        status: OrderStatus.PLACED,
-        paymentMethod: PaymentMethod.CASH_ON_DELIVERY,
-        paymentStatus: PaymentStatus.PENDING,
+        status: OrderStatus.CONFIRMED,
+        paymentMethod: PaymentMethod.BKASH,
+        paymentStatus: PaymentStatus.PAID,
       });
-      const [charge, refund] = await ledger(order.id);
-      expect(charge).toMatchObject({
-        status: PaymentTransactionStatus.CAPTURED,
-        gatewayTransactionId: 'TRX-6',
-      });
-      expect(refund).toMatchObject({
-        direction: PaymentDirection.REFUND,
-        status: PaymentTransactionStatus.CAPTURED,
-        gatewayReference: 'refund:TRX-6',
-        amountPoysha: total,
-      });
-      expect(gateway.refundCalls).toHaveLength(1);
-      expect(confirmedMessagesFor(order.orderNumber)).toBe(0);
+      expect(await ledger(order.id)).toEqual([
+        expect.objectContaining({
+          status: PaymentTransactionStatus.CAPTURED,
+          gatewayTransactionId: 'TRX-6',
+        }),
+      ]);
+      expect(gateway.refundCalls).toHaveLength(0);
+      expect(confirmedMessagesFor(order.orderNumber)).toBe(1);
     });
 
     // Ruling R19: a mismatched completion is still money bKash took. The attempt is captured at

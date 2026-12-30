@@ -8,6 +8,7 @@ import {
   ReviewStatus,
 } from '../../../infra/prisma/prisma-client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
+import { HOLDABLE_STATUSES } from '../../order/order.repository';
 import { HOSTED_METHODS_SQL } from '../../payment/owed.sql';
 import { Counted, splitTotal, unpaidOnline } from '../dashboard.sql';
 
@@ -68,7 +69,7 @@ const messageStatus = (status: NotificationStatus): Prisma.Sql =>
 
 /**
  * Still in the hub, and someone can move it on: an unpaid online order cannot be confirmed, and one
- * whose payment waits for approval cannot be picked.
+ * whose payment waits for approval cannot be picked or sent out.
  */
 const toSend = (): Prisma.Sql => Prisma.sql`(
   o.status IN (
@@ -80,10 +81,14 @@ const toSend = (): Prisma.Sql => Prisma.sql`(
   AND o.payment_held_at IS NULL
 )`;
 
-/** When the order last entered this status. One with no history falls back to when it was placed. */
+/**
+ * When the order last entered this status, which a payment recorded while it stood there does not
+ * change. One with no history falls back to when it was placed.
+ */
 const enteredAt = (status: OrderStatus): Prisma.Sql => Prisma.sql`COALESCE((
   SELECT MAX(e.created_at) FROM order_events e
   WHERE e.order_id = o.id AND e.to_status::text = ${status}
+    AND e.from_status IS DISTINCT FROM e.to_status
 ), o.placed_at)`;
 
 /**
@@ -174,7 +179,7 @@ export class TodayRepository {
               AND o.payment_status::text = ${PaymentStatus.PENDING}
               AND o.placed_at < ${cutoffs.unpaidBefore}) AS "unpaidOnline",
           (SELECT COUNT(*)::int FROM orders o
-            WHERE o.status = ${orderStatus(OrderStatus.CONFIRMED)}
+            WHERE o.status IN (${Prisma.join(HOLDABLE_STATUSES.map(orderStatus))})
               AND o.payment_held_at IS NOT NULL) AS "heldPayments"`);
 
       return counts;

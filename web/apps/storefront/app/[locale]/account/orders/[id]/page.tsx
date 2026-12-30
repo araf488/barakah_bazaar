@@ -16,11 +16,8 @@ import { getCurrentUser } from '../../../../../lib/auth/session';
 import type { Order } from '../../../../../lib/checkout/api';
 import { getOrder } from '../../../../../lib/checkout/getOrder';
 import { formatOrderDate } from '../../../../../lib/orders/format';
-import {
-  awaitsOnlinePayment,
-  paymentWord,
-  refundOnItsWay,
-} from '../../../../../lib/payments/rules';
+import { payOfferFor } from '../../../../../lib/payments/payOffer';
+import { paymentWord, refundOnItsWay } from '../../../../../lib/payments/rules';
 import { LIVE_PAGES, orderPath, ROUTES } from '../../../../../lib/routes';
 
 export const dynamic = 'force-dynamic';
@@ -77,8 +74,8 @@ async function PaymentCard({ order }: { order: Order }) {
 }
 
 /**
- * One of the shopper's orders: where it is now and how it got there, a way to pay while an
- * online order waits for its money, word of a refund on its way or a payment being checked, the cancel button while the shop
+ * One of the shopper's orders: where it is now and how it got there, a way to pay it online until the
+ * rider sets out, word of a refund on its way or a payment being checked, the cancel button while the shop
  * has not started packing, and what was ordered at what price. Somebody else's order, or one that is gone, is a 404.
  */
 export default async function OrderPage({ params }: Props) {
@@ -96,6 +93,7 @@ export default async function OrderPage({ params }: Props) {
   if (!order) {
     notFound();
   }
+  const offer = await payOfferFor(order);
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-10 sm:px-6 lg:px-8">
@@ -122,11 +120,7 @@ export default async function OrderPage({ params }: Props) {
       </div>
       <RefundNotice refund={refundOnItsWay(order)} />
       <PaymentCheckNotice held={order.paymentHeld} />
-      <OnlinePayPanel
-        orderId={order.id}
-        totalPoysha={order.totalPoysha}
-        awaiting={awaitsOnlinePayment(order)}
-      />
+      <OnlinePayPanel orderId={order.id} totalPoysha={order.totalPoysha} offer={offer} />
       <div className="grid gap-6 lg:grid-cols-[1fr_1.1fr]">
         <section aria-labelledby="tracking-title" className={`${CARD} space-y-4 self-start`}>
           <h2 id="tracking-title" className="font-display text-xl font-semibold text-ink">

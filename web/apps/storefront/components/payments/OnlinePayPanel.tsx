@@ -7,6 +7,7 @@ import { useFormStatus } from 'react-dom';
 
 import { type OrderPaymentState, orderPaymentAction } from '../../lib/payments/actions';
 import type { PaymentErrorKey } from '../../lib/payments/errors';
+import type { PayOffer } from '../../lib/payments/payOffer';
 import { SWITCH_TO_COD_INTENT } from '../../lib/payments/rules';
 
 const IDLE: OrderPaymentState = { status: 'idle' };
@@ -38,8 +39,8 @@ function SubmitButton({
       disabled={pending}
       className={
         primary
-          ? 'inline-flex min-h-12 w-full items-center justify-center rounded-2xl bg-brand px-6 font-semibold text-white shadow-lg shadow-brand/20 transition hover:bg-brand-light active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60'
-          : 'inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-border bg-white px-4 text-sm font-semibold text-ink transition hover:border-brand hover:text-brand active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60'
+          ? 'inline-flex min-h-12 w-full items-center justify-center rounded-2xl bg-brand px-6 py-2 font-semibold text-white shadow-lg shadow-brand/20 transition hover:bg-brand-light active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60'
+          : 'inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-border bg-white px-4 py-2 text-sm font-semibold text-ink transition hover:border-brand hover:text-brand active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60'
       }
     >
       {pending ? busyLabel : label}
@@ -50,21 +51,27 @@ function SubmitButton({
 export interface OnlinePayPanelProps {
   orderId: string;
   totalPoysha: number;
-  /** True while the order is an unpaid online order the shop has not confirmed. */
-  awaiting: boolean;
+  /** Why it can be paid online now, or `null` when it cannot. */
+  offer: PayOffer | null;
   /** Why the payment could not start before this page opened (placing the order, say). */
   initialError?: PaymentErrorKey | null;
 }
 
+/** What each offer says, and how loudly: an order that waits for its money stands out, a choice does not. */
+const OFFERS = {
+  waiting: { title: 'pay.title', body: 'pay.body', border: 'border-2 border-gold/40' },
+  insteadOfCash: { title: 'pay.cashTitle', body: 'pay.cashBody', border: 'border border-border' },
+} as const satisfies Record<PayOffer, { title: string; body: string; border: string }>;
+
 /**
- * Paying an order that waits for its online payment: a new attempt on the provider's own page, or
- * moving it to cash on delivery. The page redraws after either; once the order no longer waits this says what
- * happened (switched, or why not) instead of offering the buttons again.
+ * Paying an order online: a new attempt on the provider's own page. An order that waits for that payment
+ * may move to cash on delivery instead; a cash order already is, so it has no such button. The page redraws
+ * after either; once there is nothing to offer this says what happened (switched, or why not) instead.
  */
 export function OnlinePayPanel({
   orderId,
   totalPoysha,
-  awaiting,
+  offer,
   initialError = null,
 }: OnlinePayPanelProps) {
   const t = useTranslations('payment');
@@ -81,7 +88,7 @@ export function OnlinePayPanel({
     </p>
   ) : null;
 
-  if (!awaiting) {
+  if (!offer) {
     return state.status === 'switched' ? (
       <p role="status" className="rounded-xl bg-warm px-4 py-3 text-sm font-medium text-ink">
         {t('pay.switched')}
@@ -91,15 +98,16 @@ export function OnlinePayPanel({
     );
   }
 
+  const { title, body, border } = OFFERS[offer];
   return (
     <section
       aria-labelledby="online-pay-title"
-      className="space-y-3 rounded-2xl border-2 border-gold/40 bg-white p-5"
+      className={`space-y-3 rounded-2xl bg-white p-5 ${border}`}
     >
       <h2 id="online-pay-title" className="font-display text-xl font-semibold text-ink">
-        {t('pay.title')}
+        {t(title)}
       </h2>
-      <p className="text-sm text-subtle">{t('pay.body')}</p>
+      <p className="text-sm text-subtle">{t(body)}</p>
       {refusal}
       <form action={action}>
         <input type="hidden" name="orderId" value={orderId} />
@@ -109,11 +117,13 @@ export function OnlinePayPanel({
           primary
         />
       </form>
-      <form action={action}>
-        <input type="hidden" name="orderId" value={orderId} />
-        <input type="hidden" name="intent" value={SWITCH_TO_COD_INTENT} />
-        <SubmitButton label={t('pay.switch')} busyLabel={t('pay.switching')} primary={false} />
-      </form>
+      {offer === 'waiting' ? (
+        <form action={action}>
+          <input type="hidden" name="orderId" value={orderId} />
+          <input type="hidden" name="intent" value={SWITCH_TO_COD_INTENT} />
+          <SubmitButton label={t('pay.switch')} busyLabel={t('pay.switching')} primary={false} />
+        </form>
+      ) : null}
     </section>
   );
 }

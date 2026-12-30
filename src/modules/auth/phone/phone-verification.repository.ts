@@ -1,7 +1,7 @@
 import { Injectable, Inject } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { PrismaErrorCodes } from '../../../common/constants/app.constants';
-import { Prisma, PhoneVerification } from '../../../infra/prisma/prisma-client';
+import { Prisma, PhoneVerification, User } from '../../../infra/prisma/prisma-client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { AuthConstants, AuthTokens } from '../auth.constants';
 import { SessionCachePort } from '../sessions/session-cache.port';
@@ -21,9 +21,12 @@ export interface NewPhoneVerification {
   readonly expiresAt: Date;
 }
 
+/** Who the linked-number email greets, and in which language. */
+export type PhoneOwner = Pick<User, 'fullName' | 'preferredLanguage' | 'role'>;
+
 /** Outcome of `confirm`. */
 export type ConfirmResult =
-  | { readonly kind: 'confirmed'; readonly fullName: string | null }
+  | { readonly kind: 'confirmed'; readonly owner: PhoneOwner }
   | { readonly kind: 'already-used' }
   | { readonly kind: 'phone-in-use' };
 
@@ -165,14 +168,13 @@ export class PhoneVerificationRepository {
         });
         if (spent.count === 0) throw new PhoneCodeAlreadyUsedError();
 
-        // The name greets the owner in the linked-number email; read here, in the read this
-        // transaction already makes, rather than in a second query afterwards.
-        const owner = await tx.user.findUnique({
+        // The write answers with what the linked-number email needs, so nothing is read twice.
+        const owner = await tx.user.update({
           where: { id: userId },
-          select: { fullName: true },
+          data: { phone, phoneVerifiedAt: now },
+          select: { fullName: true, preferredLanguage: true, role: true },
         });
-        await tx.user.update({ where: { id: userId }, data: { phone, phoneVerifiedAt: now } });
-        return { kind: 'confirmed', fullName: owner?.fullName ?? null } as const;
+        return { kind: 'confirmed', owner } as const;
       });
     } catch (error) {
       return this.confirmFailure(error, userId);

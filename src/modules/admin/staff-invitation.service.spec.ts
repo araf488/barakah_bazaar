@@ -140,12 +140,17 @@ describe('StaffInvitationService', () => {
       const token = extractToken(sent.body);
 
       expect(sent.to).toBe('ops@barakahbazaar.com.bd');
-      expect(sent.subject).toBe('You have been invited to the Barakah Bazaar backoffice');
+      expect(sent.subject).toBe('You are invited to the Barakah Bazaar staff portal');
       expect(sent.body).toBe(
-        'You have been invited to join the Barakah Bazaar backoffice as OPS.\n\n' +
-          'Open this link to choose your password and create your account:\n\n' +
-          `  https://admin.example.com/admin/accept-invitation?token=${token}\n\n` +
-          'The invitation is valid for 7 days. If you were not expecting this, ignore it.',
+        'Hello,\n\n' +
+          'You have been invited to work in the Barakah Bazaar staff portal. Your role is Operations.\n\n' +
+          'Open this link to choose your password and create your account:\n' +
+          `https://admin.example.com/admin/accept-invitation?token=${token}\n\n` +
+          'The invitation is valid for 7 days.\n\n' +
+          'If you were not expecting this, ignore it and do not pass it on. ' +
+          'The link works for anyone who has it.\n\n' +
+          'Barakah Bazaar, Dhaka, Bangladesh\nHalal. Wholesome. Home-delivered.\n' +
+          'Automatic message. Answers are not read.\n',
       );
       // The removed flow told the invitee to sign in first and type a code.
       expect(sent.body.toLowerCase()).not.toContain('sign in');

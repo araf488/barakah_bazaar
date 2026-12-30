@@ -1,7 +1,7 @@
 import { HttpStatus } from '@nestjs/common';
 import { PinoLogger } from 'nestjs-pino';
 import { createMockLogger } from '../../../../test/support/mocks';
-import { User, UserRole } from '../../../infra/prisma/prisma-client';
+import { Language, User, UserRole } from '../../../infra/prisma/prisma-client';
 import { AuthEventsService } from '../auth-events.service';
 import { AuthRepository } from '../auth.repository';
 import { PasswordHasher } from '../crypto/password-hasher';
@@ -17,6 +17,7 @@ const makeUser = (overrides: Record<string, unknown> = {}): User =>
     email: 'shopper@example.com',
     fullName: 'Aisha Rahman',
     role: UserRole.CUSTOMER,
+    preferredLanguage: Language.BN,
     emailVerifiedAt: null,
     ...overrides,
   }) as unknown as User;
@@ -236,6 +237,12 @@ describe('PasswordUpdater', () => {
       expect(email.send).toHaveBeenCalledTimes(1);
       expect(email.send.mock.calls[0][0].to).toBe('shopper@example.com');
       expect(email.send.mock.calls[0][0].subject).toBe('Your Barakah Bazaar password was changed');
+    });
+
+    it('writes to a customer in the language they chose', async () => {
+      await updater.announce(makeUser());
+
+      expect(email.send.mock.calls[0][0].subject).toBe('আপনার বারাকাহ বাজার পাসওয়ার্ড বদলেছে');
     });
 
     it('never throws, because the password is already changed by the time it runs', async () => {

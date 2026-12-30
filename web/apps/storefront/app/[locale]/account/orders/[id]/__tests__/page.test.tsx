@@ -1,6 +1,7 @@
 import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { Order } from '../../../../../../lib/checkout/api';
 import { order } from '../../../../../../test/checkout';
 
 const REDIRECTED = new Error('NEXT_REDIRECT');
@@ -29,9 +30,14 @@ vi.mock('../../../../../../lib/auth/session', () => ({ getCurrentUser: vi.fn() }
 vi.mock('../../../../../../lib/checkout/getOrder', () => ({ getOrder: vi.fn() }));
 vi.mock('../../../../../../lib/orders/actions', () => ({}));
 vi.mock('../../../../../../lib/payments/actions', () => ({}));
+vi.mock('../../../../../../lib/payments/methods', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../../../../lib/payments/methods')>()),
+  getPaymentOffer: vi.fn(),
+}));
 
 const { default: OrderPage } = await import('../page');
 const { getCurrentUser } = await import('../../../../../../lib/auth/session');
+const { getPaymentOffer } = await import('../../../../../../lib/payments/methods');
 const { getOrder } = await import('../../../../../../lib/checkout/getOrder');
 const { redirect } = await import('../../../../../../i18n/navigation');
 const { CancelOrder } = await import('../../../../../../components/orders/CancelOrder');
@@ -69,6 +75,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(getCurrentUser).mockResolvedValue(USER);
   vi.mocked(getOrder).mockResolvedValue(order());
+  vi.mocked(getPaymentOffer).mockResolvedValue({
+    methods: ['CASH_ON_DELIVERY', 'SSLCOMMERZ'],
+    onlineRange: null,
+  });
 });
 
 describe('order page', () => {
@@ -128,18 +138,32 @@ describe('order page', () => {
   it('offers to pay an online order that still waits for its money', async () => {
     vi.mocked(getOrder).mockResolvedValue(order({ paymentMethod: 'SSLCOMMERZ' }));
     const panel = (await render()).find((el) => el.type === OnlinePayPanel);
-    expect(panel?.props).toEqual({ orderId: 'order-1', totalPoysha: 256000, awaiting: true });
+    expect(panel?.props).toEqual({ orderId: 'order-1', totalPoysha: 256000, offer: 'waiting' });
   });
 
-  it('offers no online payment for a cash order or a paid one', async () => {
+  it('lets a cash order be paid online until the rider sets out', async () => {
+    const offerWhile = async (status: Order['status']) => {
+      vi.mocked(getOrder).mockResolvedValue(order({ status }));
+      return (await render()).find((el) => el.type === OnlinePayPanel)?.props.offer;
+    };
+    await expect(offerWhile('PLACED')).resolves.toBe('insteadOfCash');
+    await expect(offerWhile('PICKING')).resolves.toBe('insteadOfCash');
+    await expect(offerWhile('DISPATCHED')).resolves.toBeNull();
+  });
+
+  it('offers no online payment while the shop takes cash alone, or for a paid order', async () => {
+    vi.mocked(getPaymentOffer).mockResolvedValue({
+      methods: ['CASH_ON_DELIVERY'],
+      onlineRange: null,
+    });
     let panel = (await render()).find((el) => el.type === OnlinePayPanel);
-    expect(panel?.props.awaiting).toBe(false);
+    expect(panel?.props.offer).toBeNull();
 
     vi.mocked(getOrder).mockResolvedValue(
       order({ paymentMethod: 'SSLCOMMERZ', paymentStatus: 'PAID', status: 'CONFIRMED' }),
     );
     panel = (await render()).find((el) => el.type === OnlinePayPanel);
-    expect(panel?.props.awaiting).toBe(false);
+    expect(panel?.props.offer).toBeNull();
   });
 
   const noticeOf = (tree: Awaited<ReturnType<typeof render>>) =>

@@ -324,6 +324,8 @@ describe('Dashboard team (end to end)', () => {
       await seedOrder(
         ['PLACED', 500, null],
         ['CONFIRMED', 480, ops],
+        // Paid online after it was confirmed: staff have had it since 480.
+        ['CONFIRMED', 450, null],
         ['PICKING', 400, ops],
         ['DISPATCHED', 390, owner],
       );

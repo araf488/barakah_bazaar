@@ -104,7 +104,8 @@ export class TeamRepository {
    * Median minutes from placed to confirmed, and from confirmed to dispatched with picking in
    * between, for the steps staff took in the period. An online order confirms itself once paid, with
    * no actor, so that step says nothing about the team and is left out. An order switched to cash
-   * is placed twice; the later one is when staff could first confirm it.
+   * is placed twice; the later one is when staff could first confirm it. A cash order paid online
+   * after it was confirmed has a second confirmed event too, and that one is not counted from.
    */
   async measureSpeed(from: Date, to: Date): Promise<OrderSpeedRow | null> {
     try {
@@ -122,6 +123,8 @@ export class TeamRepository {
             AND b.to_status::text = CASE e.to_status::text
               WHEN ${OrderStatus.CONFIRMED} THEN ${OrderStatus.PLACED}
               ELSE ${OrderStatus.CONFIRMED} END
+            AND (b.to_status::text = ${OrderStatus.PLACED}
+              OR b.from_status IS DISTINCT FROM b.to_status)
           WHERE ${within(HAPPENED_AT, from, to)} AND e.actor_id IS NOT NULL AND (
             (e.from_status::text = ${OrderStatus.PLACED}
               AND e.to_status::text = ${OrderStatus.CONFIRMED})

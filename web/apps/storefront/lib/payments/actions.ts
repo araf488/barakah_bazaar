@@ -48,8 +48,8 @@ const payOnline = async (orderId: string): Promise<OrderPaymentState> => {
 };
 
 /**
- * Paying an unpaid online order: again online (a new attempt on the provider's page), or by moving
- * it to cash on delivery. The order comes from the form and the API checks it is the shopper's own.
+ * Paying an unpaid order: online (a new attempt on the provider's page), or by moving an online
+ * order to cash on delivery. The order comes from the form and the API checks it is the shopper's own.
  */
 export async function orderPaymentAction(
   _prev: OrderPaymentState,

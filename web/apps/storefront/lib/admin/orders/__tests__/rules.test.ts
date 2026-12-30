@@ -29,6 +29,18 @@ describe('moveBlock', () => {
     expect(moveBlock({ ...placed, paymentMethod: 'SSLCOMMERZ' }, 'CONFIRMED')).toBe('unpaidOnline');
   });
 
+  it('blocks sending out a cash order whose online payment came in while it was packed', () => {
+    const packing = {
+      ...placed,
+      status: 'PICKING' as const,
+      paymentStatus: 'PAID' as const,
+      paymentHeld: true,
+    };
+    expect(moveBlock(packing, 'DISPATCHED')).toBe('paymentHeld');
+    expect(moveBlock(packing, 'CANCELLED')).toBeNull();
+    expect(moveBlock({ ...packing, paymentHeld: false }, 'DISPATCHED')).toBeNull();
+  });
+
   it('blocks picking until the payment is approved, and nothing else', () => {
     const held = {
       ...placed,

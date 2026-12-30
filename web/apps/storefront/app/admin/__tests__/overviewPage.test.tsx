@@ -109,6 +109,60 @@ describe('overview page', () => {
   });
 
   it.each([
+    [
+      'SUPER_ADMIN',
+      'glance',
+      [
+        'Visitors, registrations and orders by day',
+        'Sales by day',
+        'Sales by category, last 7 days',
+        'Customers ordering, last 7 days',
+        'Orders by status, last 7 days',
+        'Payment methods',
+        'Stock health',
+      ],
+    ],
+    [
+      'OPS',
+      'glance',
+      [
+        'Visitors, registrations and orders by day',
+        'Orders by day',
+        'Orders by hour of the day',
+        'Orders by status, last 7 days',
+        'Payment methods',
+      ],
+    ],
+    [
+      'WAREHOUSE',
+      'glance',
+      [
+        'Visitors, registrations and orders by day',
+        'Orders by status, last 7 days',
+        'Stock health',
+      ],
+    ],
+    [
+      'MARKETING',
+      'glance',
+      [
+        'Visitors, registrations and orders by day',
+        'Sales by day',
+        'Sales by category, last 7 days',
+        'Customers ordering, last 7 days',
+        'Orders by status, last 7 days',
+        'Payment methods',
+      ],
+    ],
+    [
+      'SUPPORT',
+      'glance',
+      [
+        'Visitors, registrations and orders by day',
+        'Customers ordering, last 7 days',
+        'Orders by status, last 7 days',
+      ],
+    ],
     ['SUPER_ADMIN', 'today', ['Delivery slots', 'Problems', 'Reviews waiting']],
     ['SUPER_ADMIN', 'queue', ['Ship first']],
     ['SUPER_ADMIN', 'stock', ['Stock alerts']],
@@ -134,6 +188,7 @@ describe('overview page', () => {
   });
 
   it.each([
+    ['glance', []],
     ['today', ['getTodayBoard', 'getProblems', 'getWaitingReviews']],
     ['stock', ['getStockAlerts']],
     ['queue', ['getTodayBoard']],
@@ -157,37 +212,55 @@ describe('overview page', () => {
     ['MARKETING', 'stock'],
     ['MARKETING', 'activity'],
     ['SUPPORT', 'customers'],
-  ] as const)('opens Today for %s, who has no %s tab', async (role, tab) => {
+  ] as const)('opens the charts for %s, who has no %s tab', async (role, tab) => {
     await open(role, { tab });
 
-    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Today');
-    const today = ['getNewCustomers', 'getProblems', 'getTodayBoard', 'getWaitingReviews'];
-    expect(today).toEqual(expect.arrayContaining(readsAsked()));
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('At a glance');
+    expect(readsAsked()).toEqual([]);
   });
 
   it('marks the open tab, and says when its numbers are from', async () => {
     await open('SUPER_ADMIN', { tab: 'products' });
 
     const tabs = within(screen.getByRole('navigation', { name: 'Overview sections' }));
-    expect(tabs.getAllByRole('link')).toHaveLength(9);
+    expect(tabs.getAllByRole('link')).toHaveLength(10);
     expect(tabs.getByRole('link', { current: 'page' })).toHaveTextContent('Products');
     expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Products');
     expect(screen.getByText(/, updated \d/)).toBeInTheDocument();
   });
 
-  it('has no tabs for a role with one part', async () => {
-    await open('SUPPORT');
-    expect(screen.queryByRole('navigation', { name: 'Overview sections' })).toBeNull();
+  it.each(['SUPER_ADMIN', 'OPS', 'WAREHOUSE', 'MARKETING', 'SUPPORT'] as const)(
+    'opens on the charts when %s signs in, and says their numbers are made up',
+    async (role) => {
+      await open(role);
+
+      const tabs = within(screen.getByRole('navigation', { name: 'Overview sections' }));
+      expect(tabs.getAllByRole('link')[0]).toHaveTextContent('At a glance');
+      expect(tabs.getByRole('link', { current: 'page' })).toHaveTextContent('At a glance');
+      expect(screen.getByRole('note')).toHaveTextContent(
+        'Sample data. The numbers on this tab are made up',
+      );
+      // Nothing on it was read just now, so it may not say so.
+      expect(screen.queryByText(/, updated \d/)).not.toBeInTheDocument();
+    },
+  );
+
+  it('warns of sample data on no other tab', async () => {
+    await open('SUPER_ADMIN', { tab: 'sales' });
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
   });
 
   it('keeps every other card when one fails, and offers to try again', async () => {
     vi.mocked(api.getProblems).mockResolvedValue({ ok: false, status: 503 });
 
-    await open('OPS');
+    await open('OPS', { tab: 'today' });
 
     const failed = within(screen.getByRole('region', { name: 'Problems' }));
     expect(failed.getByRole('alert')).toHaveTextContent('Couldn’t load the problems.');
-    expect(failed.getByRole('link', { name: 'Try again' })).toHaveAttribute('href', '/admin');
+    expect(failed.getByRole('link', { name: 'Try again' })).toHaveAttribute(
+      'href',
+      '/admin?tab=today',
+    );
     expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(screen.getByText('14 of 20 booked')).toBeInTheDocument();
   });
@@ -269,10 +342,10 @@ describe('overview page', () => {
 
   it('keeps the period when a card of today is tried again', async () => {
     vi.mocked(api.getProblems).mockResolvedValue({ ok: false, status: 503 });
-    await open('OPS', { range: '7d' });
+    await open('OPS', { tab: 'today', range: '7d' });
     expect(screen.getByRole('link', { name: 'Try again' })).toHaveAttribute(
       'href',
-      '/admin?range=7d',
+      '/admin?tab=today&range=7d',
     );
   });
 

@@ -19,7 +19,7 @@ describe('resolveRequestLocale', () => {
 describe('loadMessages', () => {
   it('loads the Bangla labels for bn', async () => {
     const messages = await loadMessages('bn');
-    expect(messages.metadata.title).toBe('বারাকাহ বাজার · হালাল, খাঁটি, ঘরে পৌঁছে দেওয়া');
+    expect(messages.metadata.title).toBe('বারাকাহ বাজার · হালাল আর খাঁটি, আপন ঘরের যত্নে');
   });
 
   it('loads the English labels for en', async () => {

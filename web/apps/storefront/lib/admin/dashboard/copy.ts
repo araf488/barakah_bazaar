@@ -7,6 +7,7 @@ import type { ActivityKind, DashboardRange, OverviewTab } from './query';
 /** Each tab's name, which is also the title of what it opens. */
 export const OVERVIEW_TABS_COPY: Readonly<Record<OverviewTab | 'label', string>> = {
   label: 'Overview sections',
+  glance: 'At a glance',
   today: 'Today',
   queue: 'To send',
   stock: 'Stock',
@@ -20,6 +21,7 @@ export const OVERVIEW_TABS_COPY: Readonly<Record<OverviewTab | 'label', string>>
 
 /** What a tab covers, for those that do not report on a period. */
 export const TAB_CAPTIONS = {
+  glance: 'The last 30 days in charts',
   today: 'What needs attention now',
   queue: 'Orders waiting to go out, most urgent first',
   stock: 'What has run out, is running low or expires soon',
@@ -211,6 +213,26 @@ export const TREND_COPY = {
   lastStep: { hour: 'This hour so far', day: 'Today so far' },
   compared: 'Compared with',
 } as const satisfies Record<string, string | Record<TrendBucket, string>>;
+
+export const GLANCE_COPY = {
+  sampleTitle: 'Sample data',
+  sampleBody:
+    'The numbers on this tab are made up, to show how the charts will look. The other tabs show the shop’s own numbers.',
+  trafficTitle: 'Visitors, registrations and orders by day',
+  visitors: 'Website visitors',
+  registrations: 'New registrations',
+  statusTitle: 'Orders by status, last 7 days',
+  ordersTotal: { one: 'order', other: 'orders' },
+  categoriesTitle: 'Sales by category, last 7 days',
+  customersTitle: 'Customers ordering, last 7 days',
+  day: 'Day',
+  total: 'Total',
+  firstOrder: 'First order',
+  returning: 'Ordered before',
+  stockTitle: 'Stock health',
+  products: { one: 'product', other: 'products' },
+  stock: { enough: 'Enough', low: 'Running low', out: 'Out of stock' },
+} as const;
 
 export const PAYMENTS_CARD_COPY = {
   title: 'Payment methods',

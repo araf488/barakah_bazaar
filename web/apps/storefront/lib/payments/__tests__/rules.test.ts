@@ -3,9 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { order } from '../../../test/checkout';
 import {
   awaitsOnlinePayment,
+  cashPayableOnline,
   isKnownMethod,
   isNavigableUrl,
   isOnlineMethod,
+  owesCash,
   parsePaymentMethod,
   paymentWord,
   refundOnItsWay,
@@ -114,5 +116,32 @@ describe('isNavigableUrl', () => {
     expect(isNavigableUrl('javascript:alert(1)')).toBe(false);
     expect(isNavigableUrl('data:text/html,hi')).toBe(false);
     expect(isNavigableUrl('/relative')).toBe(false);
+  });
+});
+
+describe('a cash order', () => {
+  it.each(['PLACED', 'CONFIRMED', 'PICKING'] as const)(
+    'may be paid online while it is %s',
+    (status) => {
+      expect(cashPayableOnline(order({ status }))).toBe(true);
+      expect(owesCash(order({ status }))).toBe(true);
+    },
+  );
+
+  it.each(['DISPATCHED', 'DELIVERED'] as const)('is for the rider alone once %s', (status) => {
+    expect(cashPayableOnline(order({ status }))).toBe(false);
+    expect(owesCash(order({ status }))).toBe(true);
+  });
+
+  it.each(['CANCELLED', 'REFUNDED'] as const)('owes nothing once %s', (status) => {
+    expect(cashPayableOnline(order({ status }))).toBe(false);
+    expect(owesCash(order({ status }))).toBe(false);
+  });
+
+  it('owes nothing once paid, and an online order never owes cash', () => {
+    expect(cashPayableOnline(order({ paymentStatus: 'PAID' }))).toBe(false);
+    expect(owesCash(order({ paymentStatus: 'PAID' }))).toBe(false);
+    expect(cashPayableOnline(order({ paymentMethod: 'SSLCOMMERZ' }))).toBe(false);
+    expect(owesCash(order({ paymentMethod: 'SSLCOMMERZ' }))).toBe(false);
   });
 });

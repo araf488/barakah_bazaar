@@ -21,6 +21,7 @@ import { PaymentTokens } from '../src/modules/payment/payment.constants';
 import {
   DATABASE_UNREACHABLE_MESSAGE,
   DatabaseSuiteLock,
+  RecordingEmailSender,
   SEED_SCRYPT_PARAMETERS,
   TEST_DATABASE_URL,
   acquireDatabaseSuiteLock,
@@ -30,7 +31,9 @@ import {
   loginAs,
   resetDatabase,
   seedVerifiedUser,
+  settleDetachedWork,
   testPrisma,
+  waitForEmailTo,
 } from './support/auth-fixtures';
 import { SeededStore, clearStore, placeOrder, seedStore } from './support/order-fixtures';
 import { FakeBkashGateway, completedOutcome, refundPending } from './support/payment-fixtures';
@@ -75,6 +78,7 @@ for (const [key, value] of Object.entries(PAYMENT_ENV)) {
   process.env[key] = value;
 }
 
+const CUSTOMER_EMAIL = 'sslcommerz-customer@barakahbazaar.com.bd';
 const PASSWORD = 'correct horse battery staple';
 const DEVICE = 'device-e2e-sslcommerz';
 const MINUTE_MS = 60_000;
@@ -118,6 +122,7 @@ describe('SSLCommerz orders (end to end)', () => {
   let session: Session;
   let newSweeper: () => PaymentReconciliationSweeper;
   const gateway = new FakeBkashGateway();
+  const emails = new RecordingEmailSender();
 
   const signIn = async (email: string, role?: UserRole): Promise<Session> => {
     await seedVerifiedUser(prisma, { email, password: PASSWORD, ...(role ? { role } : {}) });
@@ -167,6 +172,8 @@ describe('SSLCommerz orders (end to end)', () => {
       .useValue(sms)
       .overrideProvider(NotificationTokens.SmsGateway)
       .useValue(sms)
+      .overrideProvider(NotificationTokens.EmailSender)
+      .useValue(emails)
       .compile();
 
     app = moduleRef.createNestApplication();
@@ -181,12 +188,15 @@ describe('SSLCommerz orders (end to end)', () => {
     const { HostedCheckoutService } =
       await import('../src/modules/payment/hosted-checkout.service');
     const { PaymentRepository } = await import('../src/modules/payment/payment.repository');
+    const { NotificationService } =
+      await import('../src/modules/notification/notification.service');
     // A fresh one per pass: what one has just asked about sits out of its own next pass.
     newSweeper = () =>
       new Sweeper(
         app.get(PaymentRepository),
         app.get(HostedCheckoutService),
         gateway,
+        app.get(NotificationService),
         app.get<AppConfigService>(ConfigService),
         createMockLogger(),
       );
@@ -219,6 +229,7 @@ describe('SSLCommerz orders (end to end)', () => {
 
   beforeEach(async () => {
     await resetDatabase(prisma);
+    await prisma.promotion.deleteMany();
     const data = { staffMfaRequired: false };
     await prisma.authSettings.upsert({
       where: { id: AuthConstants.AuthSettingsRowId },
@@ -227,8 +238,9 @@ describe('SSLCommerz orders (end to end)', () => {
     });
     await clearStore(prisma);
     gateway.reset();
+    emails.reset();
     store = await seedStore(prisma);
-    session = await signIn('sslcommerz-customer@barakahbazaar.com.bd');
+    session = await signIn(CUSTOMER_EMAIL);
   });
 
   it('is listed with the amounts it takes', async () => {
@@ -316,6 +328,118 @@ describe('SSLCommerz orders (end to end)', () => {
       'An order paid online is confirmed when its payment arrives. Wait for the payment, or have the customer switch it to cash on delivery.',
     );
     expect((await orderRow(order.id)).status).toBe(OrderStatus.PLACED);
+  });
+
+  describe('the emails about a cash order', () => {
+    it('follow it from received to delivered, in the language of the customer', async () => {
+      await prisma.user.update({
+        where: { email: CUSTOMER_EMAIL },
+        data: { preferredLanguage: 'EN', fullName: 'Aisha Rahman' },
+      });
+      const order = await place('CASH_ON_DELIVERY');
+      const received = await waitForEmailTo(emails, CUSTOMER_EMAIL);
+      expect(received.subject).toBe(`We have your order ${order.orderNumber}`);
+      expect(received.body).toContain('Hello Aisha,');
+      expect(received.body).toContain('- bKash Product, 1 × 1 kg: ৳150.00');
+
+      const staff = await signIn('sslcommerz-ops@barakahbazaar.com.bd', UserRole.OPS);
+      const moveTo = async (status: OrderStatus): Promise<void> => {
+        const moved = await request(app.getHttpServer())
+          .patch(`/api/v1/admin/orders/${order.id}/status`)
+          .set(headers(staff))
+          .send({ status });
+        expect(moved.status).toBe(200);
+      };
+
+      await moveTo(OrderStatus.CONFIRMED);
+      const confirmed = await waitForEmailTo(emails, CUSTOMER_EMAIL, 1);
+      expect(confirmed.subject).toBe(`Order ${order.orderNumber} is confirmed`);
+      expect(confirmed.body).toContain('in cash for when it arrives.');
+
+      // Packing sends no email, so the next one is about the rider.
+      await moveTo(OrderStatus.PICKING);
+      await moveTo(OrderStatus.DISPATCHED);
+      const onTheWay = await waitForEmailTo(emails, CUSTOMER_EMAIL, 2);
+      expect(onTheWay.subject).toBe(`Order ${order.orderNumber} is on the way`);
+      expect(onTheWay.body).toContain('in cash ready.');
+
+      await moveTo(OrderStatus.DELIVERED);
+      const delivered = await waitForEmailTo(emails, CUSTOMER_EMAIL, 3);
+      expect(delivered.subject).toBe(`Order ${order.orderNumber} was delivered`);
+      expect(delivered.body).toContain(
+        '\nhttps://shop.e2e.barakahbazaar.test/en/account/reviews\n',
+      );
+      await settleDetachedWork();
+      expect(emails.sent).toHaveLength(4);
+    });
+
+    it('name the promo code the order used beside what it took off', async () => {
+      await prisma.promotion.create({
+        data: {
+          code: 'EID25',
+          nameEn: 'Eid',
+          type: 'FIXED_AMOUNT',
+          value: 5_000n,
+          startsAt: new Date(Date.now() - MINUTE_MS),
+        },
+      });
+
+      await placeOrder(
+        app,
+        session,
+        { variantId: store.variant.id, quantity: 1 },
+        'CASH_ON_DELIVERY',
+        'EID25',
+      );
+
+      const { body } = await waitForEmailTo(emails, CUSTOMER_EMAIL);
+      expect(body).toContain('\nপ্রোমো কোড EID25: −৳৫০.০০\n');
+      expect(body).toContain('এখানে অনলাইনে পরিশোধ করুন:');
+      expect(body).toContain('/checkout/pay/');
+    });
+
+    it('say how much cash staff gave back, once for each time they did', async () => {
+      const order = await place('CASH_ON_DELIVERY');
+      await prisma.order.update({
+        where: { id: order.id },
+        data: { status: OrderStatus.DELIVERED },
+      });
+      const admin = await signIn('sslcommerz-cash@barakahbazaar.com.bd', UserRole.SUPER_ADMIN);
+      const post = async (path: string, body: object): Promise<void> => {
+        const done = await request(app.getHttpServer())
+          .post(`/api/v1/admin/payments/orders/${order.id}/${path}`)
+          .set(headers(admin))
+          .send(body);
+        expect(done.status).toBe(201);
+      };
+      await post('cash', {});
+      await settleDetachedWork();
+      const before = emails.sent.length;
+
+      await post('refund', { amountPoysha: 5000 });
+      const first = await waitForEmailTo(emails, CUSTOMER_EMAIL, before);
+      await post('refund', { amountPoysha: 2500 });
+      const second = await waitForEmailTo(emails, CUSTOMER_EMAIL, before + 1);
+
+      expect(first.body).toContain('নগদ দেওয়া টাকা থেকে ৳৫০.০০ ফেরত দিয়েছি।');
+      expect(second.body).toContain('নগদ দেওয়া টাকা থেকে ৳২৫.০০ ফেরত দিয়েছি।');
+      await settleDetachedWork();
+      expect(emails.sent).toHaveLength(before + 2);
+    });
+
+    it('never go to an address its owner has not confirmed', async () => {
+      await prisma.user.update({
+        where: { email: CUSTOMER_EMAIL },
+        data: { emailVerifiedAt: null },
+      });
+
+      const order = await place('CASH_ON_DELIVERY');
+      await settleDetachedWork();
+
+      expect(emails.sent).toEqual([]);
+      const rows = await prisma.notification.findMany({ where: { referenceId: order.id } });
+      expect(rows.map(({ channel }) => channel)).toEqual(['SMS']);
+    });
   });
 
   describe('the routes SSLCommerz posts to', () => {
@@ -414,6 +538,320 @@ describe('SSLCommerz orders (end to end)', () => {
       expect(confirmed.note).toBe('Paid online through SSLCommerz.');
     });
 
+    it('emails that it waits for the money, then once that it is confirmed', async () => {
+      const order = await place('SSLCOMMERZ');
+      const waiting = await waitForEmailTo(emails, CUSTOMER_EMAIL);
+      expect(waiting.subject).toBe(`অর্ডার ${order.orderNumber} আপনার পেমেন্টের অপেক্ষায়`);
+      expect(waiting.body).toContain(
+        `\nhttps://shop.e2e.barakahbazaar.test/bn/checkout/pay/${order.id}\n`,
+      );
+
+      const paymentId = await openAttempt(order.id);
+      gateway.scriptQuery(
+        paymentId,
+        completedOutcome('BANK-1', BigInt(order.totalPoysha), order.orderNumber),
+      );
+      // The browser and SSLCommerz's server both report the same payment.
+      expect((await comeBack(paymentId)).status).toBe(303);
+      expect((await notify(signedForm(paymentId))).status).toBe(200);
+      await waitForEmailTo(emails, CUSTOMER_EMAIL, 1);
+      await settleDetachedWork();
+
+      expect(emails.sent.map(({ subject }) => subject)).toEqual([
+        waiting.subject,
+        `অর্ডার ${order.orderNumber} নিশ্চিত হয়েছে`,
+      ]);
+      expect(emails.sent[1]?.body).toContain('আপনার পেমেন্ট পেয়েছি');
+      const rows = await prisma.notification.findMany({
+        where: { referenceId: order.id, channel: 'EMAIL' },
+        orderBy: { createdAt: 'asc' },
+      });
+      expect(rows).toEqual([
+        expect.objectContaining({ templateId: 'order.placed', status: 'SENT' }),
+        expect.objectContaining({ templateId: 'order.confirmed', status: 'SENT' }),
+      ]);
+    });
+
+    it('emails a customer whose payment failed the way back to it, once', async () => {
+      const order = await place('SSLCOMMERZ');
+      await waitForEmailTo(emails, CUSTOMER_EMAIL);
+
+      const failOnce = async (): Promise<void> => {
+        const paymentId = await openAttempt(order.id);
+        gateway.scriptQuery(paymentId, { kind: 'failed', reason: 'declined' });
+        expect((await comeBack(paymentId, 'FAILED')).status).toBe(303);
+      };
+      await failOnce();
+      await failOnce();
+      const failed = await waitForEmailTo(emails, CUSTOMER_EMAIL, 1);
+      await settleDetachedWork();
+
+      expect(failed.subject).toBe(`অর্ডার ${order.orderNumber} এর পেমেন্ট সফল হয়নি`);
+      expect(failed.body).toContain(
+        `\nhttps://shop.e2e.barakahbazaar.test/bn/checkout/pay/${order.id}\n`,
+      );
+      expect(emails.sent).toHaveLength(2);
+    });
+
+    it('emails the customer when the time to pay runs out and the sweep cancels the order', async () => {
+      const order = await place('SSLCOMMERZ');
+      await waitForEmailTo(emails, CUSTOMER_EMAIL);
+      await prisma.stockReservation.updateMany({
+        where: { referenceId: order.id },
+        data: { expiresAt: new Date(Date.now() - MINUTE_MS) },
+      });
+
+      const { ReservationSweeper } =
+        await import('../src/modules/order/reservation-sweeper.service');
+      await app.get(ReservationSweeper).sweep();
+
+      const cancelled = await waitForEmailTo(emails, CUSTOMER_EMAIL, 1);
+      expect((await orderRow(order.id)).status).toBe(OrderStatus.CANCELLED);
+      expect(cancelled.subject).toBe(`অর্ডার ${order.orderNumber} বাতিল হয়েছে`);
+      expect(cancelled.body).toContain('সময়মতো পেমেন্ট পাইনি');
+      const rows = await prisma.notification.findMany({
+        where: { referenceId: order.id, templateId: 'order.cancelled' },
+      });
+      expect(rows.map(({ channel }) => channel).sort((a, b) => a.localeCompare(b))).toEqual([
+        'EMAIL',
+        'SMS',
+      ]);
+    });
+
+    it('emails that the money goes back when the customer cancels a paid order', async () => {
+      const order = await place('SSLCOMMERZ');
+      const paymentId = await openAttempt(order.id);
+      gateway.scriptQuery(
+        paymentId,
+        completedOutcome('BANK-1', BigInt(order.totalPoysha), order.orderNumber),
+      );
+      await comeBack(paymentId);
+      await waitForEmailTo(emails, CUSTOMER_EMAIL, 1);
+
+      const response = await request(app.getHttpServer())
+        .patch(`/api/v1/orders/${order.id}/cancel`)
+        .set(headers())
+        .send({ reason: 'Changed my mind' });
+      expect(response.status).toBeLessThan(300);
+
+      const cancelled = await waitForEmailTo(emails, CUSTOMER_EMAIL, 2);
+      expect(cancelled.body).toContain('আপনার কথামতো অর্ডারটি বাতিল করেছি।');
+      expect(cancelled.body).toContain('আপনার টাকা ফেরত পাঠাচ্ছি');
+      expect(cancelled.body).not.toContain('Changed my mind');
+    });
+
+    describe('for a cash order', () => {
+      let order: Awaited<ReturnType<typeof place>>;
+      let ops: Session;
+
+      const admin = (path: string) => `/api/v1/admin/${path}`;
+      const moveOnly = (status: OrderStatus) =>
+        request(app.getHttpServer())
+          .patch(admin(`orders/${order.id}/status`))
+          .set(headers(ops))
+          .send({ status });
+      /** Staff take the order through each of these, and each has to work. */
+      const moveThrough = async (...statuses: OrderStatus[]): Promise<void> => {
+        for (const status of statuses) {
+          expect((await moveOnly(status)).status).toBe(200);
+        }
+      };
+      const collectCash = () =>
+        request(app.getHttpServer())
+          .post(admin(`payments/orders/${order.id}/cash`))
+          .set(headers(ops))
+          .send({});
+      const paysInFull = (paymentId: string, risky = false): void =>
+        gateway.scriptQuery(paymentId, {
+          ...completedOutcome('BANK-1', BigInt(order.totalPoysha), order.orderNumber),
+          risky,
+        } as CheckoutOutcome);
+      const money = () =>
+        prisma.paymentTransaction.findMany({
+          orderBy: { createdAt: 'asc' },
+          select: { method: true, direction: true, status: true },
+        });
+      const ONLINE_CHARGE = { method: 'SSLCOMMERZ', direction: 'CHARGE', status: 'CAPTURED' };
+      const ONLINE_REFUND = { method: 'SSLCOMMERZ', direction: 'REFUND', status: 'CAPTURED' };
+      const CASH_CHARGE = { method: 'CASH_ON_DELIVERY', direction: 'CHARGE', status: 'CAPTURED' };
+
+      beforeEach(async () => {
+        ops = await signIn('sslcommerz-ops@barakahbazaar.com.bd', UserRole.OPS);
+        order = await place('CASH_ON_DELIVERY');
+      });
+
+      it('changes nothing until the money comes, then confirms it as paid online', async () => {
+        const holdEnds = async (): Promise<Date> =>
+          (await prisma.stockReservation.findFirstOrThrow({ where: { referenceId: order.id } }))
+            .expiresAt;
+        const heldUntil = await holdEnds();
+
+        const paymentId = await openAttempt(order.id);
+        expect(await orderRow(order.id)).toMatchObject({
+          status: 'PLACED',
+          paymentMethod: 'CASH_ON_DELIVERY',
+          paymentStatus: 'PENDING',
+        });
+        expect(await holdEnds()).toEqual(heldUntil);
+
+        paysInFull(paymentId);
+        const back = await comeBack(paymentId);
+
+        expect(back.headers.location).toBe(`${RESULT}?order=${order.orderNumber}&outcome=paid`);
+        expect(await orderRow(order.id)).toMatchObject({
+          status: 'CONFIRMED',
+          paymentMethod: 'SSLCOMMERZ',
+          paymentStatus: 'PAID',
+        });
+        await newSweeper().sweep();
+        expect(await money()).toEqual([ONLINE_CHARGE]);
+      });
+
+      it.each([
+        ['confirmed', [OrderStatus.CONFIRMED], [OrderStatus.PICKING, OrderStatus.DISPATCHED]],
+        ['packed', [OrderStatus.CONFIRMED, OrderStatus.PICKING], [OrderStatus.DISPATCHED]],
+      ] as const)(
+        'is paid while it is being %s, and the rider then has nothing to collect',
+        async (_state, before, after) => {
+          await moveThrough(...before);
+          const paymentId = await openAttempt(order.id);
+          paysInFull(paymentId);
+          await waitForEmailTo(emails, CUSTOMER_EMAIL, 1);
+
+          await comeBack(paymentId);
+
+          expect(await orderRow(order.id)).toMatchObject({
+            status: before.at(-1),
+            paymentMethod: 'SSLCOMMERZ',
+            paymentStatus: 'PAID',
+          });
+          const told = await waitForEmailTo(emails, CUSTOMER_EMAIL, 2);
+          expect(told.subject).toContain(order.orderNumber);
+          expect(told.body).toMatch(/nothing to pay when your order arrives|আর কিছু দিতে হবে না/);
+
+          await moveThrough(...after);
+          const cash = await collectCash();
+          expect(cash.status).toBe(409);
+          expect(cash.body.message).toBe('This order is not paid by cash on delivery.');
+          await newSweeper().sweep();
+          expect(await money()).toEqual([ONLINE_CHARGE]);
+        },
+      );
+
+      it.each([
+        ['failed', { kind: 'failed', reason: 'declined' }],
+        ['cancelled', { kind: 'cancelled', reason: 'backed out' }],
+      ] as const)(
+        'stays a cash order when the payment %s, and the rider collects the cash',
+        async (outcome, answer) => {
+          await moveThrough(OrderStatus.CONFIRMED);
+          const paymentId = await openAttempt(order.id);
+          gateway.scriptQuery(paymentId, answer);
+
+          const back = await comeBack(paymentId, 'FAILED');
+
+          expect(back.headers.location).toContain(`outcome=${outcome}`);
+          expect(await orderRow(order.id)).toMatchObject({
+            status: 'CONFIRMED',
+            paymentMethod: 'CASH_ON_DELIVERY',
+            paymentStatus: 'PENDING',
+          });
+          await moveThrough(OrderStatus.PICKING, OrderStatus.DISPATCHED);
+          expect((await collectCash()).status).toBe(201);
+          expect((await orderRow(order.id)).paymentStatus).toBe('PAID');
+        },
+      );
+
+      it('gets the money back when it comes after the rider set out, and is still paid in cash', async () => {
+        await moveThrough(OrderStatus.CONFIRMED, OrderStatus.PICKING);
+        const paymentId = await openAttempt(order.id);
+        await moveThrough(OrderStatus.DISPATCHED);
+        paysInFull(paymentId);
+
+        const back = await comeBack(paymentId);
+        await settleDetachedWork();
+
+        expect(back.headers.location).toContain('outcome=failed');
+        expect(await money()).toEqual([ONLINE_CHARGE, ONLINE_REFUND]);
+        expect(await orderRow(order.id)).toMatchObject({
+          status: 'DISPATCHED',
+          paymentMethod: 'CASH_ON_DELIVERY',
+          paymentStatus: 'PENDING',
+        });
+        expect((await collectCash()).status).toBe(201);
+      });
+
+      it('gets the money back when it comes after the cash, which stays', async () => {
+        await moveThrough(OrderStatus.CONFIRMED, OrderStatus.PICKING);
+        const paymentId = await openAttempt(order.id);
+        await moveThrough(OrderStatus.DISPATCHED);
+        expect((await collectCash()).status).toBe(201);
+        paysInFull(paymentId);
+
+        await comeBack(paymentId);
+        await settleDetachedWork();
+        await newSweeper().sweep();
+
+        expect(await money()).toEqual([ONLINE_CHARGE, CASH_CHARGE, ONLINE_REFUND]);
+        expect(await orderRow(order.id)).toMatchObject({
+          paymentMethod: 'CASH_ON_DELIVERY',
+          paymentStatus: 'PAID',
+        });
+      });
+
+      it('cannot be paid online once the rider has it', async () => {
+        await moveThrough(OrderStatus.CONFIRMED, OrderStatus.PICKING, OrderStatus.DISPATCHED);
+
+        const started = await request(app.getHttpServer())
+          .post(`/api/v1/orders/${order.id}/payments`)
+          .set(headers());
+
+        expect(started.status).toBe(409);
+        expect(started.body.message).toBe(
+          'The rider is already on the way with this order. Please pay in cash.',
+        );
+        expect(gateway.createCalls).toHaveLength(0);
+      });
+
+      it('is either paid online or sent out for cash when both happen at once, never both', async () => {
+        await moveThrough(OrderStatus.CONFIRMED, OrderStatus.PICKING);
+        const paymentId = await openAttempt(order.id);
+        paysInFull(paymentId);
+
+        const [sent] = await Promise.all([moveOnly(OrderStatus.DISPATCHED), comeBack(paymentId)]);
+        await settleDetachedWork();
+        await newSweeper().sweep();
+
+        expect(sent.status).toBe(200);
+        const { status, paymentMethod } = await orderRow(order.id);
+        expect(status).toBe('DISPATCHED');
+        const paidOnline = paymentMethod === 'SSLCOMMERZ';
+        expect(await money()).toEqual(
+          paidOnline ? [ONLINE_CHARGE] : [ONLINE_CHARGE, ONLINE_REFUND],
+        );
+        expect((await collectCash()).status).toBe(paidOnline ? 409 : 201);
+      });
+
+      it('does not leave with the rider until staff approve a payment SSLCommerz warned about', async () => {
+        await moveThrough(OrderStatus.CONFIRMED, OrderStatus.PICKING);
+        const paymentId = await openAttempt(order.id);
+        paysInFull(paymentId, true);
+        await comeBack(paymentId);
+
+        const waiting = await request(app.getHttpServer())
+          .get(admin('orders?paymentHeld=true'))
+          .set(headers(ops));
+        expect((waiting.body.items as { id: string }[]).map(({ id }) => id)).toEqual([order.id]);
+        expect((await moveOnly(OrderStatus.DISPATCHED)).status).toBe(409);
+
+        const approved = await request(app.getHttpServer())
+          .post(admin(`payments/orders/${order.id}/approval`))
+          .set(headers(ops));
+        expect(approved.status).toBe(200);
+        await moveThrough(OrderStatus.DISPATCHED);
+      });
+    });
+
     describe('that SSLCommerz warned about', () => {
       let order: Awaited<ReturnType<typeof place>>;
       let ops: Session;
@@ -457,7 +895,7 @@ describe('SSLCommerz orders (end to end)', () => {
         const refused = await asStaff(`orders/${order.id}`).move(OrderStatus.PICKING);
         expect(refused.status).toBe(409);
         expect(refused.body.message).toBe(
-          'This payment needs a check before the order is picked. Approve the payment, or cancel the order to refund it.',
+          'This payment needs a check before the order goes any further. Approve the payment, or cancel the order to refund it.',
         );
 
         const approved = await asStaff(approval()).post();
@@ -746,6 +1184,12 @@ describe('SSLCommerz orders (end to end)', () => {
         return { orderId: order.id, total: order.totalPoysha };
       };
 
+      /** Every email that said money went back, once all detached sends are done. */
+      const refundEmails = async (): Promise<{ to: string; body: string }[]> => {
+        await settleDetachedWork();
+        return emails.sent.filter(({ body }) => body.includes('ফেরত দেওয়া টাকা:'));
+      };
+
       const refundRows = (orderId: string) =>
         prisma.paymentTransaction.findMany({ where: { orderId, direction: 'REFUND' } });
 
@@ -786,6 +1230,7 @@ describe('SSLCommerz orders (end to end)', () => {
         await newSweeper().sweep();
         expect(gateway.refundQueryCalls).toEqual(['REF-AUTO']);
         expect(await comingBack(orderId)).toBe(total);
+        expect(await refundEmails()).toEqual([]);
         expect(gateway.refundCalls).toHaveLength(1);
         expect((await orderRow(orderId)).paymentStatus).toBe(PaymentStatus.PAID);
 
@@ -800,6 +1245,22 @@ describe('SSLCommerz orders (end to end)', () => {
         ]);
         expect(await comingBack(orderId)).toBe(0);
         expect((await orderRow(orderId)).paymentStatus).toBe(PaymentStatus.REFUNDED);
+
+        // Told once, when the money really went back, on a row that names the refund.
+        await newSweeper().sweep();
+        const told = await refundEmails();
+        expect(told).toHaveLength(1);
+        expect(told[0].to).toBe(CUSTOMER_EMAIL);
+        expect(told[0].body).toContain('যে কার্ড বা অ্যাকাউন্ট থেকে দিয়েছিলেন');
+        const [refund] = await refundRows(orderId);
+        expect(
+          await prisma.notification.findMany({
+            where: { templateId: 'order.money_returned' },
+            select: { channel: true, status: true, referenceType: true, referenceId: true },
+          }),
+        ).toEqual([
+          { channel: 'EMAIL', status: 'SENT', referenceType: 'Refund', referenceId: refund.id },
+        ]);
       });
 
       it('does the same for a full refund by staff, and refuses a second one meanwhile', async () => {
@@ -840,8 +1301,14 @@ describe('SSLCommerz orders (end to end)', () => {
         await staffRefund(orderId, { amountPoysha: 100 });
         expect(await comingBack(orderId)).toBe(100);
         gateway.scriptRefundProgress('REF-PART', { kind: 'refunded' });
+        expect(await refundEmails()).toEqual([]);
 
         await newSweeper().sweep();
+
+        const told = await refundEmails();
+        expect(told).toHaveLength(1);
+        expect(told[0].body).toContain('ফেরত দেওয়া টাকা: ৳১.০০');
+        expect(told[0].body).toContain('আপনার অর্ডার বাতিল হয়নি। এটি আগের মতোই চলছে।');
 
         expect((await refundRows(orderId))[0].status).toBe(PaymentTransactionStatus.CAPTURED);
         expect((await orderRow(orderId)).paymentStatus).toBe(PaymentStatus.PAID);
@@ -894,6 +1361,18 @@ describe('SSLCommerz orders (end to end)', () => {
 
         expect(gateway.refundCalls).toHaveLength(2);
         expect((await refundRows(orderId))[0].gatewayTransactionId).toBe('REF-2');
+        expect(await refundEmails()).toEqual([]);
+
+        // Turned down again, and this time a person sends the money back at the provider.
+        gateway.scriptRefundProgress('REF-2', { kind: 'refused', reason: 'cancelled there' });
+        await newSweeper().sweep();
+        const [again] = await refundRows(orderId);
+        const settled = await request(app.getHttpServer())
+          .post(`/api/v1/admin/payments/refund-claims/${again.id}/resolve`)
+          .set(headers(admin))
+          .send({ outcome: 'refunded', refundTransactionId: 'BY-HAND-1' });
+        expect(settled.status).toBe(200);
+        expect(await refundEmails()).toHaveLength(1);
       });
     });
 

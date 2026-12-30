@@ -8,6 +8,7 @@ import { EmailSender } from '../../notification/ports/email-sender.port';
 import { AuthConstants, AuthMessages, AuthTokens } from '../auth.constants';
 import { AuthRepository } from '../auth.repository';
 import { codeMatches, isLive } from '../credentials/emailed-credential';
+import { emailLanguageOf } from '../emails/email-links';
 import { buildPhoneChangedEmail } from '../emails/phone-changed-email';
 import {
   PhoneConfirmDto,
@@ -17,6 +18,7 @@ import {
 } from './dto/phone.dto';
 import { PhoneCodeIssuer } from './phone-code.issuer';
 import {
+  PhoneOwner,
   PhoneVerificationRepository,
   VerificationIssueResult,
 } from './phone-verification.repository';
@@ -113,7 +115,7 @@ export class PhoneVerificationService {
       }
 
       // Every link adds a way to sign in, a first one included, so the owner always hears of it.
-      await this.announceLink(user, result.fullName, phone);
+      await this.announceLink(user, result.owner, phone);
       return serviceOk({ phone, phoneVerified: true });
     } catch (error) {
       this.logger.error(
@@ -171,14 +173,15 @@ export class PhoneVerificationService {
   /** Tells the account's email a number was linked. A failure is logged, never surfaced. */
   private async announceLink(
     user: AuthenticatedUser,
-    fullName: string | null,
+    owner: PhoneOwner,
     phone: string,
   ): Promise<void> {
     try {
       await this.email.send(
         buildPhoneChangedEmail({
           to: user.email,
-          fullName: fullName ?? '',
+          fullName: owner.fullName ?? '',
+          language: emailLanguageOf(owner),
           lastDigits: phone.slice(-3),
         }),
       );

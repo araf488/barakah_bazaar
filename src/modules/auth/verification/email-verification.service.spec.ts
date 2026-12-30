@@ -57,8 +57,8 @@ const verificationRow = (
 const extractCredentials = (
   body: string,
 ): { rawToken: string; rawLink: string; rawCode: string } => {
-  const rawLink = /Open this link:\n(.+)/.exec(body)?.[1] ?? '';
-  const rawCode = /Or enter this code in the app:\n(\d+)/.exec(body)?.[1] ?? '';
+  const rawLink = /^http.+token=.+$/m.exec(body)?.[0] ?? '';
+  const rawCode = /^\d{6}$/m.exec(body)?.[0] ?? '';
   return { rawLink, rawToken: rawLink.split('token=')[1] ?? '', rawCode };
 };
 
@@ -146,6 +146,7 @@ describe('EmailVerificationService', () => {
 
       const { rawLink, rawToken } = extractCredentials(email.send.mock.calls[0][0].body as string);
       expect(rawLink).toBe(`http://localhost:3000/en/verify-email?token=${rawToken}`);
+      expect(email.send.mock.calls[0][0].subject).toBe('Confirm your email for Barakah Bazaar');
     });
 
     it('never uses Math.random to generate the code', async () => {
@@ -174,7 +175,7 @@ describe('EmailVerificationService', () => {
   });
 
   describe('verify — by token', () => {
-    it('sets emailVerifiedAt, consumes every live record, and sends the verified email', async () => {
+    it('sets emailVerifiedAt, consumes every live record, and sends the welcome email', async () => {
       repository.findByTokenHash.mockResolvedValue(verificationRow());
 
       const result = await service.verify({ token: 'raw-token' });
@@ -186,7 +187,22 @@ describe('EmailVerificationService', () => {
       expect(users.updateEmailVerifiedAt).toHaveBeenCalledWith('user-1');
       expect(repository.consumeAllForUser).toHaveBeenCalledWith('user-1');
       expect(email.send).toHaveBeenCalledTimes(1);
-      expect(email.send.mock.calls[0][0].to).toBe('shopper@example.com');
+      const welcome = email.send.mock.calls[0][0];
+      expect(welcome.to).toBe('shopper@example.com');
+      expect(welcome.subject).toBe('বারাকাহ বাজারে স্বাগতম');
+      expect(welcome.body).toContain('\nhttp://localhost:3000/bn\n');
+    });
+
+    it('welcomes an English customer in English, to the English shop', async () => {
+      repository.findByTokenHash.mockResolvedValue(
+        verificationRow({ user: userRow({ preferredLanguage: Language.EN }) }),
+      );
+
+      await service.verify({ token: 'raw-token' });
+
+      const welcome = email.send.mock.calls[0][0];
+      expect(welcome.subject).toBe('Welcome to Barakah Bazaar');
+      expect(welcome.body).toContain('\nhttp://localhost:3000/en\n');
     });
 
     it('answers the identical 400 for an unknown, an expired, and an already-consumed record', async () => {

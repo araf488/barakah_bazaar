@@ -44,7 +44,7 @@ describe('PaymentCheck', () => {
     rerender(<PaymentCheck order={{ ...held, paymentHeld: false }} />);
     expect(screen.queryByRole('region')).not.toBeInTheDocument();
     expect(said).toBeInTheDocument();
-    expect(said).toHaveTextContent('Payment approved. The order can be picked now.');
+    expect(said).toHaveTextContent('Payment approved. The order can go on now.');
   });
 
   it('shows why an approval was refused, and keeps the panel', async () => {

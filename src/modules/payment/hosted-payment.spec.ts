@@ -1,4 +1,4 @@
-import { PaymentMethod } from '../../infra/prisma/prisma-client';
+import { OrderStatus, PaymentMethod, PaymentStatus } from '../../infra/prisma/prisma-client';
 import {
   HOSTED_PAYMENTS,
   HOSTED_PAYMENT_METHODS,
@@ -6,6 +6,8 @@ import {
   hostedMethodFor,
   hostedProfileOf,
   isHostedMethod,
+  isInAmountRange,
+  onlineInsteadOfCash,
 } from './hosted-payment';
 
 describe('hosted payments', () => {
@@ -30,6 +32,46 @@ describe('hosted payments', () => {
     ['sslcommerz', 'SSLCOMMERZ'],
   ] as const)('takes, under the %s provider, the method %s', (provider, method) => {
     expect(hostedMethodFor(provider)).toBe(method);
+  });
+
+  it.each([
+    ['SSLCOMMERZ', 999n, false],
+    ['SSLCOMMERZ', 1_000n, true],
+    ['SSLCOMMERZ', 50_000_000n, true],
+    ['SSLCOMMERZ', 50_000_001n, false],
+    ['BKASH', 1n, true],
+  ] as const)('says whether %s takes %s poysha: %s', (method, total, expected) => {
+    expect(isInAmountRange(method, total)).toBe(expected);
+  });
+
+  describe('paying a cash order online instead', () => {
+    const cash = {
+      status: OrderStatus.PLACED,
+      paymentMethod: PaymentMethod.CASH_ON_DELIVERY,
+      paymentStatus: PaymentStatus.PENDING,
+      totalPoysha: 250_000n,
+    };
+
+    it.each([
+      ['PLACED', 'SSLCOMMERZ'],
+      ['CONFIRMED', 'SSLCOMMERZ'],
+      ['PICKING', 'SSLCOMMERZ'],
+      ['DISPATCHED', null],
+      ['DELIVERED', null],
+      ['CANCELLED', null],
+      ['REFUNDED', null],
+    ] as const)('is offered while it is %s as: %s', (status, method) => {
+      expect(onlineInsteadOfCash({ ...cash, status }, 'sslcommerz')).toBe(method);
+    });
+
+    it.each([
+      ['nothing online is on', cash, 'noop'],
+      ['it is paid', { ...cash, paymentStatus: PaymentStatus.PAID }, 'sslcommerz'],
+      ['it is an online order', { ...cash, paymentMethod: PaymentMethod.SSLCOMMERZ }, 'sslcommerz'],
+      ['the provider does not take the amount', { ...cash, totalPoysha: 999n }, 'sslcommerz'],
+    ] as const)('is not offered when %s', (_why, order, provider) => {
+      expect(onlineInsteadOfCash(order, provider)).toBeNull();
+    });
   });
 
   it('keeps the words and the callback route bKash payments have always had', () => {

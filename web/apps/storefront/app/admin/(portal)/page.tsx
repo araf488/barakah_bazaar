@@ -8,6 +8,7 @@ import {
   ProfitSection,
   SalesSection,
 } from '../../../components/admin/dashboard/BusinessSections';
+import { GlanceSection } from '../../../components/admin/dashboard/GlanceSection';
 import { OverviewTabs } from '../../../components/admin/dashboard/OverviewTabs';
 import { QueueSection } from '../../../components/admin/dashboard/QueueSection';
 import { StockSection } from '../../../components/admin/dashboard/StockSection';
@@ -26,6 +27,7 @@ import {
   parseRange,
   parseTab,
 } from '../../../lib/admin/dashboard/query';
+import { SAMPLE_TAB } from '../../../lib/admin/dashboard/sample';
 import { openTab } from '../../../lib/admin/dashboard/rules';
 import { fill } from '../../../lib/admin/plural';
 import { ROLE_LABELS, type StaffRole } from '../../../lib/admin/roles';
@@ -47,6 +49,8 @@ interface OpenTabProps {
 function OpenTab({ tab, role, range, feed, now }: OpenTabProps) {
   const retryHref = overviewHref({ tab, range, feed });
   switch (tab) {
+    case 'glance':
+      return <GlanceSection role={role} now={now} />;
     case 'today':
       return <TodaySections role={role} now={now} retryHref={retryHref} />;
     case 'queue':
@@ -94,7 +98,9 @@ export default async function AdminOverviewPage({
           </p>
         </div>
         <p className="text-sm text-subtle">
-          {fill(UPDATED_COPY, { date: formatToday(now), time: formatTime(now) })}
+          {tab === SAMPLE_TAB
+            ? formatToday(now)
+            : fill(UPDATED_COPY, { date: formatToday(now), time: formatTime(now) })}
         </p>
       </div>
       <OverviewTabs role={user.role} current={tab} range={range} />

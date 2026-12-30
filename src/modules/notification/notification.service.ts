@@ -23,6 +23,7 @@ import {
 import { NotificationRepository } from './notification.repository';
 import { NotificationDto, NotificationListDto, NotificationQueryDto } from './dto/notification.dto';
 import { NotificationMapper } from './notification.mapper';
+import { OrderEmailService } from './order-email.service';
 
 /** Everything needed to tell one customer about one order. */
 export interface OrderNotificationContext {
@@ -51,6 +52,7 @@ export class NotificationService {
     private readonly repository: NotificationRepository,
     private readonly authService: AuthService,
     @Inject(NotificationTokens.SmsGateway) private readonly sms: SmsGateway,
+    private readonly orderEmails: OrderEmailService,
     @InjectPinoLogger(NotificationService.name) private readonly logger: PinoLogger,
   ) {}
 
@@ -69,6 +71,57 @@ export class NotificationService {
       this.logger.error(
         { err: error, orderId: context.orderId, status },
         'Exception occurred in NotificationService.notifyOrderStatus',
+      );
+    }
+
+    // On its own, so a broken SMS gateway does not cost the customer the email. It never throws.
+    await this.orderEmails.announce(status, context.orderId, context.userId);
+  }
+
+  /**
+   * Tells a customer that paying online did not work, by email only. The order keeps its status, so
+   * nothing else would. It never throws.
+   */
+  async notifyPaymentFailed(orderId: string): Promise<void> {
+    try {
+      await this.orderEmails.announcePaymentFailure(orderId);
+    } catch (error) {
+      // The payment is already settled as failed; its caller must be able to say so.
+      this.logger.error(
+        { err: error, orderId },
+        'Exception occurred in NotificationService.notifyPaymentFailed',
+      );
+    }
+  }
+
+  /**
+   * Tells a customer that a cash order already confirmed is now paid online, by email only. The order
+   * keeps its status, so nothing else would. It never throws.
+   */
+  async notifyPaymentReceived(orderId: string): Promise<void> {
+    try {
+      await this.orderEmails.announcePaymentReceived(orderId);
+    } catch (error) {
+      // The payment is already recorded; its caller must be able to say so.
+      this.logger.error(
+        { err: error, orderId },
+        'Exception occurred in NotificationService.notifyPaymentReceived',
+      );
+    }
+  }
+
+  /**
+   * Tells a customer that money went back, by email only. Call it once a refund is finished, never
+   * when it was only asked for. It never throws.
+   */
+  async notifyRefunded(refundId: string): Promise<void> {
+    try {
+      await this.orderEmails.announceRefund(refundId);
+    } catch (error) {
+      // The money is back and recorded; its caller must be able to say so.
+      this.logger.error(
+        { err: error, refundId },
+        'Exception occurred in NotificationService.notifyRefunded',
       );
     }
   }
@@ -183,7 +236,7 @@ export class NotificationService {
   /** One gateway attempt, with the outcome written back to the row. */
   private async deliver(notification: Notification, body: string): Promise<boolean> {
     if (notification.channel !== NotificationChannel.SMS) {
-      // EMAIL and PUSH exist in the enum as seams; no adapter is wired yet.
+      // Order emails are OrderEmailService's; PUSH is a seam with no adapter yet.
       await this.repository.markFailed(
         notification.id,
         NotificationConstants.MaxAttempts,
@@ -209,7 +262,7 @@ export class NotificationService {
     await this.repository.markFailed(
       notification.id,
       notification.attempts,
-      'Gateway did not accept the message',
+      NotificationConstants.NotAccepted,
     );
 
     return false;

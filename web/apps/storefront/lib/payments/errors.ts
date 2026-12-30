@@ -1,6 +1,7 @@
 /** Message keys under `payment.errors`. */
 export type PaymentErrorKey =
-  | 'notOnline'
+  | 'riderHasOrder'
+  | 'amountNotTaken'
   | 'notPayable'
   | 'alreadyPaid'
   | 'windowClosed'
@@ -16,7 +17,8 @@ export type PaymentErrorKey =
 
 /** Every key, for checking a key that arrives in a URL. */
 export const PAYMENT_ERROR_KEYS: readonly PaymentErrorKey[] = [
-  'notOnline',
+  'riderHasOrder',
+  'amountNotTaken',
   'notPayable',
   'alreadyPaid',
   'windowClosed',
@@ -37,7 +39,8 @@ export const PAYMENT_ERROR_KEYS: readonly PaymentErrorKey[] = [
  * or 503, so only the message tells them apart. Checked in order; the first match wins.
  */
 const MESSAGE_FRAGMENTS: ReadonlyArray<readonly [string, PaymentErrorKey]> = [
-  ['not paid online', 'notOnline'],
+  ['rider is already on the way', 'riderHasOrder'],
+  ['does not take an order of this amount', 'amountNotTaken'],
   ['can no longer be paid', 'notPayable'],
   ['already been paid', 'alreadyPaid'],
   ['time to pay for this order has passed', 'windowClosed'],

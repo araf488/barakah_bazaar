@@ -29,7 +29,7 @@ export function HourStrip({ hours, formatValue }: HourStripProps) {
           <div key={hour} className="flex h-full flex-1 items-end px-px">
             <div
               data-mark="column"
-              className="w-full rounded-t bg-brand"
+              className="w-full rounded-t bg-chart-blue"
               style={{ height: `${heightOf(count, top)}%` }}
             />
           </div>

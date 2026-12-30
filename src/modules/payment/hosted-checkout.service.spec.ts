@@ -107,7 +107,12 @@ describe('HostedCheckoutService', () => {
   let claims: Map<string, PaymentTransaction>;
   let orders: { findForUser: jest.Mock; findById: jest.Mock; holdActive: jest.Mock };
   let gateway: jest.Mocked<PaymentGateway>;
-  let notifications: { notifyOrderStatus: jest.Mock };
+  let notifications: {
+    notifyOrderStatus: jest.Mock;
+    notifyPaymentFailed: jest.Mock;
+    notifyPaymentReceived: jest.Mock;
+    notifyRefunded: jest.Mock;
+  };
   let authService: { resolveActiveUserId: jest.Mock };
   let logger: jest.Mocked<PinoLogger>;
   let provider: string;
@@ -197,7 +202,12 @@ describe('HostedCheckoutService', () => {
       queryCheckout: jest.fn(),
       paymentIdFromNotification: jest.fn(),
     };
-    notifications = { notifyOrderStatus: jest.fn().mockResolvedValue(undefined) };
+    notifications = {
+      notifyOrderStatus: jest.fn().mockResolvedValue(undefined),
+      notifyPaymentFailed: jest.fn().mockResolvedValue(undefined),
+      notifyPaymentReceived: jest.fn().mockResolvedValue(undefined),
+      notifyRefunded: jest.fn().mockResolvedValue(undefined),
+    };
     authService = {
       resolveActiveUserId: jest.fn((user: AuthenticatedUser) =>
         Promise.resolve({ ok: true, data: user.userId }),
@@ -488,13 +498,9 @@ describe('HostedCheckoutService', () => {
 
     it.each([
       [
-        'not paid online (checked first)',
-        {
-          paymentMethod: PaymentMethod.CASH_ON_DELIVERY,
-          status: OrderStatus.CANCELLED,
-          paymentStatus: PaymentStatus.PAID,
-        },
-        'This order is not paid online.',
+        'an online one that is confirmed',
+        { status: OrderStatus.CONFIRMED },
+        'This order can no longer be paid.',
       ],
       [
         'no longer PLACED (checked before paid)',
@@ -511,6 +517,105 @@ describe('HostedCheckoutService', () => {
         message,
       });
       expect(gateway.createCheckout).not.toHaveBeenCalled();
+    });
+
+    describe('for a cash order', () => {
+      const cash = (overrides = {}) =>
+        order({ paymentMethod: PaymentMethod.CASH_ON_DELIVERY, ...overrides });
+
+      it.each([
+        [OrderStatus.PLACED, 'bkash', 'BKASH'],
+        [OrderStatus.CONFIRMED, 'sslcommerz', 'SSLCOMMERZ'],
+        [OrderStatus.PICKING, 'sslcommerz', 'SSLCOMMERZ'],
+      ])('opens an attempt while it is %s, by the %s provider', async (status, on, method) => {
+        provider = on;
+        service = build();
+        orders.findForUser.mockResolvedValue(cash({ status }));
+
+        await expect(service.start(customer, 'ord-1')).resolves.toMatchObject({ ok: true });
+        expect(payments.createAttempt).toHaveBeenCalledWith(
+          { orderId: 'ord-1', method, amountPoysha: 250000n, paymentId: 'PAYID-1' },
+          new Date('2026-10-17T10:15:00.000Z'),
+        );
+      });
+
+      it.each([
+        [
+          'the rider has it',
+          { status: OrderStatus.DISPATCHED },
+          'The rider is already on the way with this order. Please pay in cash.',
+        ],
+        [
+          'it was delivered',
+          { status: OrderStatus.DELIVERED },
+          'This order can no longer be paid.',
+        ],
+        [
+          'it was cancelled',
+          { status: OrderStatus.CANCELLED },
+          'This order can no longer be paid.',
+        ],
+        [
+          'it is paid',
+          { status: OrderStatus.CONFIRMED, paymentStatus: PaymentStatus.PAID },
+          'This order has already been paid.',
+        ],
+      ])('answers 409 when %s, and asks nobody for a payment', async (_why, overrides, message) => {
+        orders.findForUser.mockResolvedValue(cash(overrides));
+
+        await expect(service.start(customer, 'ord-1')).resolves.toEqual({
+          ok: false,
+          status: HttpStatus.CONFLICT,
+          message,
+        });
+        expect(gateway.createCheckout).not.toHaveBeenCalled();
+      });
+
+      it('answers 409 when its stock is no longer held, since it may be cancelled any moment', async () => {
+        orders.holdActive.mockResolvedValue(false);
+        orders.findForUser.mockResolvedValue(cash({ status: OrderStatus.CONFIRMED }));
+
+        await expect(service.start(customer, 'ord-1')).resolves.toEqual({
+          ok: false,
+          status: HttpStatus.CONFLICT,
+          message: 'The time to pay for this order has passed.',
+        });
+      });
+
+      it('does not ask about the hold of one being packed, which no sweep cancels', async () => {
+        orders.holdActive.mockResolvedValue(false);
+        orders.findForUser.mockResolvedValue(cash({ status: OrderStatus.PICKING }));
+
+        await expect(service.start(customer, 'ord-1')).resolves.toMatchObject({ ok: true });
+      });
+
+      it('answers 503 when nothing online is on', async () => {
+        provider = 'noop';
+        service = build();
+        orders.findForUser.mockResolvedValue(cash());
+
+        await expect(service.start(customer, 'ord-1')).resolves.toEqual({
+          ok: false,
+          status: HttpStatus.SERVICE_UNAVAILABLE,
+          message: 'Online payment is not available right now.',
+        });
+      });
+
+      it.each([999n, 50_000_001n])(
+        'answers 409 to %s poysha, which SSLCommerz does not take',
+        async (totalPoysha) => {
+          provider = 'sslcommerz';
+          service = build();
+          orders.findForUser.mockResolvedValue(cash({ totalPoysha }));
+
+          await expect(service.start(customer, 'ord-1')).resolves.toEqual({
+            ok: false,
+            status: HttpStatus.CONFLICT,
+            message: 'Online payment does not take an order of this amount.',
+          });
+          expect(gateway.createCheckout).not.toHaveBeenCalled();
+        },
+      );
     });
 
     it('answers 409 when the stock hold has lapsed', async () => {
@@ -637,6 +742,28 @@ describe('HostedCheckoutService', () => {
       expect(payments.findAttemptByPaymentId).toHaveBeenCalledWith('PAYID-1');
     });
 
+    it.each(['failed', 'expired'] as const)('tells the customer of a %s attempt', async (kind) => {
+      await service.settle(attempt(), { kind, reason: 'declined' });
+
+      expect(notifications.notifyPaymentFailed).toHaveBeenCalledTimes(1);
+      expect(notifications.notifyPaymentFailed).toHaveBeenCalledWith('ord-1');
+    });
+
+    it.each([
+      ['the customer cancelled it', 'cancelled', true],
+      ['somebody else closed it first', 'failed', false],
+      ['it could not be closed', 'failed', null],
+    ] as const)('tells nobody when %s', async (_why, kind, closed) => {
+      payments.closeAttempt.mockResolvedValue(closed);
+      payments.findAttemptByPaymentId.mockResolvedValue(
+        attempt({ status: PaymentTransactionStatus.FAILED }),
+      );
+
+      await service.settle(attempt(), { kind, reason: 'x' });
+
+      expect(notifications.notifyPaymentFailed).not.toHaveBeenCalled();
+    });
+
     it('answers null when the close cannot be written', async () => {
       payments.closeAttempt.mockResolvedValue(null);
 
@@ -760,6 +887,20 @@ describe('HostedCheckoutService', () => {
       expect(gateway.refund).not.toHaveBeenCalled();
     });
 
+    it('tells of the money, not of a confirmation again, for a cash order confirmed before', async () => {
+      payments.captureAttempt.mockResolvedValue({
+        kind: 'paid',
+        order: order({ status: OrderStatus.PICKING, paymentStatus: PaymentStatus.PAID }),
+      });
+
+      await expect(service.settle(attempt(), completed())).resolves.toBe('paid');
+
+      expect(notifications.notifyPaymentReceived).toHaveBeenCalledTimes(1);
+      expect(notifications.notifyPaymentReceived).toHaveBeenCalledWith('ord-1');
+      expect(notifications.notifyOrderStatus).not.toHaveBeenCalled();
+      expect(gateway.refund).not.toHaveBeenCalled();
+    });
+
     it('still answers paid when the message cannot be sent', async () => {
       payments.captureAttempt.mockResolvedValue({
         kind: 'confirmed',
@@ -807,6 +948,7 @@ describe('HostedCheckoutService', () => {
         'Automatic online refund failed',
       );
       expect(payments.completeRefund).not.toHaveBeenCalled();
+      expect(notifications.notifyRefunded).not.toHaveBeenCalled();
     });
 
     it('leaves the refund to the sweeper when the owed read fails', async () => {
@@ -1475,6 +1617,8 @@ describe('HostedCheckoutService', () => {
         transactionId: 'TRX-1',
       });
       expect(payments.completeRefund).toHaveBeenCalledWith('claim-1', 'RFD-1', true);
+      expect(notifications.notifyRefunded).toHaveBeenCalledTimes(1);
+      expect(notifications.notifyRefunded).toHaveBeenCalledWith('claim-1');
       expect(payments.claimRefund.mock.invocationCallOrder[0]).toBeLessThan(
         gateway.refund.mock.invocationCallOrder[0],
       );
@@ -1538,6 +1682,7 @@ describe('HostedCheckoutService', () => {
         'Automatic online refund failed',
       );
       expect(payments.completeRefund).not.toHaveBeenCalled();
+      expect(notifications.notifyRefunded).not.toHaveBeenCalled();
 
       gateway.refund.mockResolvedValue(rejected(false));
       await service.refundNow(owed());
@@ -1572,6 +1717,7 @@ describe('HostedCheckoutService', () => {
           { orderId: 'ord-1', chargeId: 'pay-1', claimId: 'claim-1', refundReference: 'RFD-1' },
           'Online refund succeeded but could not be recorded',
         );
+        expect(notifications.notifyRefunded).not.toHaveBeenCalled();
 
         await service.refundNow(owed());
         expect(gateway.refund).toHaveBeenCalledTimes(1);
@@ -1592,6 +1738,8 @@ describe('HostedCheckoutService', () => {
 
         await expect(service.refundNow(owed())).resolves.toBe(true);
         expect(payments.acceptRefund).toHaveBeenCalledWith('claim-1', 'REF-7');
+        // Only once the provider says the money went back.
+        expect(notifications.notifyRefunded).not.toHaveBeenCalled();
         expect(payments.completeRefund).not.toHaveBeenCalled();
         expect(payments.releaseRefundClaim).not.toHaveBeenCalled();
         expect(logger.error).not.toHaveBeenCalled();

@@ -37,9 +37,9 @@ describe('parseTab', () => {
   });
 
   it.each([[undefined], [{}], [{ tab: '' }], [{ tab: 'business' }], [{ tab: 'Sales' }]])(
-    'opens today for %o',
+    'opens the charts for %o',
     (params) => {
-      expect(parseTab(params)).toBe('today');
+      expect(parseTab(params)).toBe('glance');
     },
   );
 
@@ -59,7 +59,8 @@ describe('overviewHref', () => {
   });
 
   it('names the tab, unless it is the one that opens by itself', () => {
-    expect(overviewHref({ tab: 'today' })).toBe('/admin');
+    expect(overviewHref({ tab: 'glance' })).toBe('/admin');
+    expect(overviewHref({ tab: 'today' })).toBe('/admin?tab=today');
     expect(overviewHref({ tab: 'sales' })).toBe('/admin?tab=sales');
     expect(overviewHref({ tab: 'team', range: '7d' })).toBe('/admin?tab=team&range=7d');
   });

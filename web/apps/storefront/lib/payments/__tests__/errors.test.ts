@@ -4,7 +4,8 @@ import { parsePaymentErrorKey, paymentErrorFor } from '../errors';
 
 describe('paymentErrorFor', () => {
   it.each([
-    ['This order is not paid online.', 'notOnline'],
+    ['The rider is already on the way with this order. Please pay in cash.', 'riderHasOrder'],
+    ['Online payment does not take an order of this amount.', 'amountNotTaken'],
     ['This order can no longer be paid.', 'notPayable'],
     ['This order has already been paid.', 'alreadyPaid'],
     ['The time to pay for this order has passed.', 'windowClosed'],
@@ -42,6 +43,8 @@ describe('paymentErrorFor', () => {
 describe('parsePaymentErrorKey', () => {
   it('accepts only its own keys from the address bar', () => {
     expect(parsePaymentErrorKey('gateway')).toBe('gateway');
+    expect(parsePaymentErrorKey('riderHasOrder')).toBe('riderHasOrder');
+    expect(parsePaymentErrorKey('amountNotTaken')).toBe('amountNotTaken');
     expect(parsePaymentErrorKey('<script>')).toBeNull();
     expect(parsePaymentErrorKey(undefined)).toBeNull();
   });

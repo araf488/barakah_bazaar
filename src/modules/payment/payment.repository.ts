@@ -15,6 +15,7 @@ import { AuditLogRepository, AuditLogWriteData } from '../admin/audit-log.reposi
 import { OrderConstants } from '../order/order.constants';
 import { OrderWithDetail, PAYMENT_HELD, orderInclude } from '../order/order.repository';
 import {
+  CASH_PAYABLE_ONLINE,
   HOSTED_PAYMENTS,
   HOSTED_PAYMENT_METHODS,
   HostedPaymentMethod,
@@ -84,12 +85,13 @@ export const ATTEMPT_LIMIT = 'attempt-limit' as const;
 /**
  * How a completed online payment landed.
  *
- * `refund-due` means the money was captured but the order could not take it (cancelled,
- * switched to cash, or already paid by another attempt). The capture is committed with no
- * matching refund row, which is exactly what the reconciliation sweep looks for.
+ * `confirmed` means the payment confirmed the order; `paid` that it paid a cash order staff had
+ * confirmed already. `refund-due` means the money was captured but the order could not take it
+ * (cancelled, out with the rider, or already paid). The capture is committed with no matching refund
+ * row, which is exactly what the reconciliation sweep looks for.
  */
 export type CaptureResult =
-  | { kind: 'confirmed'; order: OrderWithDetail }
+  | { kind: 'confirmed' | 'paid'; order: OrderWithDetail }
   | { kind: 'refund-due'; orderId: string }
   | { kind: 'already-settled' };
 
@@ -152,8 +154,9 @@ const IS_CAPTURABLE = { in: [PaymentTransactionStatus.PENDING, ...CLOSED_STATUSE
 
 /** The order row as read under its lock. Enums come back as text. */
 interface LockedOrderRow {
-  status: string;
-  payment_method: string;
+  status: OrderStatus;
+  payment_method: PaymentMethod;
+  payment_status: PaymentStatus;
 }
 
 interface AttemptCountRow {
@@ -571,12 +574,16 @@ export class PaymentRepository {
    *
    * One transaction. The attempt moves to CAPTURED conditionally, so only one caller ever gets past
    * the first step. An attempt already closed FAILED or CANCELLED is captured too: the customer paid
-   * after we gave up on it, and the provider's word that money moved outweighs ours. The order row is then locked, and the order is confirmed
-   * only when it is still PLACED, still on the attempt's method, and no other online charge was
-   * captured for it. PAID is written with CONFIRMED: the reservation sweeper never cancels a PAID
-   * order. Anything else commits the capture alone and answers `refund-due`.
+   * after we gave up on it, and the provider's word that money moved outweighs ours. The order row is
+   * then locked, and takes the money only when it can (see {@link PaymentRepository.takesPayment})
+   * and no other online charge was captured for it. PAID is written with CONFIRMED: the reservation
+   * sweeper never cancels a PAID order. Anything else commits the capture alone and answers
+   * `refund-due`.
    *
-   * `held` marks the confirmed order as waiting for staff: see {@link approveHold}.
+   * A cash order becomes one paid online by this method in the same write, and not a moment earlier:
+   * a payment that was only started, or that failed, leaves it a cash order.
+   *
+   * `held` marks the paid order as waiting for staff: see {@link approveHold}.
    */
   async captureAttempt(
     id: string,
@@ -606,7 +613,7 @@ export class PaymentRepository {
         }
 
         const attempt = await tx.paymentTransaction.findUniqueOrThrow({ where: { id } });
-        return await PaymentRepository.confirmIfEligible(tx, attempt, held);
+        return await PaymentRepository.payIfEligible(tx, attempt, held);
       });
     } catch (error) {
       // The transaction id is unique: a second row claiming it means this payment was already
@@ -1163,12 +1170,27 @@ export class PaymentRepository {
   }
 
   /**
+   * Whether an order as it stands may keep money by this method: one waiting for exactly that payment,
+   * or a cash order the rider has not taken yet. Cash is only ever collected after that point, so an
+   * order this lets through has none.
+   */
+  private static takesPayment(order: LockedOrderRow, method: PaymentMethod): boolean {
+    if (order.payment_status === PaymentStatus.PAID) {
+      return false;
+    }
+
+    return order.payment_method === PaymentMethod.CASH_ON_DELIVERY
+      ? CASH_PAYABLE_ONLINE.includes(order.status)
+      : order.payment_method === method && order.status === OrderStatus.PLACED;
+  }
+
+  /**
    * The second half of a capture, under the order row lock.
    *
    * `FOR UPDATE` re-reads the latest committed row, so a concurrent cancel or a concurrent
    * capture of another attempt is seen here rather than raced.
    */
-  private static async confirmIfEligible(
+  private static async payIfEligible(
     tx: Prisma.TransactionClient,
     attempt: PaymentTransaction,
     held: boolean,
@@ -1177,10 +1199,11 @@ export class PaymentRepository {
     const refundDue = { kind: 'refund-due', orderId } as const;
 
     const [order] = await tx.$queryRaw<LockedOrderRow[]>`
-      SELECT status::text AS status, payment_method::text AS payment_method
+      SELECT status::text AS status, payment_method::text AS payment_method,
+        payment_status::text AS payment_status
       FROM orders WHERE id = ${orderId}::uuid FOR UPDATE`;
 
-    if (order?.status !== OrderStatus.PLACED || order.payment_method !== attempt.method) {
+    if (!order || !PaymentRepository.takesPayment(order, attempt.method)) {
       return refundDue;
     }
 
@@ -1201,32 +1224,35 @@ export class PaymentRepository {
       return refundDue;
     }
 
-    const confirmed = await tx.order.updateMany({
-      where: { id: orderId, status: OrderStatus.PLACED },
+    const confirms = order.status === OrderStatus.PLACED;
+    const status = confirms ? OrderStatus.CONFIRMED : order.status;
+    const paid = await tx.order.updateMany({
+      where: { id: orderId, status: order.status },
       data: {
-        status: OrderStatus.CONFIRMED,
+        status,
+        paymentMethod: attempt.method,
         paymentStatus: PaymentStatus.PAID,
         ...(held ? { paymentHeldAt: new Date() } : {}),
       },
     });
 
     // Cannot miss under the row lock; checked so a surprise can never confirm half an order.
-    if (confirmed.count === 0) {
+    if (paid.count === 0) {
       return refundDue;
     }
 
     await tx.orderEvent.create({
       data: {
         orderId,
-        fromStatus: OrderStatus.PLACED,
-        toStatus: OrderStatus.CONFIRMED,
+        fromStatus: order.status,
+        toStatus: status,
         actorId: null,
         note: isHostedMethod(attempt.method) ? HOSTED_PAYMENTS[attempt.method].paidNote : null,
       },
     });
 
     return {
-      kind: 'confirmed',
+      kind: confirms ? 'confirmed' : 'paid',
       order: await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude }),
     };
   }

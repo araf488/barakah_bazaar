@@ -63,7 +63,7 @@ describe('OrderRepository', () => {
   };
   let prisma: {
     $transaction: jest.Mock;
-    order: { findMany: jest.Mock };
+    order: { findMany: jest.Mock; findUnique: jest.Mock; findFirst: jest.Mock };
     stockReservation: { count: jest.Mock };
     paymentTransaction: { count: jest.Mock };
     $queryRaw: jest.Mock;
@@ -104,7 +104,7 @@ describe('OrderRepository', () => {
     };
     prisma = {
       $transaction: jest.fn((fn: (client: unknown) => unknown) => fn(tx)),
-      order: { findMany: jest.fn() },
+      order: { findMany: jest.fn(), findUnique: jest.fn(), findFirst: jest.fn() },
       stockReservation: { count: jest.fn() },
       paymentTransaction: { count: jest.fn() },
       $queryRaw: jest.fn(),
@@ -406,6 +406,42 @@ describe('OrderRepository', () => {
       expect(tx.order.updateMany.mock.calls[0][0]).toMatchObject({
         where: { id: 'ord-1', status: OrderStatus.PLACED },
         data: { status: OrderStatus.CONFIRMED },
+      });
+    });
+
+    it.each([
+      [OrderStatus.CONFIRMED, OrderStatus.PICKING],
+      [OrderStatus.PICKING, OrderStatus.DISPATCHED],
+    ])(
+      'does not take an order from %s to %s once its payment is held, even just now',
+      async (from, to) => {
+        tx.order.updateMany.mockResolvedValue({ count: 0 });
+
+        await expect(repository.transition('ord-1', from, to, 'user-1', null)).resolves.toBe(
+          'stale',
+        );
+        expect(tx.order.updateMany.mock.calls[0][0].where).toEqual({
+          id: 'ord-1',
+          status: from,
+          paymentHeldAt: null,
+        });
+      },
+    );
+
+    it('cancels an order whose payment is held', async () => {
+      tx.order.findUniqueOrThrow.mockResolvedValue(cancelled);
+
+      await repository.transition(
+        'ord-1',
+        OrderStatus.CONFIRMED,
+        OrderStatus.CANCELLED,
+        null,
+        null,
+      );
+
+      expect(tx.order.updateMany.mock.calls[0][0].where).toEqual({
+        id: 'ord-1',
+        status: 'CONFIRMED',
       });
     });
 
@@ -786,6 +822,67 @@ describe('OrderRepository', () => {
         expect.objectContaining({ orderId: 'ord-1' }),
         'Exception occurred in OrderRepository.findRefundOnItsWay',
       );
+    });
+  });
+
+  describe('findForEmail', () => {
+    it('reads the order with its lines, the window of its slot and the promo code it used', async () => {
+      const found = { id: 'ord-1', items: [], deliverySlot: null };
+      prisma.order.findUnique.mockResolvedValue(found);
+
+      await expect(repository.findForEmail('ord-1')).resolves.toBe(found);
+      expect(prisma.order.findUnique).toHaveBeenCalledWith({
+        where: { id: 'ord-1' },
+        include: {
+          items: true,
+          deliverySlot: { select: { startMinute: true, endMinute: true } },
+          redemptions: { select: { promotion: { select: { code: true } } } },
+          events: {
+            where: { toStatus: 'CANCELLED' },
+            select: { toStatus: true, actorId: true, note: true },
+          },
+          payments: {
+            where: { id: { in: [] }, direction: 'REFUND', status: 'CAPTURED' },
+            select: { method: true, amountPoysha: true, capturedAt: true },
+          },
+        },
+      });
+    });
+
+    it('tells an order that does not exist from one that could not be read', async () => {
+      prisma.order.findUnique.mockResolvedValueOnce(null);
+      await expect(repository.findForEmail('ord-1')).resolves.toBeUndefined();
+      expect(logger.error).not.toHaveBeenCalled();
+
+      prisma.order.findUnique.mockRejectedValueOnce(new Error('connection reset'));
+      await expect(repository.findForEmail('ord-1')).resolves.toBeNull();
+      expect(logger.error).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('findForRefundEmail', () => {
+    it('reads the order a refund belongs to, with that refund only and only once it is made', async () => {
+      const found = { id: 'ord-1', payments: [{ amountPoysha: 100n }] };
+      prisma.order.findFirst.mockResolvedValue(found);
+
+      await expect(repository.findForRefundEmail('ref-1')).resolves.toBe(found);
+      const [{ where, include }] = prisma.order.findFirst.mock.calls[0];
+      expect(where).toEqual({ payments: { some: { id: 'ref-1' } } });
+      expect(include.payments).toEqual({
+        where: { id: { in: ['ref-1'] }, direction: 'REFUND', status: 'CAPTURED' },
+        select: { method: true, amountPoysha: true, capturedAt: true },
+      });
+      expect(include.items).toBe(true);
+    });
+
+    it('tells a refund that does not exist from one that could not be read', async () => {
+      prisma.order.findFirst.mockResolvedValueOnce(null);
+      await expect(repository.findForRefundEmail('ref-1')).resolves.toBeUndefined();
+      expect(logger.error).not.toHaveBeenCalled();
+
+      prisma.order.findFirst.mockRejectedValueOnce(new Error('connection reset'));
+      await expect(repository.findForRefundEmail('ref-1')).resolves.toBeNull();
+      expect(logger.error).toHaveBeenCalledTimes(1);
     });
   });
 });

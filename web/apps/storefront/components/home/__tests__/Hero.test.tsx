@@ -8,7 +8,7 @@ import { Hero } from '../Hero';
 describe('Hero', () => {
   it('leads with the Bangla headline on a Bangla page', () => {
     renderWithIntl(<Hero />, 'bn');
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('বাংলার সেরাহালাল বাজার।');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('আপন ঘরেরহালাল বাজার।');
   });
 
   it('leads with the English headline on an English page', () => {

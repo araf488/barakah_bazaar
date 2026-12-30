@@ -19,6 +19,7 @@ import {
 import { AdminAuditAction, AdminAuditActions, AdminAuditEntities } from '../admin/admin.constants';
 import { AuditLogWriteData } from '../admin/audit-log.repository';
 import { AuthService } from '../auth/auth.service';
+import { NotificationService } from '../notification/notification.service';
 import { OrderRepository } from '../order/order.repository';
 import { hostedMethodFor, isHostedMethod } from './hosted-payment';
 import {
@@ -84,6 +85,7 @@ export class PaymentService {
     private readonly orders: OrderRepository,
     private readonly authService: AuthService,
     @Inject(PaymentTokens.PaymentGateway) private readonly gateway: PaymentGateway,
+    private readonly notifications: NotificationService,
     @Inject(ConfigService) private readonly config: AppConfigService,
     @InjectPinoLogger(PaymentService.name) private readonly logger: PinoLogger,
   ) {}
@@ -400,6 +402,10 @@ export class PaymentService {
       }),
     );
 
+    if (completed === true) {
+      await this.notifications.notifyRefunded(claim.id);
+    }
+
     return PaymentService.resolved(completed, claim, RefundClaimOutcomes.Refunded, orderRefunded);
   }
 
@@ -612,6 +618,10 @@ export class PaymentService {
         'A staff refund was made but could not be recorded',
       );
       return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, PaymentMessages.Unavailable);
+    }
+
+    if (!accepted) {
+      await this.notifications.notifyRefunded(payment.id);
     }
 
     return serviceOk(PaymentMapper.toDto(payment));

@@ -99,6 +99,7 @@ export const placeOrder = async (
   session: { accessToken: string; deviceId: string },
   line: { variantId: string; quantity: number },
   paymentMethod: PaymentMethod,
+  promotionCode?: string,
 ): Promise<OrderDto> => {
   const headers = authHeaders(session.accessToken, session.deviceId);
   const server = app.getHttpServer();
@@ -119,7 +120,11 @@ export const placeOrder = async (
   const placed = await request(server)
     .post('/api/v1/orders')
     .set(headers)
-    .send({ addressId: address.body.id, paymentMethod });
+    .send({
+      addressId: address.body.id,
+      paymentMethod,
+      ...(promotionCode ? { promotionCode } : {}),
+    });
   expectStatus(placed, 201, 'place the order');
 
   return placed.body as OrderDto;

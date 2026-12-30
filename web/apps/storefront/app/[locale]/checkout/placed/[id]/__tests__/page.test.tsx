@@ -28,12 +28,17 @@ vi.mock('../../../../../../i18n/navigation', async (importOriginal) => ({
 vi.mock('../../../../../../lib/auth/session', () => ({ getCurrentUser: vi.fn() }));
 vi.mock('../../../../../../lib/checkout/getOrder', () => ({ getOrder: vi.fn() }));
 vi.mock('../../../../../../lib/payments/actions', () => ({}));
+vi.mock('../../../../../../lib/payments/methods', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../../../../lib/payments/methods')>()),
+  getPaymentOffer: vi.fn(),
+}));
 
 const { default: OrderPlacedPage } = await import('../page');
 const { OrderItems, OrderTotals } =
   await import('../../../../../../components/orders/OrderContents');
 const { OnlinePayPanel } = await import('../../../../../../components/payments/OnlinePayPanel');
 const { getCurrentUser } = await import('../../../../../../lib/auth/session');
+const { getPaymentOffer } = await import('../../../../../../lib/payments/methods');
 const { getOrder } = await import('../../../../../../lib/checkout/getOrder');
 const { redirect } = await import('../../../../../../i18n/navigation');
 
@@ -59,6 +64,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(getCurrentUser).mockResolvedValue(USER);
   vi.mocked(getOrder).mockResolvedValue(order());
+  vi.mocked(getPaymentOffer).mockResolvedValue({
+    methods: ['CASH_ON_DELIVERY', 'SSLCOMMERZ'],
+    onlineRange: null,
+  });
 });
 
 describe('order placed page', () => {
@@ -120,7 +129,7 @@ describe('order placed page', () => {
       expect(panelOf(tree)).toEqual({
         orderId: 'order-1',
         totalPoysha: 256000,
-        awaiting: true,
+        offer: 'waiting',
         initialError: 'gateway',
       });
       expect(textOf(tree)).not.toContain('t:checkout.placed.payOnDelivery');
@@ -139,13 +148,25 @@ describe('order placed page', () => {
       const tree = elementsOf(await OrderPlacedPage(params()));
 
       expect(textOf(tree)).toContain('t:payment.paidOnline:{"total":"৳2,560.00"}');
-      expect(panelOf(tree)?.awaiting).toBe(false);
+      expect(panelOf(tree)?.offer).toBeNull();
     });
 
-    it('keeps the cash line for a cash order and offers no online payment', async () => {
+    it('keeps the cash line for a cash order, and lets it be paid online instead', async () => {
       const tree = elementsOf(await OrderPlacedPage(params()));
       expect(textOf(tree)).toContain('t:checkout.placed.payOnDelivery');
-      expect(panelOf(tree)?.awaiting).toBe(false);
+      expect(panelOf(tree)?.offer).toBe('insteadOfCash');
+    });
+
+    it('asks for no cash once a cash order is paid or cancelled', async () => {
+      for (const changes of [
+        { status: 'DELIVERED', paymentStatus: 'PAID' },
+        { status: 'CANCELLED' },
+      ] as const) {
+        vi.mocked(getOrder).mockResolvedValue(order(changes));
+        const tree = elementsOf(await OrderPlacedPage(params()));
+        expect(textOf(tree)).not.toContain('t:checkout.placed.payOnDelivery');
+        expect(panelOf(tree)?.offer).toBeNull();
+      }
     });
   });
 });

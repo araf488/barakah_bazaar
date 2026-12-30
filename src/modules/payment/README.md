@@ -68,6 +68,19 @@ Recording cash is an explicit staff `POST /admin/payments/orders/:orderId/cash`,
 effect of marking an order `DELIVERED`: an order can be marked delivered by someone who never
 handled the notes. Cash may only be recorded on a COD order that is `DISPATCHED` or `DELIVERED`.
 
+### Paying a cash order online instead
+
+A customer may pay a cash order online until the rider sets out (`CASH_PAYABLE_ONLINE`: `PLACED`, `CONFIRMED`,
+`PICKING`). The order page and the order emails offer it while an online method is on and takes that amount.
+
+- **Starting changes nothing.** The order becomes one paid online only in the transaction that captures the money
+  (`payIfEligible`): method, `PAID` and, when it was `PLACED`, `CONFIRMED`. The rider then has nothing to collect.
+- **A payment that fails or is left halfway leaves the cash order as it was.** No email goes out about it.
+- **Money that arrives after the rider set out goes back by itself**, as does a second capture. The order stays a
+  cash order, and the automatic refund returns the whole charge.
+- Cash can only be recorded from `DISPATCHED` on, so an order that can still be paid online never has any.
+- The customer gets the order confirmed email, or, when it was confirmed already, the payment received one.
+
 ### Partial amounts
 
 | Situation                                | Ledger       | `orders.payment_status`                                           |
@@ -123,7 +136,7 @@ on delivery or lapse.
 
 ### `POST /orders/:id/payments` — start a payment (customer)
 
-One route for every provider: the order's own method decides. It names no provider, so nothing the
+One route for every provider: the order's own method decides, and a cash order is paid by whichever is on. It names no provider, so nothing the
 storefront calls changes with `PAYMENT_PROVIDER`.
 
 The caller is first resolved with `AuthService.resolveActiveUserId`, like every other order route
@@ -131,12 +144,14 @@ The caller is first resolved with `AuthService.resolveActiveUserId`, like every 
 order, or no order, answers 404 `'Order was not found.'`, the same words as the order routes. Refusals, in
 this order:
 
-1. cash on delivery → 409 `PaymentMessages.NotOnlineOrder`;
-2. not `PLACED` → 409 `OrderNotPayable`;
+1. a cash order that is `DISPATCHED` → 409 `PaymentMessages.RiderHasOrder`;
+2. not `PLACED`, or for a cash order not in `CASH_PAYABLE_ONLINE` → 409 `OrderNotPayable`;
 3. already `PAID` → 409 `AlreadyPaid`;
-4. the stock hold cannot be read → 503 `Unavailable`; it has lapsed → 409 `PaymentWindowClosed`;
-5. the order's method is not the one `PAYMENT_PROVIDER` takes → 503 `OnlinePaymentUnavailable`;
-6. **attempt cap (M-10, R21)**: the order already opened `MaxAttemptsPerOrder` (5) bKash
+4. the stock hold cannot be read → 503 `Unavailable`; it has lapsed → 409 `PaymentWindowClosed`. Not asked of
+   an order being packed, which the reservation sweep leaves alone;
+5. `PAYMENT_PROVIDER` takes nothing online, or not by the order's method → 503 `OnlinePaymentUnavailable`;
+6. the total is outside what the method takes → 409 `AmountNotTakenOnline`;
+7. **attempt cap (M-10, R21)**: the order already opened `MaxAttemptsPerOrder` (5) bKash
    attempts within `AttemptCapWindowHours` (a rolling 24 hours on the **database clock**) →
    409 `TooManyAttempts`; the count cannot be read → 503 `Unavailable`. Counted before bKash is
    called, because every start costs a bKash create call.
@@ -198,8 +213,8 @@ live and that has no captured online charge; otherwise 409 `OrderMessages.Cannot
 failed read → 503. The swap is conditional on `PLACED` + not cash under the order row, so losing a
 race to a capture, a cancel or a second switch is also 409. It moves the hold to 168 hours and
 writes an event with `OrderConstants.SwitchedToCodNote`. It never touches a payment row: an
-attempt still open that later completes is captured and refunded, because the order is no longer
-paid online.
+attempt still open that later completes pays the order after all, like any cash order paid online,
+or is refunded once the rider has set out.
 
 ## Settling what bKash says (`HostedCheckoutService.settle`)
 
@@ -244,6 +259,13 @@ that is ≤ 0 or larger than the charge.
 
 A refund is definitive only on a positive refusal. Anything that might have moved money keeps the
 claim, because releasing it could pay out twice.
+
+### Telling the customer
+
+`NotificationService.notifyRefunded(refundId)` emails the customer, and is called only where a REFUND
+row has just become CAPTURED: `refundNow` when the provider finished at once, the sweep when an accepted
+refund is done, a SUPER_ADMIN settling a claim as refunded, and a staff refund that is not pending, cash
+included. Only the write that made the row CAPTURED tells, so nobody is told twice. It never throws.
 
 ### Refunds the provider only accepts
 
@@ -305,9 +327,10 @@ is deliberate (spec §1 decision 5: no money kept without an order) and is pinne
 
 A gateway may complete a payment with `risky: true`. SSLCommerz does so for `risk_level` 1; bKash gives no such
 warning. The order is confirmed and paid as usual, so the money and the stock are settled, but the capture also
-sets `orders.payment_held_at`. While that is set and the order is `CONFIRMED`:
+sets `orders.payment_held_at`. While that is set and the order is `CONFIRMED`, or `PICKING` when a cash order was paid
+online while it was being packed:
 
-- `PATCH /admin/orders/:id/status` to `PICKING` answers 409 `OrderMessages.PaymentNeedsApproval`;
+- `PATCH /admin/orders/:id/status` to `PICKING` or `DISPATCHED` answers 409 `OrderMessages.PaymentNeedsApproval`;
 - the order reads `paymentHeld: true`, `GET /admin/orders?paymentHeld=true` lists it, and the dashboard counts it
   under `heldPayments` instead of among the orders to send.
 
@@ -326,7 +349,7 @@ rows in the order's **current** payment method (R16):
   already have paid out);
 - **outstanding** (cash) = total − captured + refunded, in cash rows only.
 
-So a bKash capture on an order switched to cash on delivery belongs to the automatic refund
+So a bKash capture that came too late for a cash order belongs to the automatic refund
 alone. It neither pays for the cash order (the rider's cash can still be recorded) nor can be
 handed back as cash (a staff refund on that order sees nothing refundable → 409 `NothingToRefund`).
 

@@ -37,6 +37,7 @@ export const canSee = (section: DashboardSectionKey, role: StaffRole): boolean =
 
 /** What each tab holds. A role has a tab when it may see anything on it. */
 const TAB_SECTIONS: Readonly<Record<OverviewTab, readonly DashboardSectionKey[]>> = {
+  glance: ['today', 'problems', 'sales', 'stock', 'catalog', 'customers', 'newCustomers'],
   today: ['today', 'problems', 'reviews', 'newCustomers'],
   queue: ['today'],
   stock: ['stock'],

@@ -3,8 +3,11 @@ import { describe, expect, it } from 'vitest';
 
 import { BarList } from '../BarList';
 import { ChartTable } from '../ChartTable';
+import { DayLine } from '../DayLine';
+import { Donut } from '../Donut';
 import { HourStrip } from '../HourStrip';
 import { SplitBar } from '../SplitBar';
+import { StackedColumns } from '../StackedColumns';
 import { TrendChart, type TrendStep } from '../TrendChart';
 
 const step = (key: string, value: number, previousValue = 0): TrendStep => ({
@@ -154,5 +157,69 @@ describe('ChartTable', () => {
     ]);
     expect(table.querySelector('tbody th')).toHaveTextContent('28 Dec');
     expect(table.querySelector('tbody td')).toHaveTextContent('12');
+  });
+});
+
+describe('Donut', () => {
+  const part = (key: string, value: number) =>
+    ({ key, label: key, value, colour: 'blue' }) as const;
+
+  it('gives each part its share of the ring, one after the other, with a gap', () => {
+    const { container } = render(<Donut unit="orders" parts={[part('a', 3), part('b', 1)]} />);
+    const [first, second] = marks(container, 'arc');
+    expect(first).toHaveAttribute('stroke-dasharray', '74 26');
+    expect(second).toHaveAttribute('stroke-dasharray', '24 76');
+    expect(second).toHaveAttribute('stroke-dashoffset', '-75');
+    expect(screen.getByText('4')).toBeInTheDocument();
+  });
+
+  it('closes the ring for a single part, and still lists the empty one', () => {
+    const { container } = render(<Donut unit="orders" parts={[part('a', 5), part('b', 0)]} />);
+    expect(marks(container, 'arc')).toHaveLength(1);
+    expect(marks(container, 'arc')[0]).toHaveAttribute('stroke-dasharray', '100 0');
+    expect(screen.getAllByRole('listitem')[1]).toHaveTextContent('b00%');
+  });
+
+  it('draws no ring of nothing', () => {
+    const { container } = render(<Donut unit="orders" parts={[part('a', 0)]} />);
+    expect(marks(container, 'arc')).toHaveLength(0);
+    expect(container.innerHTML).not.toMatch(/NaN|Infinity/);
+  });
+});
+
+describe('StackedColumns', () => {
+  it('makes each column as tall as its total, and tells its parts on hover', () => {
+    const { container } = render(
+      <StackedColumns
+        series={[
+          { key: 'x', label: 'Old', colour: 'blue' },
+          { key: 'y', label: 'New', colour: 'coral' },
+        ]}
+        columns={[
+          { key: 'mon', label: 'Mon', values: [3, 1] },
+          { key: 'tue', label: 'Tue', values: [1, 1] },
+        ]}
+        unit={1}
+        formatTick={String}
+        formatValue={String}
+      />,
+    );
+    const [monday, tuesday] = marks(container, 'column');
+    expect(monday).toHaveStyle({ height: '100%' });
+    expect(tuesday).toHaveStyle({ height: '50%' });
+    expect(monday?.children[0]).toHaveStyle({ flexGrow: 3 });
+    expect(screen.getByText('Mon: 4')).toBeInTheDocument();
+    expect(screen.getByText('Old: 3')).toBeInTheDocument();
+  });
+});
+
+describe('DayLine', () => {
+  it('draws one line from zero, and says each day on hover', () => {
+    const { container } = render(
+      <DayLine labels={['1 Dec', '2 Dec']} values={[5, 10]} colour="teal" formatValue={String} />,
+    );
+    const [, line] = container.querySelectorAll('path');
+    expect(line).toHaveAttribute('d', 'M25 50 L75 0');
+    expect(screen.getByText('2 Dec: 10')).toBeInTheDocument();
   });
 });

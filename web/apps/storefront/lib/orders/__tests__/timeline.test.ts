@@ -116,6 +116,20 @@ describe('buildTimeline', () => {
     ]);
   });
 
+  it('keeps the time a step was reached when a payment arrived during it', () => {
+    const steps = buildTimeline(
+      order({
+        status: 'PICKING',
+        events: [
+          orderEvent('CONFIRMED', CONFIRMED_AT, { fromStatus: 'PLACED' }),
+          orderEvent('PICKING', PICKING_AT, { fromStatus: 'CONFIRMED' }),
+          orderEvent('PICKING', DISPATCHED_AT, { fromStatus: 'PICKING', note: 'Paid' }),
+        ],
+      }),
+    );
+    expect(steps[2]).toEqual({ status: 'PICKING', state: 'current', at: PICKING_AT, note: null });
+  });
+
   it('uses the latest time when a step was reached more than once', () => {
     const steps = buildTimeline(
       order({

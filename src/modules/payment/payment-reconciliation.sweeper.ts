@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { AppConfigService } from '../../config';
 import { PaymentTransaction, PaymentTransactionStatus } from '../../infra/prisma/prisma-client';
+import { NotificationService } from '../notification/notification.service';
 import { HostedCheckoutService } from './hosted-checkout.service';
 import {
   HOSTED_PAYMENTS,
@@ -97,6 +98,7 @@ export class PaymentReconciliationSweeper implements OnModuleInit, OnModuleDestr
     private readonly payments: PaymentRepository,
     private readonly checkout: HostedCheckoutService,
     @Inject(PaymentTokens.PaymentGateway) private readonly gateway: PaymentGateway,
+    private readonly notifications: NotificationService,
     @Inject(ConfigService) private readonly config: AppConfigService,
     @InjectPinoLogger(PaymentReconciliationSweeper.name) private readonly logger: PinoLogger,
   ) {}
@@ -425,7 +427,11 @@ export class PaymentReconciliationSweeper implements OnModuleInit, OnModuleDestr
       false,
     );
 
-    // `false` means another pass or a person finished it first.
+    if (completed === true) {
+      await this.notifications.notifyRefunded(refund.id);
+    }
+
+    // `false` means another pass or a person finished it first, and told the customer.
     return typeof completed === 'boolean' ? 'finished' : 'failed';
   }
 

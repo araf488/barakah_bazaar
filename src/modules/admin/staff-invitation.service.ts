@@ -28,6 +28,7 @@ import {
 } from './admin.constants';
 import { AuditLogWriteData } from './audit-log.repository';
 import { invitationAuditJson } from './staff-invitation.audit';
+import { buildStaffInvitationEmail } from './staff-invitation.email';
 import { StaffInvitationRepository } from './staff-invitation.repository';
 import { hashInvitationToken } from './staff-invitation.token';
 import { StaffInvitationMapper } from './staff-invitation.mapper';
@@ -274,16 +275,14 @@ export class StaffInvitationService {
   /** Sends the email, and surfaces the raw token only while no provider is configured. */
   private async deliver(invitation: StaffInvitation, token: string): Promise<InvitationCreatedDto> {
     const sent = await this.email
-      .send({
-        to: invitation.email,
-        subject: AdminConstants.InvitationEmailSubject,
-        body: formatMessage(
-          AdminConstants.InvitationEmailTemplate,
-          invitation.role,
-          this.acceptLink(token),
-          String(AdminConstants.InvitationValidDays),
-        ),
-      })
+      .send(
+        buildStaffInvitationEmail({
+          to: invitation.email,
+          role: invitation.role,
+          link: this.acceptLink(token),
+          validDays: AdminConstants.InvitationValidDays,
+        }),
+      )
       .catch((error: unknown) => {
         // A send failure does not undo the invitation: it exists, it is auditable, and it can
         // be revoked and reissued. Throwing here would leave a granted-but-unreported row.

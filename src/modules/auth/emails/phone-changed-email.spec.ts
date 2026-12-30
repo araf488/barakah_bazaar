@@ -1,3 +1,4 @@
+import { Language } from '../../../infra/prisma/prisma-client';
 import { buildPhoneChangedEmail } from './phone-changed-email';
 
 describe('buildPhoneChangedEmail', () => {
@@ -5,6 +6,7 @@ describe('buildPhoneChangedEmail', () => {
     to: 'aisha@example.com',
     fullName: 'Aisha Rahman',
     lastDigits: '678',
+    language: Language.EN,
   });
 
   it('addresses the account email with a subject that fits a first link and a change alike', () => {
@@ -37,13 +39,30 @@ describe('buildPhoneChangedEmail', () => {
       to: 'a@example.com',
       fullName: '',
       lastDigits: '678',
+      language: Language.EN,
     });
 
     expect(unnamed.body.startsWith('Hello,')).toBe(true);
   });
 
-  it('carries no link or code', () => {
-    expect(message.body).not.toMatch(/https?:\/\//);
-    expect(message.body).not.toMatch(/\d{6}/);
+  it('says the same in Bangla', () => {
+    const bangla = buildPhoneChangedEmail({
+      to: 'aisha@example.com',
+      fullName: 'আয়েশা রহমান',
+      lastDigits: '678',
+      language: Language.BN,
+    });
+
+    expect(bangla.subject).toBe('আপনার অ্যাকাউন্টে একটি ফোন নম্বর যুক্ত হয়েছে');
+    expect(bangla.body).toContain('যার শেষ অঙ্কগুলো 678।');
+    expect(bangla.body).toContain('পাসওয়ার্ড রিসেট করলে এই নম্বর দিয়ে আর সাইন ইন করা যাবে না।');
+  });
+
+  it('carries no link or code, and asks for no reply', () => {
+    const whole = `${message.body}${message.html ?? ''}`;
+
+    expect(whole).not.toMatch(/https?:\/\//);
+    expect(whole).not.toMatch(/\d{6}/);
+    expect(whole.toLowerCase()).not.toContain('reply');
   });
 });

@@ -62,6 +62,60 @@ describe('NotificationRepository', () => {
     });
   });
 
+  describe('wasRecorded', () => {
+    const message = {
+      channel: 'EMAIL',
+      templateId: 'order.payment_failed',
+      referenceType: 'Order',
+      referenceId: 'ord-1',
+    } as const;
+
+    it.each([
+      [0, false],
+      [1, true],
+    ])('answers for %d rows', async (rows, expected) => {
+      prisma.notification.count.mockResolvedValue(rows);
+
+      expect(await repository.wasRecorded(message)).toBe(expected);
+      expect(prisma.notification.count).toHaveBeenCalledWith({ where: message });
+    });
+
+    it('does not take a failed read for a no', async () => {
+      prisma.notification.count.mockRejectedValue(new Error('down'));
+
+      expect(await repository.wasRecorded(message)).toBeNull();
+      expect(logger.error).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('findEmailReader', () => {
+    it('reads only what decides whether and how a customer is emailed', async () => {
+      const found = { email: 'a@example.com', fullName: 'Aisha' };
+      prisma.user.findUnique.mockResolvedValue(found);
+
+      expect(await repository.findEmailReader('user-1')).toBe(found);
+      expect(prisma.user.findUnique).toHaveBeenCalledWith({
+        where: { id: 'user-1' },
+        select: {
+          email: true,
+          emailVerifiedAt: true,
+          fullName: true,
+          preferredLanguage: true,
+          role: true,
+        },
+      });
+    });
+
+    it('tells an account that is gone from one that could not be read', async () => {
+      prisma.user.findUnique.mockResolvedValueOnce(null);
+      expect(await repository.findEmailReader('user-1')).toBeUndefined();
+
+      prisma.user.findUnique.mockRejectedValueOnce(new Error('down'));
+      expect(await repository.findEmailReader('user-1')).toBeNull();
+      expect(logger.error).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('markSent', () => {
     it('stamps the send time, clears the last error and counts the attempt', async () => {
       prisma.notification.update.mockResolvedValue({});
@@ -120,21 +174,25 @@ describe('NotificationRepository', () => {
   });
 
   describe('findRetryable', () => {
-    it('asks only for messages not yet delivered and not yet out of attempts', async () => {
+    afterEach(() => jest.useRealTimers());
+
+    it('asks for failed messages, and for unsent ones no first attempt can still be busy with', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-12-30T10:00:00.000Z'));
       prisma.notification.findMany.mockResolvedValue([]);
 
       await repository.findRetryable();
 
-      const { where, orderBy, take } = prisma.notification.findMany.mock.calls[0][0] as {
-        where: { status: { in: string[] }; attempts: { lt: number } };
-        orderBy: unknown;
-        take: number;
-      };
-
-      expect(where.status.in).toEqual([NotificationStatus.PENDING, NotificationStatus.FAILED]);
-      expect(where.attempts.lt).toBe(3);
-      expect(orderBy).toEqual({ createdAt: 'asc' });
-      expect(take).toBe(50);
+      expect(prisma.notification.findMany).toHaveBeenCalledWith({
+        where: {
+          attempts: { lt: 3 },
+          OR: [
+            { status: 'FAILED' },
+            { status: 'PENDING', createdAt: { lt: new Date('2026-12-30T09:55:00.000Z') } },
+          ],
+        },
+        orderBy: { createdAt: 'asc' },
+        take: 50,
+      });
     });
 
     it('returns null rather than an empty batch when the read fails', async () => {

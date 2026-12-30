@@ -1,8 +1,15 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { OrderStatus } from '../../infra/prisma/prisma-client';
+import { NotificationService } from '../notification/notification.service';
+import { announcementOf } from './order-announcement';
 import { OrderConstants, OrderMessages } from './order.constants';
-import { OrderRepository, TRANSITION_STALE } from './order.repository';
+import {
+  OrderRepository,
+  OrderWithDetail,
+  StockShortfall,
+  TRANSITION_STALE,
+} from './order.repository';
 
 /**
  * Returns stock held by orders nobody completed.
@@ -26,6 +33,7 @@ export class ReservationSweeper implements OnModuleInit, OnModuleDestroy {
 
   constructor(
     private readonly repository: OrderRepository,
+    private readonly notifications: NotificationService,
     @InjectPinoLogger(ReservationSweeper.name) private readonly logger: PinoLogger,
   ) {}
 
@@ -61,20 +69,9 @@ export class ReservationSweeper implements OnModuleInit, OnModuleDestroy {
       let skipped = 0;
 
       for (const order of stale) {
-        const result = await this.repository.transition(
-          order.id,
-          order.status,
-          OrderStatus.CANCELLED,
-          null,
-          OrderMessages.AbandonedBySweep,
-        );
-
-        if (result === TRANSITION_STALE) {
-          // Someone else moved it first, most likely a payment confirming. Not ours to cancel.
-          skipped += 1;
-        } else if (result) {
-          cancelled += 1;
-        }
+        const result = await this.cancel(order);
+        cancelled += result === 'cancelled' ? 1 : 0;
+        skipped += result === 'skipped' ? 1 : 0;
       }
 
       // Worth info level: a sudden rise here means customers are abandoning checkout, which
@@ -88,5 +85,27 @@ export class ReservationSweeper implements OnModuleInit, OnModuleDestroy {
       // and a failed sweep costs nothing that the next tick cannot recover.
       this.logger.error({ err: error }, 'Exception occurred in ReservationSweeper.sweep');
     }
+  }
+
+  /** Cancels one order and tells its customer, who is not here to see it happen. */
+  private async cancel(order: OrderWithDetail): Promise<'cancelled' | 'skipped' | 'failed'> {
+    const result = await this.repository.transition(
+      order.id,
+      order.status,
+      OrderStatus.CANCELLED,
+      null,
+      OrderMessages.AbandonedBySweep,
+    );
+
+    if (result === TRANSITION_STALE) {
+      // Someone else moved it first, most likely a payment confirming. Not ours to cancel.
+      return 'skipped';
+    }
+    if (result === null || result instanceof StockShortfall) {
+      return 'failed';
+    }
+
+    await this.notifications.notifyOrderStatus(OrderStatus.CANCELLED, announcementOf(result));
+    return 'cancelled';
   }
 }

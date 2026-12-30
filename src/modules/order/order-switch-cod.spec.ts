@@ -1,4 +1,9 @@
-import { OrderStatus, PaymentDirection, PaymentMethod } from '../../infra/prisma/prisma-client';
+import {
+  OrderStatus,
+  PaymentDirection,
+  PaymentMethod,
+  PaymentStatus,
+} from '../../infra/prisma/prisma-client';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { createMockLogger } from '../../../test/support/mocks';
 import { AuditLogRepository } from '../admin/audit-log.repository';
@@ -13,7 +18,7 @@ import { OrderRepository } from './order.repository';
 describe('a bKash attempt that completes after the order switched to cash on delivery', () => {
   const holdUntil = new Date('2026-10-24T10:00:00.000Z');
 
-  let row: { status: OrderStatus; paymentMethod: PaymentMethod };
+  let row: { status: OrderStatus; paymentMethod: PaymentMethod; paymentStatus: PaymentStatus };
   let orderRepository: OrderRepository;
   let paymentRepository: PaymentRepository;
   let chargeUpdates: jest.Mock;
@@ -31,7 +36,11 @@ describe('a bKash attempt that completes after the order switched to cash on del
       });
 
   beforeEach(() => {
-    row = { status: OrderStatus.PLACED, paymentMethod: PaymentMethod.BKASH };
+    row = {
+      status: OrderStatus.PLACED,
+      paymentMethod: PaymentMethod.BKASH,
+      paymentStatus: PaymentStatus.PENDING,
+    };
     chargeUpdates = jest.fn();
     confirmations = jest.fn();
 
@@ -56,15 +65,24 @@ describe('a bKash attempt that completes after the order switched to cash on del
           chargeUpdates(args);
           return Promise.resolve({ count: 1 });
         }),
-        findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'pay-1', orderId: 'ord-1' }),
+        findUniqueOrThrow: jest
+          .fn()
+          .mockResolvedValue({ id: 'pay-1', orderId: 'ord-1', method: PaymentMethod.BKASH }),
         count: jest.fn().mockResolvedValue(0),
       },
       $queryRaw: jest.fn(() =>
-        Promise.resolve([{ status: row.status, payment_method: row.paymentMethod }]),
+        Promise.resolve([
+          {
+            status: row.status,
+            payment_method: row.paymentMethod,
+            payment_status: row.paymentStatus,
+          },
+        ]),
       ),
       order: {
-        updateMany: jest.fn((args: unknown) => {
+        updateMany: jest.fn((args: { data: object }) => {
           confirmations(args);
+          Object.assign(row, args.data);
           return Promise.resolve({ count: 1 });
         }),
         findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'ord-1' }),
@@ -88,13 +106,13 @@ describe('a bKash attempt that completes after the order switched to cash on del
     );
   });
 
-  it('is captured, then answered refund-due: the order stays cash on delivery and PLACED', async () => {
+  it('pays the order after all, which is an online order again', async () => {
     await orderRepository.switchToCod('ord-1', holdUntil);
     expect(row.paymentMethod).toBe(PaymentMethod.CASH_ON_DELIVERY);
 
     await expect(paymentRepository.captureAttempt('pay-1', 'TRX1', false)).resolves.toEqual({
-      kind: 'refund-due',
-      orderId: 'ord-1',
+      kind: 'confirmed',
+      order: { id: 'ord-1' },
     });
 
     expect(chargeUpdates).toHaveBeenCalledWith(
@@ -105,15 +123,36 @@ describe('a bKash attempt that completes after the order switched to cash on del
         }) as object,
       }),
     );
+    expect(row).toEqual({
+      status: OrderStatus.CONFIRMED,
+      paymentMethod: PaymentMethod.BKASH,
+      paymentStatus: PaymentStatus.PAID,
+    });
+  });
+
+  it('is answered refund-due once the rider has set out: the order stays cash on delivery', async () => {
+    await orderRepository.switchToCod('ord-1', holdUntil);
+    row.status = OrderStatus.DISPATCHED;
+
+    await expect(paymentRepository.captureAttempt('pay-1', 'TRX1', false)).resolves.toEqual({
+      kind: 'refund-due',
+      orderId: 'ord-1',
+    });
+
     expect(confirmations).not.toHaveBeenCalled();
     expect(row).toEqual({
-      status: OrderStatus.PLACED,
+      status: OrderStatus.DISPATCHED,
       paymentMethod: PaymentMethod.CASH_ON_DELIVERY,
+      paymentStatus: PaymentStatus.PENDING,
     });
   });
 
   it('has the switch answer stale when the payment confirmed the order first', async () => {
-    row = { status: OrderStatus.CONFIRMED, paymentMethod: PaymentMethod.BKASH };
+    row = {
+      status: OrderStatus.CONFIRMED,
+      paymentMethod: PaymentMethod.BKASH,
+      paymentStatus: PaymentStatus.PAID,
+    };
 
     await expect(orderRepository.switchToCod('ord-1', holdUntil)).resolves.toBe('stale');
     expect(row.paymentMethod).toBe(PaymentMethod.BKASH);

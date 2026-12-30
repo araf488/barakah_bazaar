@@ -104,7 +104,10 @@ export const OrderMessages = {
    */
   NotEnoughInDateTemplate:
     'Only {0} of "{1}" at this hub are in date, too few for this order. Receive fresh stock, or cancel the order.',
-  /** The sweep cancelled an order nobody acted on. */
+  /**
+   * The sweep cancelled an order nobody acted on. Stored on the order's history and matched against by
+   * the cancellation email, so keep the wording.
+   */
   AbandonedBySweep:
     'Cancelled automatically: the order was not confirmed in time and the stock was returned.',
   /**
@@ -121,11 +124,11 @@ export const OrderMessages = {
   UnpaidOnlineOrderCannotBeConfirmed:
     'An order paid online is confirmed when its payment arrives. Wait for the payment, or have the customer switch it to cash on delivery.',
   /**
-   * Returned (409) when staff start picking an order whose payment the provider warned about, and
+   * Returned (409) when staff pick or send out an order whose payment the provider warned about, and
    * nobody has approved it.
    */
   PaymentNeedsApproval:
-    'This payment needs a check before the order is picked. Approve the payment, or cancel the order to refund it.',
+    'This payment needs a check before the order goes any further. Approve the payment, or cancel the order to refund it.',
   /** Returned (409) when an order names an online method that is not switched on. */
   PaymentMethodUnavailable:
     'That payment method is not available right now. Choose cash on delivery.',

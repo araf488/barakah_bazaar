@@ -12,7 +12,8 @@ import { getCurrentUser } from '../../../../../lib/auth/session';
 import type { Order } from '../../../../../lib/checkout/api';
 import { getOrder } from '../../../../../lib/checkout/getOrder';
 import { parsePaymentErrorKey } from '../../../../../lib/payments/errors';
-import { awaitsOnlinePayment, CASH_ON_DELIVERY } from '../../../../../lib/payments/rules';
+import { payOfferFor } from '../../../../../lib/payments/payOffer';
+import { isOnlineMethod, owesCash } from '../../../../../lib/payments/rules';
 import { homeFilterHref } from '../../../../../lib/homeFilter';
 import { orderPath, orderPlacedPath, ROUTES } from '../../../../../lib/routes';
 
@@ -41,10 +42,12 @@ const first = (value: string | string[] | undefined): string | undefined =>
 const paymentLineKey = (
   order: Order,
 ): 'checkout.placed.payOnDelivery' | 'payment.paidOnline' | null => {
-  if (order.paymentMethod === CASH_ON_DELIVERY) {
+  if (owesCash(order)) {
     return 'checkout.placed.payOnDelivery';
   }
-  return order.paymentStatus === 'PAID' ? 'payment.paidOnline' : null;
+  return isOnlineMethod(order.paymentMethod) && order.paymentStatus === 'PAID'
+    ? 'payment.paidOnline'
+    : null;
 };
 
 /**
@@ -68,6 +71,7 @@ export default async function OrderPlacedPage({ params, searchParams }: Props) {
   }
   const total = formatPoysha(order.totalPoysha, appLocale);
   const paymentLine = paymentLineKey(order);
+  const offer = await payOfferFor(order);
 
   return (
     <div className="mx-auto max-w-2xl space-y-8 px-4 py-10 sm:px-6">
@@ -91,7 +95,7 @@ export default async function OrderPlacedPage({ params, searchParams }: Props) {
       <OnlinePayPanel
         orderId={order.id}
         totalPoysha={order.totalPoysha}
-        awaiting={awaitsOnlinePayment(order)}
+        offer={offer}
         initialError={parsePaymentErrorKey(first(search.payment))}
       />
       <section

@@ -81,12 +81,12 @@ describe('HostedCheckoutController', () => {
       checkout.start.mockResolvedValue({
         ok: false,
         status: HttpStatus.CONFLICT,
-        message: 'This order is not paid online.',
+        message: 'This order can no longer be paid.',
       });
 
       await expect(controller.start(customer, ORDER_ID)).rejects.toMatchObject({
         status: 409,
-        message: 'This order is not paid online.',
+        message: 'This order can no longer be paid.',
       });
     });
 

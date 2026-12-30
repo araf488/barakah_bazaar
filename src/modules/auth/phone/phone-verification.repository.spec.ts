@@ -1,6 +1,6 @@
 import { PinoLogger } from 'nestjs-pino';
 import { createMockLogger } from '../../../../test/support/mocks';
-import { Prisma } from '../../../infra/prisma/prisma-client';
+import { Language, Prisma, UserRole } from '../../../infra/prisma/prisma-client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
 import { SessionCachePort } from '../sessions/session-cache.port';
 import { PhoneLimits } from './phone-send-limits';
@@ -13,6 +13,12 @@ const data = {
   codeHash: 'SECRET-HASH-VALUE',
   expiresAt: new Date('2026-10-16T12:05:00.000Z'),
 };
+/** Who `confirm` says to tell about the new number. */
+const OWNER = {
+  fullName: 'Aisha Rahman',
+  preferredLanguage: Language.EN,
+  role: UserRole.CUSTOMER,
+};
 const ACCOUNT_DAILY_LIMIT = 5;
 const sqlOf = (call: unknown[]): string => (call[0] as string[]).join('?');
 const uniqueViolation = () =>
@@ -23,7 +29,7 @@ describe('PhoneVerificationRepository', () => {
     $executeRaw: jest.Mock;
     $queryRaw: jest.Mock;
     phoneVerification: { updateMany: jest.Mock; create: jest.Mock };
-    user: { findUnique: jest.Mock; update: jest.Mock };
+    user: { update: jest.Mock };
   };
   let prisma: {
     $transaction: jest.Mock;
@@ -55,8 +61,7 @@ describe('PhoneVerificationRepository', () => {
         create: jest.fn().mockResolvedValue({}),
       },
       user: {
-        findUnique: jest.fn().mockResolvedValue({ fullName: 'Aisha Rahman' }),
-        update: jest.fn().mockResolvedValue({}),
+        update: jest.fn().mockResolvedValue(OWNER),
       },
     };
     prisma = {
@@ -279,14 +284,10 @@ describe('PhoneVerificationRepository', () => {
   });
 
   describe('confirm', () => {
-    it("spends the code, writes the number and returns the account's name", async () => {
+    it('spends the code, writes the number and returns who to tell', async () => {
       const result = await repository.confirm('v1', 'user-1', data.phone);
 
-      expect(result).toEqual({ kind: 'confirmed', fullName: 'Aisha Rahman' });
-      expect(tx.user.findUnique).toHaveBeenCalledWith({
-        where: { id: 'user-1' },
-        select: { fullName: true },
-      });
+      expect(result).toEqual({ kind: 'confirmed', owner: OWNER });
       expect(tx.phoneVerification.updateMany).toHaveBeenCalledWith({
         where: { id: 'v1', consumedAt: null },
         data: { consumedAt: expect.any(Date) },
@@ -294,22 +295,14 @@ describe('PhoneVerificationRepository', () => {
       expect(tx.user.update).toHaveBeenCalledWith({
         where: { id: 'user-1' },
         data: { phone: '+8801712345678', phoneVerifiedAt: expect.any(Date) },
+        select: { fullName: true, preferredLanguage: true, role: true },
       });
     });
 
-    it('reports a null fullName for an account without a name', async () => {
-      tx.user.findUnique.mockResolvedValue({ fullName: null });
-
-      expect(await repository.confirm('v1', 'user-1', data.phone)).toEqual({
-        kind: 'confirmed',
-        fullName: null,
-      });
-    });
-
-    it('reads the user once, inside the transaction, with no extra query', async () => {
+    it('needs one transaction and one write to the user, and no read', async () => {
       await repository.confirm('v1', 'user-1', data.phone);
 
-      expect(tx.user.findUnique).toHaveBeenCalledTimes(1);
+      expect(tx.user.update).toHaveBeenCalledTimes(1);
       expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     });
 
@@ -355,7 +348,7 @@ describe('PhoneVerificationRepository', () => {
 
       expect(await repository.confirm('v1', 'user-1', data.phone)).toEqual({
         kind: 'confirmed',
-        fullName: 'Aisha Rahman',
+        owner: OWNER,
       });
       expect(logger.warn).toHaveBeenCalledTimes(1);
     });

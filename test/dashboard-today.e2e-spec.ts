@@ -361,6 +361,10 @@ describe('Dashboard today sections (end to end)', () => {
       await prisma.orderEvent.create({
         data: { orderId: order.id, toStatus: status, createdAt: minutesAgo(minutes) },
       });
+      // Paid online a moment ago, which does not make it newly packed.
+      await prisma.orderEvent.create({
+        data: { orderId: order.id, fromStatus: status, toStatus: status, createdAt: minutesAgo(1) },
+      });
     };
 
     const seedMessage = async (status: NotificationStatus, minutes: number) =>
@@ -394,6 +398,7 @@ describe('Dashboard today sections (end to end)', () => {
       await seedMessage('SENT', 60);
       const held = { paymentStatus: 'PAID', paymentHeldAt: minutesAgo(1) } as const;
       await seedOrder({ ...bkash, ...held, status: 'CONFIRMED' });
+      await seedOrder({ ...bkash, ...held, status: 'PICKING' });
       // Cancelled instead of approved: nobody has to look at it any more.
       await seedOrder({ ...bkash, ...held, status: 'CANCELLED' });
       const refunded = await seedOrder({ ...bkash, status: 'CANCELLED', paymentStatus: 'PAID' });
@@ -420,7 +425,7 @@ describe('Dashboard today sections (end to end)', () => {
         dispatchedTooLong: 1,
         failedMessages: 2,
       };
-      expect(ops.body).toEqual({ ...shared, unpaidOnline: 2, heldPayments: 1, stuckRefunds: 1 });
+      expect(ops.body).toEqual({ ...shared, unpaidOnline: 2, heldPayments: 2, stuckRefunds: 1 });
       expect(support.body).toEqual(shared);
     });
   });

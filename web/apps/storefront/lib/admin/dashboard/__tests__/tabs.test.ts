@@ -6,12 +6,23 @@ describe('tabsFor', () => {
   it.each([
     [
       'SUPER_ADMIN',
-      ['today', 'queue', 'stock', 'sales', 'profit', 'products', 'customers', 'team', 'activity'],
+      [
+        'glance',
+        'today',
+        'queue',
+        'stock',
+        'sales',
+        'profit',
+        'products',
+        'customers',
+        'team',
+        'activity',
+      ],
     ],
-    ['OPS', ['today', 'queue', 'sales']],
-    ['WAREHOUSE', ['today', 'queue', 'stock']],
-    ['MARKETING', ['today', 'sales', 'products', 'customers']],
-    ['SUPPORT', ['today']],
+    ['OPS', ['glance', 'today', 'queue', 'sales']],
+    ['WAREHOUSE', ['glance', 'today', 'queue', 'stock']],
+    ['MARKETING', ['glance', 'today', 'sales', 'products', 'customers']],
+    ['SUPPORT', ['glance', 'today']],
   ] as const)('gives %s only the tabs it may see something on', (role, tabs) => {
     expect(tabsFor(role)).toEqual(tabs);
   });
@@ -22,8 +33,8 @@ describe('openTab', () => {
     expect(openTab('sales', 'OPS')).toBe('sales');
   });
 
-  it('opens Today when the role does not have the tab', () => {
-    expect(openTab('team', 'OPS')).toBe('today');
-    expect(openTab('sales', 'WAREHOUSE')).toBe('today');
+  it('opens the charts when the role does not have the tab', () => {
+    expect(openTab('team', 'OPS')).toBe('glance');
+    expect(openTab('sales', 'WAREHOUSE')).toBe('glance');
   });
 });

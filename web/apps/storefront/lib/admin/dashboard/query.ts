@@ -11,6 +11,7 @@ export const RANGE_PARAM = 'range';
 
 /** The parts of the dashboard, in the order of their tabs. Which role has which: `rules.ts`. */
 export const OVERVIEW_TABS = [
+  'glance',
   'today',
   'queue',
   'stock',
@@ -24,7 +25,7 @@ export const OVERVIEW_TABS = [
 export type OverviewTab = (typeof OVERVIEW_TABS)[number];
 
 /** Every role has this one, so it is what opens when no other is asked for. */
-export const DEFAULT_TAB: OverviewTab = 'today';
+export const DEFAULT_TAB: OverviewTab = 'glance';
 
 /** The query parameter carrying the open tab: `/admin?tab=sales`. */
 export const TAB_PARAM = 'tab';

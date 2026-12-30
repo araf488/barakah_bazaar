@@ -42,9 +42,12 @@ import { DeliveryService } from '../delivery/delivery.service';
 import { AppliedDiscount, DiscountBasis, PromotionService } from '../promotion/promotion.service';
 import { NotificationService } from '../notification/notification.service';
 import { CheckoutSources } from './checkout-sources';
+import { announcementOf } from './order-announcement';
 import {
   OrderRepository,
   OrderWithDetail,
+  HOLDABLE_STATUSES,
+  MOVES_A_HOLD_STOPS,
   PAYMENT_HELD,
   PlaceOrderData,
   StockShortfall,
@@ -442,8 +445,9 @@ export class OrderService {
 
   /**
    * A move staff may not make although the state machine allows it: confirming an online
-   * order that is not paid (M-13), which its payment does itself, in the capture; and picking an
-   * order whose payment is held. Every other move is unaffected, cancelling a held order included.
+   * order that is not paid (M-13), which its payment does itself, in the capture; and picking or
+   * sending out an order whose payment is held. Every other move is unaffected, cancelling a held
+   * order included.
    */
   private static staffMoveRefusal(
     order: OrderWithDetail,
@@ -459,14 +463,14 @@ export class OrderService {
       return serviceFail(HttpStatus.CONFLICT, OrderMessages.UnpaidOnlineOrderCannotBeConfirmed);
     }
 
-    return to === OrderStatus.PICKING && OrderService.isPaymentHeld(order)
+    return MOVES_A_HOLD_STOPS.includes(to) && OrderService.isPaymentHeld(order)
       ? serviceFail(HttpStatus.CONFLICT, OrderMessages.PaymentNeedsApproval)
       : null;
   }
 
   /** The same orders as {@link PAYMENT_HELD}, on one already read. */
   private static isPaymentHeld(order: OrderWithDetail): boolean {
-    return order.status === OrderStatus.CONFIRMED && order.paymentHeldAt !== null;
+    return HOLDABLE_STATUSES.includes(order.status) && order.paymentHeldAt !== null;
   }
 
   private async move(
@@ -519,7 +523,7 @@ export class OrderService {
    */
   private async announce(order: OrderWithDetail): Promise<void> {
     try {
-      await this.notifyStatus(order);
+      await this.notifications.notifyOrderStatus(order.status, announcementOf(order));
     } catch (error) {
       // The catch that makes the guarantee real. NotificationService already swallows its own
       // failures, but this method is called from inside placeOrder's try block: without this,
@@ -530,19 +534,6 @@ export class OrderService {
         'Order committed but could not be announced',
       );
     }
-  }
-
-  private async notifyStatus(order: OrderWithDetail): Promise<void> {
-    await this.notifications.notifyOrderStatus(order.status, {
-      userId: order.userId,
-      // The phone snapshotted onto the order, not the account's: the customer chose who
-      // receives this delivery, and that is who should hear about it.
-      phone: order.phone,
-      orderId: order.id,
-      orderNumber: order.orderNumber,
-      recipientName: order.recipientName,
-      totalPoysha: order.totalPoysha,
-    });
   }
 
   private async page(

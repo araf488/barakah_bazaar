@@ -60,7 +60,9 @@ describe('two-step sign-in', () => {
     expect(actions.makeTwoStepOptionalAction).not.toHaveBeenCalled();
     fireEvent.click(within(question).getByRole('button', { name: 'Yes, a password is enough' }));
 
-    expect(await screen.findByText('Two-step sign-in is now optional for staff.')).toHaveFocus();
+    // The focus follows the message a moment after it is drawn.
+    const done = await screen.findByText('Two-step sign-in is now optional for staff.');
+    await waitFor(() => expect(done).toHaveFocus());
     expect(sentTo('makeTwoStepOptionalAction')).toEqual({ updatedAt: '2026-12-29T10:00:00.000Z' });
     expect(actions.requireTwoStepAction).not.toHaveBeenCalled();
   });

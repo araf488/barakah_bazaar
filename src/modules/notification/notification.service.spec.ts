@@ -12,6 +12,7 @@ import { createMockLogger } from '../../../test/support/mocks';
 import { AuthService } from '../auth/auth.service';
 import { SmsGateway } from '../auth/ports/sms-gateway.port';
 import { NotificationRepository } from './notification.repository';
+import { OrderEmailService } from './order-email.service';
 import { NotificationService, OrderNotificationContext } from './notification.service';
 
 const customer: AuthenticatedUser = {
@@ -59,6 +60,12 @@ describe('NotificationService', () => {
   };
   let authService: { resolveActiveUserId: jest.Mock };
   let sms: jest.Mocked<SmsGateway>;
+  let orderEmails: {
+    announce: jest.Mock;
+    announcePaymentFailure: jest.Mock;
+    announcePaymentReceived: jest.Mock;
+    announceRefund: jest.Mock;
+  };
   let logger: jest.Mocked<PinoLogger>;
   let service: NotificationService;
 
@@ -74,11 +81,18 @@ describe('NotificationService', () => {
       resolveActiveUserId: jest.fn().mockResolvedValue({ ok: true, data: 'user-1' }),
     };
     sms = { send: jest.fn().mockResolvedValue(true) };
+    orderEmails = {
+      announce: jest.fn().mockResolvedValue(undefined),
+      announcePaymentFailure: jest.fn().mockResolvedValue(undefined),
+      announcePaymentReceived: jest.fn().mockResolvedValue(undefined),
+      announceRefund: jest.fn().mockResolvedValue(undefined),
+    };
     logger = createMockLogger();
     service = new NotificationService(
       repository as unknown as NotificationRepository,
       authService as unknown as AuthService,
       sms,
+      orderEmails as unknown as OrderEmailService,
       logger,
     );
   });
@@ -189,6 +203,68 @@ describe('NotificationService', () => {
     });
   });
 
+  describe('the email beside the SMS', () => {
+    it('is asked for with the same status and order', async () => {
+      await service.notifyOrderStatus(OrderStatus.CONFIRMED, context());
+
+      expect(orderEmails.announce).toHaveBeenCalledTimes(1);
+      expect(orderEmails.announce).toHaveBeenCalledWith(OrderStatus.CONFIRMED, 'ord-1', 'user-1');
+    });
+
+    it('still goes out when there is no phone, and when the SMS part breaks', async () => {
+      await service.notifyOrderStatus(OrderStatus.PLACED, context({ phone: null }));
+      repository.record.mockRejectedValue(new Error('boom'));
+      await service.notifyOrderStatus(OrderStatus.PLACED, context());
+
+      expect(orderEmails.announce).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('never lets a failed payment email reach the payment that caused it', async () => {
+    orderEmails.announcePaymentFailure.mockRejectedValue(new Error('boom'));
+
+    await expect(service.notifyPaymentFailed('ord-1')).resolves.toBeUndefined();
+    expect(logger.error).toHaveBeenCalled();
+  });
+
+  it('never lets a refund email reach the refund that caused it', async () => {
+    orderEmails.announceRefund.mockRejectedValue(new Error('boom'));
+
+    await expect(service.notifyRefunded('ref-1')).resolves.toBeUndefined();
+    expect(logger.error).toHaveBeenCalled();
+  });
+
+  it('tells of a refund by email only', async () => {
+    await service.notifyRefunded('ref-1');
+
+    expect(orderEmails.announceRefund).toHaveBeenCalledWith('ref-1');
+    expect(repository.record).not.toHaveBeenCalled();
+    expect(sms.send).not.toHaveBeenCalled();
+  });
+
+  it('tells of a payment received by email only', async () => {
+    await service.notifyPaymentReceived('ord-1');
+
+    expect(orderEmails.announcePaymentReceived).toHaveBeenCalledWith('ord-1');
+    expect(repository.record).not.toHaveBeenCalled();
+    expect(sms.send).not.toHaveBeenCalled();
+  });
+
+  it('never lets that email reach the payment that caused it', async () => {
+    orderEmails.announcePaymentReceived.mockRejectedValue(new Error('boom'));
+
+    await expect(service.notifyPaymentReceived('ord-1')).resolves.toBeUndefined();
+    expect(logger.error).toHaveBeenCalled();
+  });
+
+  it('tells of a failed payment by email only', async () => {
+    await service.notifyPaymentFailed('ord-1');
+
+    expect(orderEmails.announcePaymentFailure).toHaveBeenCalledWith('ord-1');
+    expect(repository.record).not.toHaveBeenCalled();
+    expect(sms.send).not.toHaveBeenCalled();
+  });
+
   describe('retry', () => {
     it('re-renders from the template id and sends again', async () => {
       await expect(
@@ -234,7 +310,7 @@ describe('NotificationService', () => {
 
     it('fails a channel that has no adapter rather than pretending it sent', async () => {
       await expect(
-        service.retry(notificationRow({ channel: NotificationChannel.EMAIL }), {
+        service.retry(notificationRow({ channel: NotificationChannel.PUSH }), {
           orderNumber: 'BB-1',
           recipientName: 'Rahim',
           total: '৳1.00',
@@ -242,11 +318,7 @@ describe('NotificationService', () => {
       ).resolves.toBe(false);
 
       expect(sms.send).not.toHaveBeenCalled();
-      expect(repository.markFailed).toHaveBeenCalledWith(
-        'ntf-1',
-        3,
-        'No adapter for channel EMAIL',
-      );
+      expect(repository.markFailed).toHaveBeenCalledWith('ntf-1', 3, 'No adapter for channel PUSH');
     });
   });
 

@@ -40,17 +40,21 @@ export const STAFF_NOTE_MAX_LENGTH = 500;
 /** Longest search the API accepts (`MaxSearchLength`). */
 export const ORDER_SEARCH_MAX_LENGTH = 64;
 
+/** The moves a payment waiting for approval stops (`MOVES_A_HOLD_STOPS` in the API). */
+const STOPPED_BY_A_CHECK: readonly OrderStatus[] = ['PICKING', 'DISPATCHED'];
+
 export type MoveBlock = 'unpaidOnline' | 'paymentHeld' | null;
 
 /**
  * Why a legal move is still refused. Confirming an unpaid online order is: its payment confirms
- * it. So is picking an order whose payment nobody has approved yet.
+ * it. So is picking or sending out an order whose payment nobody has approved yet; one can arrive for a
+ * cash order that is already being packed.
  */
 export const moveBlock = (
   order: Pick<Order, 'status' | 'paymentMethod' | 'paymentStatus' | 'paymentHeld'>,
   to: OrderStatus,
 ): MoveBlock => {
-  if (to === 'PICKING' && order.paymentHeld) {
+  if (order.paymentHeld && STOPPED_BY_A_CHECK.includes(to)) {
     return 'paymentHeld';
   }
   const confirmsUnpaidOnline =

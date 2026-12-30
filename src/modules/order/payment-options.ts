@@ -6,7 +6,12 @@ import { Money } from '../../common/money/money';
 import { ServiceResponse, serviceFail } from '../../common/types/service-response';
 import { AppConfigService } from '../../config';
 import { PaymentMethod } from '../../infra/prisma/prisma-client';
-import { HOSTED_PAYMENTS, hostedMethodFor, isHostedMethod } from '../payment/hosted-payment';
+import {
+  HOSTED_PAYMENTS,
+  hostedMethodFor,
+  isHostedMethod,
+  isInAmountRange,
+} from '../payment/hosted-payment';
 import { OrderMessages } from './order.constants';
 
 /** Which payment methods an order may be placed with, given the provider that is switched on. */
@@ -32,7 +37,7 @@ export class PaymentOptions {
       }
 
       const range = HOSTED_PAYMENTS[method].amountRange;
-      if (range && (totalPoysha < range.minPoysha || totalPoysha > range.maxPoysha)) {
+      if (range && !isInAmountRange(method, totalPoysha)) {
         return serviceFail(
           HttpStatus.CONFLICT,
           formatMessage(

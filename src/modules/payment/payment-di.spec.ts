@@ -157,6 +157,7 @@ describe('payment providers dependency injection', () => {
         { provide: PaymentRepository, useValue: { findPendingAttempts } },
         { provide: HostedCheckoutService, useValue: {} },
         { provide: ConfigService, useValue: config },
+        { provide: NotificationService, useValue: { notifyRefunded: jest.fn() } },
         { provide: PaymentTokens.PaymentGateway, useValue: {} },
         {
           provide: getLoggerToken(PaymentReconciliationSweeper.name),

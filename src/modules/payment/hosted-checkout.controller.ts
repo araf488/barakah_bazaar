@@ -53,7 +53,7 @@ export class HostedCheckoutController {
   @ApiResponse({
     status: HttpStatus.CONFLICT,
     description:
-      'Not paid online, not payable, already paid, the payment window has closed, or the order reached its payment attempt limit',
+      'Not payable, already paid, already with the rider, the payment window has closed, an amount the provider does not take, or the order reached its payment attempt limit',
   })
   @ApiResponse({ status: HttpStatus.TOO_MANY_REQUESTS, description: 'Rate limit exceeded' })
   @ApiResponse({

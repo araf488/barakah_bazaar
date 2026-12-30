@@ -37,7 +37,7 @@ export const MOVE_WARNINGS: Readonly<Partial<Record<OrderStatus, string>>> = {
 export const MOVE_BLOCK_REASONS: Readonly<Record<NonNullable<MoveBlock>, string>> = {
   unpaidOnline:
     'An order paid online is confirmed when its payment arrives. Wait for it, or ask the customer to switch to cash on delivery.',
-  paymentHeld: 'Picking starts once the payment is approved.',
+  paymentHeld: 'The order goes on once the payment is approved.',
 };
 
 export const PAYMENT_METHOD_LABELS: Readonly<Record<PaymentMethod, string>> = {
@@ -91,12 +91,12 @@ export const ORDER_DETAIL_COPY = {
   moved: 'Order updated.',
   checkTitle: 'Check this payment',
   checkWhy:
-    'The payment provider marked this payment as high risk. The customer has paid and the stock is reserved, but the order is not picked until someone approves the payment.',
+    'The payment provider marked this payment as high risk. The customer has paid and the stock is reserved, but the order goes no further until someone approves the payment.',
   checkHow:
     'Look the payment up in the {provider} merchant portal, and call the customer if you are not sure. If it is not genuine, cancel the order: the money is refunded automatically.',
   approve: 'Approve payment',
   approving: 'Approving…',
-  approved: 'Payment approved. The order can be picked now.',
+  approved: 'Payment approved. The order can go on now.',
   items: 'Items',
   quantity: 'Qty {count}',
   subtotal: 'Subtotal',

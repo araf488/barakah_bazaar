@@ -4,6 +4,7 @@ import { Language, NotificationChannel, OrderStatus } from '../../infra/prisma/p
 export const NotificationTokens = {
   /** Reuses the Auth module's SMS port so there is one gateway seam, not two. */
   SmsGateway: 'NOTIFICATION_SMS_GATEWAY',
+  EmailSender: 'NOTIFICATION_EMAIL_SENDER',
 } as const;
 
 export const NotificationConstants = {
@@ -16,6 +17,13 @@ export const NotificationConstants = {
   MaxAttempts: 3,
   /** How often the retry sweep looks for messages still owed an attempt. */
   RetryIntervalMinutes: 5,
+  /**
+   * How old a message never attempted must be before the sweep takes it. An email is sent while its
+   * caller moves on, and a sweep passing at that moment would send it a second time.
+   */
+  PendingGraceMs: 5 * 60_000,
+  /** Kept as `lastError` when a provider turned a message away without saying why. */
+  NotAccepted: 'Gateway did not accept the message',
   /** Ceiling on one sweep, so a backlog is drained steadily rather than in one long lock. */
   RetryBatchSize: 50,
   /** Longest gateway error text kept. Enough to diagnose, short of storing a response body. */
@@ -27,6 +35,8 @@ export const NotificationConstants = {
   RouteBase: 'notifications',
   /** What `referenceType` holds for an order-driven message. */
   OrderReference: 'Order',
+  /** What it holds for a message about one refund: `referenceId` is then the refund's ledger row. */
+  RefundReference: 'Refund',
 } as const;
 
 export const NotificationMessages = {
@@ -47,6 +57,13 @@ export const NotificationTemplates = {
   OrderDelivered: 'order.delivered',
   OrderCancelled: 'order.cancelled',
   OrderRefunded: 'order.refunded',
+} as const;
+
+/** Templates with no SMS beside them, because no order status goes with them. */
+export const EmailOnlyTemplates = {
+  PaymentFailed: 'order.payment_failed',
+  PaymentReceived: 'order.payment_received',
+  MoneyReturned: 'order.money_returned',
 } as const;
 
 export type NotificationTemplateId =

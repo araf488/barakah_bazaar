@@ -9,6 +9,7 @@ import { OrderRepository } from '../order/order.repository';
 import { NotificationRetryService } from './notification-retry.service';
 import { NotificationRepository } from './notification.repository';
 import { NotificationService } from './notification.service';
+import { OrderEmailService } from './order-email.service';
 
 const pendingRow = (overrides = {}) => ({
   id: 'ntf-1',
@@ -31,6 +32,7 @@ const pendingRow = (overrides = {}) => ({
 describe('NotificationRetryService', () => {
   let repository: { findRetryable: jest.Mock };
   let notifications: { retry: jest.Mock };
+  let orderEmails: { retry: jest.Mock };
   let orders: { findById: jest.Mock };
   let logger: jest.Mocked<PinoLogger>;
   let sweeper: NotificationRetryService;
@@ -38,6 +40,7 @@ describe('NotificationRetryService', () => {
   beforeEach(() => {
     repository = { findRetryable: jest.fn() };
     notifications = { retry: jest.fn().mockResolvedValue(true) };
+    orderEmails = { retry: jest.fn().mockResolvedValue(true) };
     orders = {
       findById: jest.fn().mockResolvedValue({
         orderNumber: 'BB-20260830-000042',
@@ -49,6 +52,7 @@ describe('NotificationRetryService', () => {
     sweeper = new NotificationRetryService(
       repository as unknown as NotificationRepository,
       notifications as unknown as NotificationService,
+      orderEmails as unknown as OrderEmailService,
       orders as unknown as OrderRepository,
       logger,
     );
@@ -77,6 +81,21 @@ describe('NotificationRetryService', () => {
       recipientName: 'Karim Mia',
       total: '৳9,999.00',
     });
+  });
+
+  it('hands an email to the email service, and an SMS to the other', async () => {
+    const emailRow = pendingRow({ id: 'ntf-2', channel: NotificationChannel.EMAIL });
+    repository.findRetryable.mockResolvedValue([pendingRow(), emailRow]);
+
+    await sweeper.sweep();
+
+    expect(orderEmails.retry).toHaveBeenCalledTimes(1);
+    expect(orderEmails.retry).toHaveBeenCalledWith(emailRow);
+    expect(notifications.retry).toHaveBeenCalledTimes(1);
+    expect(logger.info).toHaveBeenCalledWith(
+      { examined: 2, sent: 2 },
+      'Retried pending notifications',
+    );
   });
 
   it('does nothing when nothing is pending', async () => {
