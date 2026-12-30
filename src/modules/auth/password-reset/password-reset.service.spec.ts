@@ -2,7 +2,7 @@ import { HttpStatus } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { PinoLogger } from 'nestjs-pino';
 import { createMockConfig, createMockLogger } from '../../../../test/support/mocks';
-import { User, UserRole } from '../../../infra/prisma/prisma-client';
+import { Language, User, UserRole } from '../../../infra/prisma/prisma-client';
 import { AuthRepository } from '../auth.repository';
 import * as codeCompare from '../credentials/emailed-credential';
 import { PasswordUpdater } from '../passwords/password-updater';
@@ -32,6 +32,7 @@ const makeUser = (overrides: Record<string, unknown> = {}): User =>
     // eslint-disable-next-line sonarjs/no-hardcoded-passwords -- a fixture hash, not a credential
     passwordHash: 'scrypt$hash',
     role: UserRole.CUSTOMER,
+    preferredLanguage: Language.BN,
     isActive: true,
     emailVerifiedAt: null,
     ...overrides,
@@ -157,13 +158,26 @@ describe('PasswordResetService', () => {
       const sent = email.send.mock.calls[0][0];
       const { link, token, code } = extractCredentials(sent.body as string);
 
-      expect(link).toBe(`http://localhost:3000/reset-password?token=${token}`);
+      expect(link).toBe(`http://localhost:3000/bn/reset-password?token=${token}`);
       expect(Buffer.from(token, 'base64url')).toHaveLength(32);
       expect(code).toMatch(/^\d{6}$/);
       expect(stored.tokenHash).toBe(sha256(token));
       expect(stored.codeHash).toBe(sha256(code));
       expect(stored.tokenHash).not.toBe(token);
       expect(stored.codeHash).not.toBe(code);
+    });
+
+    it.each([
+      ['an English customer', { preferredLanguage: Language.EN }],
+      ['a staff member, whose portal is English only', { role: UserRole.OPS }],
+    ])('links %s to the English page', async (_who, overrides) => {
+      users.findByEmail.mockResolvedValue(makeUser(overrides));
+
+      await service.request('shopper@example.com');
+      await flushBackground();
+
+      const { link, token } = extractCredentials(email.send.mock.calls[0][0].body as string);
+      expect(link).toBe(`http://localhost:3000/en/reset-password?token=${token}`);
     });
 
     it('expires the credential one hour out, not twenty-four', async () => {

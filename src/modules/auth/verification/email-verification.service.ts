@@ -16,6 +16,7 @@ import {
   isLive,
   withinCooldown,
 } from '../credentials/emailed-credential';
+import { buildEmailLink } from '../emails/email-links';
 import { buildVerificationEmail, buildVerifiedEmail } from '../emails/verification-emails';
 import {
   EmailVerificationRepository,
@@ -90,7 +91,12 @@ export class EmailVerificationService {
         buildVerificationEmail({
           to: created.email,
           fullName: user.fullName ?? '',
-          link: `${baseUrl}/verify-email?token=${token}`,
+          link: buildEmailLink({
+            baseUrl,
+            path: AuthConstants.EmailVerificationLinkPath,
+            token,
+            reader: user,
+          }),
           code,
           ttlHours,
         }),

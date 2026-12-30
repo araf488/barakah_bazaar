@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { authErrorFor } from '../errors';
+import { authErrorFor, emailedProofErrorFor } from '../errors';
 
 describe('authErrorFor', () => {
   it.each([
@@ -13,5 +13,17 @@ describe('authErrorFor', () => {
     [503, 'unavailable'],
   ])('maps %i to %s', (status, key) => {
     expect(authErrorFor(status)).toBe(key);
+  });
+});
+
+describe('emailedProofErrorFor', () => {
+  it.each([
+    [400, true, 'expired'],
+    [400, false, 'codeRefused'],
+    [410, false, 'expired'],
+    [429, true, 'tooMany'],
+    [0, false, 'unavailable'],
+  ])('maps %i, by link %s, to %s', (status, byLink, key) => {
+    expect(emailedProofErrorFor(status, byLink)).toBe(key);
   });
 });

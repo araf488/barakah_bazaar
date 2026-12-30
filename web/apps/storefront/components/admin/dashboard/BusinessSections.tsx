@@ -10,15 +10,15 @@ import {
   type Sales,
 } from '../../../lib/admin/dashboard/api';
 import {
-  BUSINESS_COPY,
   CATALOG_COPY,
   CUSTOMERS_COPY,
+  OVERVIEW_TABS_COPY,
   PROFIT_COPY,
   PROMOTIONS_CARD_COPY,
   RANGE_COPY,
   SALES_COPY,
 } from '../../../lib/admin/dashboard/copy';
-import type { DashboardRange, FeedQuery } from '../../../lib/admin/dashboard/query';
+import type { DashboardRange, OverviewTab } from '../../../lib/admin/dashboard/query';
 import { canSee } from '../../../lib/admin/dashboard/rules';
 import type { Loaded } from '../../../lib/admin/orders/api';
 import type { StaffRole } from '../../../lib/admin/roles';
@@ -30,6 +30,7 @@ import { HoursCard } from './HoursCard';
 import { KpiRow } from './KpiRow';
 import { NewCustomersSection } from './NewCustomersCard';
 import { NotSellingCard } from './NotSellingCard';
+import { OverviewHeading } from './OverviewHeading';
 import { PaymentSplitCard } from './PaymentSplitCard';
 import { ProfitCard } from './ProfitCard';
 import { PromotionsCard } from './PromotionsCard';
@@ -40,7 +41,8 @@ import { SectionError } from './SectionError';
 import { SectionSkeleton } from './SectionSkeleton';
 import { TopProductsCard } from './TopProductsCard';
 
-const TITLE_ID = 'business-title';
+/** The tabs whose figures stand beside those of the period before. */
+const COMPARED: readonly OverviewTab[] = ['sales', 'products'];
 const CARD = 'rounded-2xl border border-border bg-white p-4 sm:p-5';
 const SKELETON_ROWS = {
   figures: 2,
@@ -151,66 +153,38 @@ interface BusinessProps {
   retryHref: string;
 }
 
-/** Promo codes and profit beside the people who order, each card loading on its own. */
-function PeopleAndPromotions({ role, range, now, retryHref }: BusinessProps) {
+/** One tab that reports on a period of the reader's choosing. */
+function PeriodSection({
+  tab,
+  range,
+  children,
+}: {
+  tab: OverviewTab;
+  range: DashboardRange;
+  children: ReactNode;
+}) {
+  const titleId = `${tab}-title`;
+  const { caption, current } = RANGE_COPY[range];
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-2">
-      <div className="min-w-0 space-y-4">
-        {canSee('promotions', role) ? (
-          <DashboardSection
-            title={PROMOTIONS_CARD_COPY.title}
-            what={PROMOTIONS_CARD_COPY.what}
-            load={() => getPromotionReport(range)}
-            retryHref={retryHref}
-            skeletonRows={SKELETON_ROWS.promotions}
-          >
-            {(report) => <PromotionsCard report={report} />}
-          </DashboardSection>
-        ) : null}
-        {canSee('profit', role) ? (
-          <DashboardSection
-            title={PROFIT_COPY.title}
-            what={PROFIT_COPY.what}
-            load={() => getProfit(range)}
-            retryHref={retryHref}
-            skeletonRows={SKELETON_ROWS.profit}
-          >
-            {(report) => <ProfitCard report={report} />}
-          </DashboardSection>
-        ) : null}
-      </div>
-      <div className="min-w-0 space-y-4">
-        <DashboardSection
-          title={CUSTOMERS_COPY.title}
-          what={CUSTOMERS_COPY.what}
-          load={() => getCustomerReport(range)}
-          retryHref={retryHref}
-          skeletonRows={SKELETON_ROWS.customers}
-        >
-          {(report) => <CustomersCard report={report} />}
-        </DashboardSection>
-        {canSee('newCustomers', role) ? (
-          <NewCustomersSection now={now} retryHref={retryHref} />
-        ) : null}
-      </div>
-    </div>
+    <section aria-labelledby={titleId} className="space-y-4">
+      <OverviewHeading
+        id={titleId}
+        title={OVERVIEW_TABS_COPY[tab]}
+        caption={COMPARED.includes(tab) ? caption : current}
+      >
+        <RangePicker tab={tab} range={range} />
+      </OverviewHeading>
+      {children}
+    </section>
   );
 }
 
-/** "How is the business doing", over a period of the reader's choosing. */
-export function BusinessSections({ feed, ...props }: BusinessProps & { feed: FeedQuery }) {
-  const { role, range, retryHref } = props;
+type ReportProps = Pick<BusinessProps, 'range' | 'retryHref'>;
+
+/** "How is the business doing". */
+export function SalesSection({ range, retryHref }: ReportProps) {
   return (
-    <section aria-labelledby={TITLE_ID} className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-        <div className="min-w-0">
-          <h2 id={TITLE_ID} className="font-display text-xl font-semibold text-ink">
-            {BUSINESS_COPY.title}
-          </h2>
-          <p className="text-sm text-subtle">{RANGE_COPY[range].caption}</p>
-        </div>
-        <RangePicker range={range} feed={feed} />
-      </div>
+    <PeriodSection tab="sales" range={range}>
       <Suspense
         fallback={
           <div className="space-y-4">
@@ -223,19 +197,74 @@ export function BusinessSections({ feed, ...props }: BusinessProps & { feed: Fee
           {(sales) => <SalesCards sales={sales} />}
         </CardsBody>
       </Suspense>
-      {canSee('catalog', role) ? (
-        <Suspense fallback={<CardsSkeleton />}>
-          <CardsBody
-            what={CATALOG_COPY.what}
-            range={range}
+    </PeriodSection>
+  );
+}
+
+/** "What is left of it", for the owner. */
+export function ProfitSection({ range, retryHref }: ReportProps) {
+  return (
+    <PeriodSection tab="profit" range={range}>
+      <DashboardSection
+        title={PROFIT_COPY.title}
+        what={PROFIT_COPY.what}
+        load={() => getProfit(range)}
+        retryHref={retryHref}
+        skeletonRows={SKELETON_ROWS.profit}
+      >
+        {(report) => <ProfitCard report={report} />}
+      </DashboardSection>
+    </PeriodSection>
+  );
+}
+
+/** "What should we stock more, or less, of". */
+export function ProductsSection({ range, retryHref }: ReportProps) {
+  return (
+    <PeriodSection tab="products" range={range}>
+      <Suspense fallback={<CardsSkeleton />}>
+        <CardsBody
+          what={CATALOG_COPY.what}
+          range={range}
+          retryHref={retryHref}
+          load={getCatalogReport}
+        >
+          {(report) => <CatalogCards report={report} />}
+        </CardsBody>
+      </Suspense>
+    </PeriodSection>
+  );
+}
+
+/** "Who buys, and what brings them back": the people who order beside the promo codes they use. */
+export function CustomersSection({ role, range, now, retryHref }: BusinessProps) {
+  return (
+    <PeriodSection tab="customers" range={range}>
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <DashboardSection
+          title={CUSTOMERS_COPY.title}
+          what={CUSTOMERS_COPY.what}
+          load={() => getCustomerReport(range)}
+          retryHref={retryHref}
+          skeletonRows={SKELETON_ROWS.customers}
+        >
+          {(report) => <CustomersCard report={report} />}
+        </DashboardSection>
+        <div className="min-w-0 space-y-4">
+          <DashboardSection
+            title={PROMOTIONS_CARD_COPY.title}
+            what={PROMOTIONS_CARD_COPY.what}
+            load={() => getPromotionReport(range)}
             retryHref={retryHref}
-            load={getCatalogReport}
+            skeletonRows={SKELETON_ROWS.promotions}
           >
-            {(report) => <CatalogCards report={report} />}
-          </CardsBody>
-        </Suspense>
-      ) : null}
-      {canSee('customers', role) ? <PeopleAndPromotions {...props} /> : null}
-    </section>
+            {(report) => <PromotionsCard report={report} />}
+          </DashboardSection>
+          {canSee('newCustomers', role) ? (
+            <NewCustomersSection now={now} retryHref={retryHref} />
+          ) : null}
+        </div>
+      </div>
+    </PeriodSection>
   );
 }

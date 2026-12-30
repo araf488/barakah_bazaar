@@ -275,11 +275,16 @@ describe('verifyEmailAction', () => {
     expect(authApi.verifyEmail).toHaveBeenCalledWith(CALLER, { email: 'a@b.co', code: '123456' });
   });
 
-  it('says an expired link has expired', async () => {
-    vi.mocked(authApi.verifyEmail).mockResolvedValue({ ok: false, status: 410 });
-    await expect(actions.verifyEmailAction(IDLE, form({ token: 'old' }))).resolves.toEqual({
+  it.each([
+    [{ token: 'old' }, 410, 'expired'],
+    [{ token: 'used' }, 400, 'expired'],
+    [{ email: 'a@b.co', code: '123456' }, 400, 'codeRefused'],
+    [{ token: 'tok' }, 429, 'tooMany'],
+  ])('reads %o refused with a %i as %s', async (proof, status, error) => {
+    vi.mocked(authApi.verifyEmail).mockResolvedValue({ ok: false, status });
+    await expect(actions.verifyEmailAction(IDLE, form(proof))).resolves.toEqual({
       status: 'error',
-      error: 'expired',
+      error,
     });
   });
 });
@@ -339,6 +344,21 @@ describe('password reset and resend', () => {
         'Your password must include an uppercase letter, a lowercase letter, a number and a special character.',
     });
     await expect(resetByToken()).resolves.toEqual({ status: 'error', error: 'passwordClasses' });
+  });
+
+  it.each([
+    [{ token: 'used' }, 'expired'],
+    [{ email: 'a@b.co', code: '123456' }, 'codeRefused'],
+  ])('says %o no longer works when that is what the API refused', async (proof, error) => {
+    vi.mocked(authApi.resetPassword).mockResolvedValue({
+      ok: false,
+      status: 400,
+      message: 'That password reset link or code is not valid. Please request a new one.',
+    });
+    const passwords = { password: 'long enough pw', confirm: 'long enough pw' };
+    await expect(
+      actions.resetPasswordAction(IDLE, form({ ...proof, ...passwords })),
+    ).resolves.toEqual({ status: 'error', error });
   });
 
   it('still reads an expired link as expired, whatever its message', async () => {

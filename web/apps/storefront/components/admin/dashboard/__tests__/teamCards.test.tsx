@@ -37,7 +37,7 @@ describe('team now', () => {
     render(<TeamNowCard range="7d" now={NOW} team={[member()]} />);
     expect(screen.getByRole('link', { name: /Karim Ali/ })).toHaveAttribute(
       'href',
-      `/admin?range=7d&staff=${KARIM}#activity`,
+      `/admin?tab=activity&range=7d&staff=${KARIM}#activity`,
     );
   });
 });
@@ -91,7 +91,7 @@ describe('security', () => {
     ]);
     expect(screen.getByRole('link', { name: 'See sign-in activity' })).toHaveAttribute(
       'href',
-      '/admin?range=7d&kind=sign-in#activity',
+      '/admin?tab=activity&range=7d&kind=sign-in#activity',
     );
   });
 });
@@ -133,19 +133,21 @@ describe('activity', () => {
 
   it('pages on from the newest, keeping the filters', () => {
     draw({ nextCursor: 'next' }, { kind: 'orders' });
-    expect(pageLinks()).toEqual([['Older', '/admin?range=7d&kind=orders&after=next#activity']]);
+    expect(pageLinks()).toEqual([
+      ['Older', '/admin?tab=activity&range=7d&kind=orders&after=next#activity'],
+    ]);
   });
 
   it('offers both ways from the middle, and only back from the end', () => {
     const { unmount } = draw({ nextCursor: 'next' }, { cursor: 'here' });
     expect(pageLinks()).toEqual([
-      ['Back to newest', '/admin?range=7d#activity'],
-      ['Older', '/admin?range=7d&after=next#activity'],
+      ['Back to newest', '/admin?tab=activity&range=7d#activity'],
+      ['Older', '/admin?tab=activity&range=7d&after=next#activity'],
     ]);
     unmount();
 
     draw({}, { cursor: 'here' });
-    expect(pageLinks()).toEqual([['Back to newest', '/admin?range=7d#activity']]);
+    expect(pageLinks()).toEqual([['Back to newest', '/admin?tab=activity&range=7d#activity']]);
   });
 
   it('has no page links when everything fits', () => {
@@ -206,12 +208,16 @@ describe('activity filters', () => {
     const form = select('Kind').form as HTMLFormElement;
     expect(form).toHaveAttribute('action', '/admin');
     expect(Object.fromEntries(new FormData(form))).toEqual({
+      tab: 'activity',
       range: '7d',
       staff: KARIM,
       kind: 'stock',
     });
     expect(screen.getByRole('button', { name: 'Show' })).toBeEnabled();
-    expect(screen.getByRole('link', { name: 'Clear' })).toHaveAttribute('href', '/admin?range=7d');
+    expect(screen.getByRole('link', { name: 'Clear' })).toHaveAttribute(
+      'href',
+      '/admin?tab=activity&range=7d',
+    );
   });
 
   it('keeps a chosen person who is not on the team any more', () => {

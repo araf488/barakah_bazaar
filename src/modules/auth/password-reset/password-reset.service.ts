@@ -16,6 +16,7 @@ import {
   isLive,
   withinCooldown,
 } from '../credentials/emailed-credential';
+import { buildEmailLink } from '../emails/email-links';
 import { buildPasswordResetEmail } from '../emails/password-emails';
 import { PasswordUpdater } from '../passwords/password-updater';
 import { PasswordResetRepository, PasswordResetWithUser } from './password-reset.repository';
@@ -202,7 +203,12 @@ export class PasswordResetService {
       buildPasswordResetEmail({
         to: created.email,
         fullName: user.fullName ?? '',
-        link: `${baseUrl}${AuthConstants.PasswordResetLinkPath}?token=${token}`,
+        link: buildEmailLink({
+          baseUrl,
+          path: AuthConstants.PasswordResetLinkPath,
+          token,
+          reader: user,
+        }),
         code,
         ttlMinutes,
       }),

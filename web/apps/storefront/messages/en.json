@@ -223,6 +223,7 @@
       "submit": "Update password",
       "pending": "Updating…",
       "done": "Your password is updated, and every other device has been signed out. Sign in with your new password.",
+      "askAgain": "Ask for a new link and code",
       "signIn": "Sign in"
     },
     "signOut": "Sign out",
@@ -232,6 +233,7 @@
       "credentials": "That email and password do not match an account.",
       "blocked": "This account cannot sign in yet. Confirm your email address first, or contact us if the account was disabled.",
       "code": "That code did not work. Check it and try again.",
+      "codeRefused": "That code is wrong, expired or already used. Check it, or ask for a new one.",
       "expired": "This link or code has expired or was already used. Ask for a new one.",
       "tooMany": "Too many attempts. Please wait a minute and try again.",
       "unavailable": "We cannot reach our servers right now. Please try again in a moment.",

@@ -115,7 +115,9 @@ export const AuthConstants = {
   PasswordResetRequestCooldownSeconds: 60,
   /** How long a consumed or expired reset is kept before the sweeper removes it. */
   PasswordResetRetentionDays: 30,
-  /** Path on `APP_PUBLIC_BASE_URL` the reset link opens. Never built from the request. */
+  /** Page the confirmation link opens, after the reader's language prefix (`emails/email-links.ts`). */
+  EmailVerificationLinkPath: '/verify-email',
+  /** Page the reset link opens, after the reader's language prefix (`emails/email-links.ts`). */
   PasswordResetLinkPath: '/reset-password',
   /** AES-256-GCM: the algorithm TOTP secrets are sealed with at rest. */
   CipherAlgorithm: 'aes-256-gcm',

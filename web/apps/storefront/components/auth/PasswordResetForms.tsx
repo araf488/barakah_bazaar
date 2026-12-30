@@ -114,7 +114,7 @@ export function ResetPasswordForm({ token }: { token?: string }) {
             inputMode="numeric"
             autoComplete="one-time-code"
             maxLength={6}
-            invalid={isFieldError(state, 'codeInvalid')}
+            invalid={isFieldError(state, 'codeInvalid', 'codeRefused')}
             errorId={errorId}
             required
           />
@@ -144,6 +144,13 @@ export function ResetPasswordForm({ token }: { token?: string }) {
         required
       />
       <FormError state={state} id={errorId} />
+      {isFieldError(state, 'expired', 'codeRefused') ? (
+        <p className="text-center text-sm">
+          <Link href={ROUTES.forgotPassword} className={TEXT_LINK}>
+            {t('reset.askAgain')}
+          </Link>
+        </p>
+      ) : null}
       <SubmitButton label={t('reset.submit')} pending={t('reset.pending')} />
     </form>
   );

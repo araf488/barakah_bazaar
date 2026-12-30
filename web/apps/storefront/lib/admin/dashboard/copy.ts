@@ -1,13 +1,34 @@
 import type { CountForms } from '../plural';
 import type { DoneToday, Problems, Security, TrendBucket } from './api';
-import type { ActivityKind, DashboardRange } from './query';
+import type { ActivityKind, DashboardRange, OverviewTab } from './query';
 
 // The dashboard's words. English only, like the rest of the portal.
 
-export const TODAY_COPY = {
-  title: 'Today',
-  updated: '{date}, updated {time}',
+/** Each tab's name, which is also the title of what it opens. */
+export const OVERVIEW_TABS_COPY: Readonly<Record<OverviewTab | 'label', string>> = {
+  label: 'Overview sections',
+  today: 'Today',
+  queue: 'To send',
+  stock: 'Stock',
+  sales: 'Sales',
+  profit: 'Profit',
+  products: 'Products',
+  customers: 'Customers',
+  team: 'Team',
+  activity: 'Activity',
+};
+
+/** What a tab covers, for those that do not report on a period. */
+export const TAB_CAPTIONS = {
+  today: 'What needs attention now',
+  queue: 'Orders waiting to go out, most urgent first',
+  stock: 'What has run out, is running low or expires soon',
+  team: 'Who is working, what they did, and how fast orders move',
+  activity: 'What staff did, newest first',
 } as const;
+
+/** The day and time the numbers on screen are from. */
+export const UPDATED_COPY = '{date}, updated {time}';
 
 export const SECTION_COPY = {
   loading: 'Loading',
@@ -77,7 +98,7 @@ export const PROBLEM_LABELS: Readonly<Record<keyof Problems, CountForms>> = {
 };
 
 export const STOCK_COPY = {
-  title: 'Stock',
+  title: 'Stock alerts',
   what: 'the stock alerts',
   caption: 'Low means 5 or fewer left, unless the hub has its own level.',
   outOfStock: 'Out of stock',
@@ -101,10 +122,8 @@ export const REVIEWS_CARD_COPY = {
   oldest: 'Oldest written {age}',
 } as const;
 
-export const BUSINESS_COPY = {
-  title: 'Business',
-  period: 'Period',
-} as const;
+/** Names the choice of period, for a screen reader. */
+export const PERIOD_LABEL = 'Period';
 
 /** How each period is named: on its button, in a legend, and in a sentence. */
 export const RANGE_COPY: Readonly<
@@ -297,14 +316,9 @@ export const PROFIT_COPY = {
     'Goes by the day of delivery, after discounts and refunds. Delivery fees, spoiled stock and running costs are left out, and so are orders refunded in full.',
 } as const;
 
-export const TEAM_COPY = {
-  title: 'Team',
-  caption: 'Who is working, what they did, and how fast orders move',
-  what: 'the team',
-} as const;
-
 export const TEAM_NOW_COPY = {
   title: 'Team now',
+  what: 'the team',
   activeNow: 'Active now',
   active: 'Active {when}',
   never: 'Never signed in',

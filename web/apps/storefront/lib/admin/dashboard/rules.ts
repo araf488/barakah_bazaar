@@ -1,4 +1,5 @@
 import { CATALOG_ROLES, DELIVERY_ROLES, ORDER_ROLES, type StaffRole } from '../roles';
+import { DEFAULT_TAB, OVERVIEW_TABS, type OverviewTab } from './query';
 
 // Which role sees which part of the dashboard. Mirrors the `@Roles` on the API's
 // `/admin/dashboard/*` routes, which decide: this only keeps a role from being shown a card whose
@@ -33,6 +34,26 @@ export const DASHBOARD_SECTIONS: Readonly<Record<DashboardSectionKey, readonly S
 
 export const canSee = (section: DashboardSectionKey, role: StaffRole): boolean =>
   DASHBOARD_SECTIONS[section].includes(role);
+
+/** What each tab holds. A role has a tab when it may see anything on it. */
+const TAB_SECTIONS: Readonly<Record<OverviewTab, readonly DashboardSectionKey[]>> = {
+  today: ['today', 'problems', 'reviews', 'newCustomers'],
+  queue: ['today'],
+  stock: ['stock'],
+  sales: ['sales'],
+  profit: ['profit'],
+  products: ['catalog'],
+  customers: ['customers', 'promotions'],
+  team: ['staff'],
+  activity: ['staff'],
+};
+
+export const tabsFor = (role: StaffRole): readonly OverviewTab[] =>
+  OVERVIEW_TABS.filter((tab) => TAB_SECTIONS[tab].some((section) => canSee(section, role)));
+
+/** The tab to open: the one asked for, unless this role does not have it. */
+export const openTab = (asked: OverviewTab, role: StaffRole): OverviewTab =>
+  tabsFor(role).includes(asked) ? asked : DEFAULT_TAB;
 
 /** Whether a row about an order may link to it; otherwise the same row is plain text. */
 export const canOpenOrders = (role: StaffRole): boolean => ORDER_ROLES.includes(role);

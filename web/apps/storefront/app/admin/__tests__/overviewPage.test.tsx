@@ -66,8 +66,11 @@ const SALES_CARDS = [
   'Busiest areas',
 ];
 const CATALOG_CARDS = ['Best sellers', 'Not selling', 'Top categories', 'Ratings'];
-const PEOPLE_CARDS = ['Promo codes', 'Who is ordering'];
-const TEAM_CARDS = ['Team now', 'Order speed', 'Security, last 7 days', 'Activity'];
+const readsAsked = () =>
+  Object.entries(api)
+    .filter(([, read]) => vi.mocked(read as () => unknown).mock.calls.length > 0)
+    .map(([name]) => name)
+    .sort((a, b) => a.localeCompare(b));
 const cardTitles = () =>
   screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
 
@@ -106,66 +109,75 @@ describe('overview page', () => {
   });
 
   it.each([
-    [
-      'SUPER_ADMIN',
-      [
-        'Delivery slots',
-        'Problems',
-        'Reviews waiting',
-        'Ship first',
-        'Stock',
-        ...SALES_CARDS,
-        ...CATALOG_CARDS,
-        'Promo codes',
-        'Profit estimate',
-        'Who is ordering',
-        'Newest customers',
-        ...TEAM_CARDS,
-      ],
-    ],
-    ['OPS', ['Delivery slots', 'Problems', 'Ship first', ...SALES_CARDS]],
-    ['WAREHOUSE', ['Delivery slots', 'Picking list', 'Stock']],
-    ['MARKETING', ['Reviews waiting', ...SALES_CARDS, ...CATALOG_CARDS, ...PEOPLE_CARDS]],
-    ['SUPPORT', ['Problems', 'Newest customers']],
-  ] as const)('shows %s only its own cards', async (role, titles) => {
-    await open(role);
+    ['SUPER_ADMIN', 'today', ['Delivery slots', 'Problems', 'Reviews waiting']],
+    ['SUPER_ADMIN', 'queue', ['Ship first']],
+    ['SUPER_ADMIN', 'stock', ['Stock alerts']],
+    ['SUPER_ADMIN', 'sales', SALES_CARDS],
+    ['SUPER_ADMIN', 'profit', ['Profit estimate']],
+    ['SUPER_ADMIN', 'products', CATALOG_CARDS],
+    ['SUPER_ADMIN', 'customers', ['Who is ordering', 'Promo codes', 'Newest customers']],
+    ['SUPER_ADMIN', 'team', ['Team now', 'Order speed', 'Security, last 7 days']],
+    ['OPS', 'today', ['Delivery slots', 'Problems']],
+    ['OPS', 'queue', ['Ship first']],
+    ['OPS', 'sales', SALES_CARDS],
+    ['WAREHOUSE', 'today', ['Delivery slots']],
+    ['WAREHOUSE', 'queue', ['Picking list']],
+    ['WAREHOUSE', 'stock', ['Stock alerts']],
+    ['MARKETING', 'today', ['Reviews waiting']],
+    ['MARKETING', 'sales', SALES_CARDS],
+    ['MARKETING', 'products', CATALOG_CARDS],
+    ['MARKETING', 'customers', ['Who is ordering', 'Promo codes']],
+    ['SUPPORT', 'today', ['Problems', 'Newest customers']],
+  ] as const)('shows %s, on the %s tab, only its own cards', async (role, tab, titles) => {
+    await open(role, { tab });
     expect(cardTitles()).toEqual(titles);
   });
 
   it.each([
-    [
-      'OPS',
-      [
-        'getCatalogReport',
-        'getPromotionReport',
-        'getCustomerReport',
-        'getProfit',
-        'getNewCustomers',
-      ],
-    ],
-    ['WAREHOUSE', ['getProblems', 'getWaitingReviews', 'getSales', 'getProfit', 'getNewCustomers']],
-    [
-      'MARKETING',
-      ['getTodayBoard', 'getProblems', 'getStockAlerts', 'getProfit', 'getNewCustomers'],
-    ],
-    [
-      'SUPPORT',
-      [
-        'getTodayBoard',
-        'getStockAlerts',
-        'getWaitingReviews',
-        'getSales',
-        'getCatalogReport',
-        'getPromotionReport',
-        'getCustomerReport',
-        'getProfit',
-      ],
-    ],
-  ] as const)('never asks for what %s may not see', async (role, unasked) => {
-    await open(role);
-    for (const read of [...unasked, 'getStaffReport', 'getActivity'] as const) {
-      expect(api[read]).not.toHaveBeenCalled();
-    }
+    ['today', ['getTodayBoard', 'getProblems', 'getWaitingReviews']],
+    ['stock', ['getStockAlerts']],
+    ['queue', ['getTodayBoard']],
+    ['sales', ['getSales']],
+    ['profit', ['getProfit']],
+    ['products', ['getCatalogReport']],
+    ['customers', ['getPromotionReport', 'getCustomerReport', 'getNewCustomers']],
+    ['team', ['getStaffReport']],
+    ['activity', ['getStaffReport', 'getActivity']],
+  ] as const)('asks, on the %s tab, for nothing another tab shows', async (tab, asked) => {
+    await open('SUPER_ADMIN', { tab });
+    expect(readsAsked()).toEqual([...asked].sort((a, b) => a.localeCompare(b)));
+  });
+
+  it.each([
+    ['OPS', 'stock'],
+    ['OPS', 'team'],
+    ['OPS', 'profit'],
+    ['MARKETING', 'queue'],
+    ['WAREHOUSE', 'sales'],
+    ['MARKETING', 'stock'],
+    ['MARKETING', 'activity'],
+    ['SUPPORT', 'customers'],
+  ] as const)('opens Today for %s, who has no %s tab', async (role, tab) => {
+    await open(role, { tab });
+
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Today');
+    const today = ['getNewCustomers', 'getProblems', 'getTodayBoard', 'getWaitingReviews'];
+    expect(today).toEqual(expect.arrayContaining(readsAsked()));
+  });
+
+  it('marks the open tab, and says when its numbers are from', async () => {
+    await open('SUPER_ADMIN', { tab: 'products' });
+
+    const tabs = within(screen.getByRole('navigation', { name: 'Overview sections' }));
+    expect(tabs.getAllByRole('link')).toHaveLength(9);
+    expect(tabs.getByRole('link', { current: 'page' })).toHaveTextContent('Products');
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Products');
+    expect(screen.getByText(/, updated \d/)).toBeInTheDocument();
+  });
+
+  it('has no tabs for a role with one part', async () => {
+    await open('SUPPORT');
+    expect(screen.queryByRole('navigation', { name: 'Overview sections' })).toBeNull();
   });
 
   it('keeps every other card when one fails, and offers to try again', async () => {
@@ -177,76 +189,82 @@ describe('overview page', () => {
     expect(failed.getByRole('alert')).toHaveTextContent('Couldn’t load the problems.');
     expect(failed.getByRole('link', { name: 'Try again' })).toHaveAttribute('href', '/admin');
     expect(screen.getAllByRole('alert')).toHaveLength(1);
-    expect(screen.getByText('BB-20261228-000041')).toBeInTheDocument();
     expect(screen.getByText('14 of 20 booked')).toBeInTheDocument();
   });
 
   it.each([
-    [{}, '30d', '/admin'],
-    [{ range: '7d' }, '7d', '/admin?range=7d'],
-    [{ range: 'forever' }, '30d', '/admin'],
-  ] as const)('reports on the period in the address, %o', async (params, range, address) => {
-    await open('MARKETING', params);
+    ['sales', 'getSales'],
+    ['profit', 'getProfit'],
+    ['products', 'getCatalogReport'],
+    ['customers', 'getPromotionReport'],
+    ['customers', 'getCustomerReport'],
+    ['team', 'getStaffReport'],
+  ] as const)('reports, on the %s tab, on the period in the address: %s', async (tab, read) => {
+    for (const [asked, range, query] of [
+      [undefined, '30d', ''],
+      ['7d', '7d', '&range=7d'],
+      ['forever', '30d', ''],
+    ] as const) {
+      vi.mocked(api[read]).mockClear();
+      await open('SUPER_ADMIN', { tab, ...(asked ? { range: asked } : {}) });
 
-    for (const read of [
-      api.getSales,
-      api.getCatalogReport,
-      api.getPromotionReport,
-      api.getCustomerReport,
-    ]) {
-      expect(read).toHaveBeenCalledWith(range);
+      const address = `/admin?tab=${tab}${query}`;
+      expect(api[read]).toHaveBeenCalledWith(range);
+      expect(requireStaff).toHaveBeenLastCalledWith(address);
+      const picker = within(screen.getByRole('navigation', { name: 'Period' }));
+      expect(picker.getByRole('link', { current: true })).toHaveAttribute('href', address);
     }
-    expect(requireStaff).toHaveBeenCalledWith(address);
-    const picker = within(screen.getByRole('navigation', { name: 'Period' }));
-    expect(picker.getByRole('link', { current: true })).toHaveAttribute('href', address);
-  });
-
-  it('estimates the profit of the period chosen', async () => {
-    await open('SUPER_ADMIN', { range: '90d' });
-    expect(api.getProfit).toHaveBeenCalledWith('90d');
   });
 
   it('says what the period is compared with', async () => {
-    await open('OPS', { range: 'today' });
+    await open('OPS', { tab: 'sales', range: 'today' });
     expect(
       screen.getByText('Today so far, compared with yesterday up to the same time'),
     ).toBeInTheDocument();
   });
 
+  it.each([
+    ['sales', 'Last 7 days, compared with the 7 days before'],
+    ['products', 'Last 7 days, compared with the 7 days before'],
+    ['profit', 'Last 7 days'],
+    ['customers', 'Last 7 days'],
+  ])('promises a comparison on the %s tab only when it makes one', async (tab, caption) => {
+    await open('SUPER_ADMIN', { tab, range: '7d' });
+    const heading = screen.getByRole('heading', { level: 2 });
+    expect(heading.nextElementSibling).toHaveTextContent(new RegExp(`^${caption}$`));
+  });
+
   it('shows one error for the sales cards, whose retry keeps the period', async () => {
     vi.mocked(api.getSales).mockResolvedValue({ ok: false, status: 503 });
 
-    await open('OPS', { range: '90d' });
+    await open('OPS', { tab: 'sales', range: '90d' });
 
     expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t load the sales figures.');
     expect(screen.getByRole('link', { name: 'Try again' })).toHaveAttribute(
       'href',
-      '/admin?range=90d',
+      '/admin?tab=sales&range=90d',
     );
-    expect(screen.getByText('14 of 20 booked')).toBeInTheDocument();
   });
 
   it.each([
-    ['getCatalogReport', 'Couldn’t load the product figures.', 'Best sellers'],
-    ['getPromotionReport', 'Couldn’t load the promo codes.', null],
-    ['getCustomerReport', 'Couldn’t load the customer figures.', null],
-    ['getProfit', 'Couldn’t load the profit estimate.', null],
-    ['getNewCustomers', 'Couldn’t load the newest customers.', null],
-  ] as const)('contains a failure of %s', async (read, message, missing) => {
+    ['getTodayBoard', 'queue', 'Couldn’t load the orders to send.'],
+    ['getStockAlerts', 'stock', 'Couldn’t load the stock alerts.'],
+    ['getCatalogReport', 'products', 'Couldn’t load the product figures.'],
+    ['getPromotionReport', 'customers', 'Couldn’t load the promo codes.'],
+    ['getCustomerReport', 'customers', 'Couldn’t load the customer figures.'],
+    ['getNewCustomers', 'customers', 'Couldn’t load the newest customers.'],
+    ['getProfit', 'profit', 'Couldn’t load the profit estimate.'],
+  ] as const)('contains a failure of %s on the %s tab', async (read, tab, message) => {
     vi.mocked(api[read]).mockResolvedValue({ ok: false, status: 503 });
 
-    await open('SUPER_ADMIN', { range: '7d' });
+    await open('SUPER_ADMIN', { tab, range: '7d' });
 
     expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(screen.getByRole('alert')).toHaveTextContent(message);
     expect(screen.getByRole('link', { name: 'Try again' })).toHaveAttribute(
       'href',
-      '/admin?range=7d',
+      `/admin?tab=${tab}&range=7d`,
     );
-    expect(cardTitles()).toContain('Sales by day');
-    if (missing) {
-      expect(cardTitles()).not.toContain(missing);
-    }
   });
 
   it('keeps the period when a card of today is tried again', async () => {
@@ -259,49 +277,28 @@ describe('overview page', () => {
   });
 
   const ACTOR = '7d3f3f0e-6f0a-4c53-9f0e-0c9a4b6f3a11';
-  const FILTERED = { range: '7d', staff: ACTOR, kind: 'orders', after: 'abc' };
+  const FILTERED = { tab: 'activity', range: '7d', staff: ACTOR, kind: 'orders', after: 'abc' };
 
-  it('asks for the activity the address names, and for speed over its period', async () => {
+  it('asks for the activity the address names', async () => {
     await open('SUPER_ADMIN', FILTERED);
 
-    expect(api.getStaffReport).toHaveBeenCalledWith('7d');
     expect(api.getActivity).toHaveBeenCalledWith({
       actorId: ACTOR,
       kind: 'orders',
       cursor: 'abc',
     });
     expect(requireStaff).toHaveBeenCalledWith(
-      `/admin?range=7d&staff=${ACTOR}&kind=orders&after=abc`,
+      `/admin?tab=activity&range=7d&staff=${ACTOR}&kind=orders&after=abc`,
     );
     expect(screen.getByRole('combobox', { name: 'Staff member' })).toHaveDisplayValue('Karim Ali');
-  });
-
-  it('keeps the activity shown when the period changes or a card is tried again', async () => {
-    vi.mocked(api.getSales).mockResolvedValue({ ok: false, status: 503 });
-    vi.mocked(api.getProfit).mockResolvedValue({ ok: false, status: 503 });
-
-    await open('SUPER_ADMIN', FILTERED);
-
-    const query = `staff=${ACTOR}&kind=orders&after=abc`;
-    expect(screen.getByRole('link', { name: '90 days' })).toHaveAttribute(
-      'href',
-      `/admin?range=90d&${query}`,
-    );
-    for (const link of screen.getAllByRole('link', { name: 'Try again' })) {
-      expect(link).toHaveAttribute('href', `/admin?range=7d&${query}`);
-    }
   });
 
   it('still lists the activity, and its filters, when the team could not be read', async () => {
     vi.mocked(api.getStaffReport).mockResolvedValue({ ok: false, status: 503 });
 
-    await open('SUPER_ADMIN', { staff: ACTOR });
+    await open('SUPER_ADMIN', { tab: 'activity', staff: ACTOR });
 
-    expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toEqual([
-      'Couldn’t load the team.Try again',
-      'Couldn’t load the order speed.Try again',
-      'Couldn’t load the security counts.Try again',
-    ]);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     const feed = within(screen.getByRole('region', { name: 'Activity' }));
     expect(feed.getByRole('listitem')).toHaveTextContent('Karim Ali confirmed order');
     expect(feed.getByRole('combobox', { name: 'Staff member' })).toHaveDisplayValue(
@@ -309,9 +306,24 @@ describe('overview page', () => {
     );
   });
 
+  it('fails card by card when the team could not be read', async () => {
+    vi.mocked(api.getStaffReport).mockResolvedValue({ ok: false, status: 503 });
+
+    await open('SUPER_ADMIN', { tab: 'team', range: '7d' });
+
+    expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toEqual([
+      'Couldn’t load the team.Try again',
+      'Couldn’t load the order speed.Try again',
+      'Couldn’t load the security counts.Try again',
+    ]);
+    for (const link of screen.getAllByRole('link', { name: 'Try again' })) {
+      expect(link).toHaveAttribute('href', '/admin?tab=team&range=7d');
+    }
+  });
+
   it.each([
-    [503, `/admin?range=7d&staff=${ACTOR}&kind=orders&after=abc`],
-    [400, `/admin?range=7d&staff=${ACTOR}&kind=orders`],
+    [503, `/admin?tab=activity&range=7d&staff=${ACTOR}&kind=orders&after=abc`],
+    [400, `/admin?tab=activity&range=7d&staff=${ACTOR}&kind=orders`],
   ])('after a %i for the activity, tries again at %s', async (status, href) => {
     vi.mocked(api.getActivity).mockResolvedValue({ ok: false, status });
 

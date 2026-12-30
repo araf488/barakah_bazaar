@@ -177,7 +177,49 @@ describe('VerifyEmailForm', () => {
   });
 });
 
+describe('a code that was refused', () => {
+  it.each([
+    ['VerifyEmailForm', () => <VerifyEmailForm intro="" />, 'verifyEmailAction', 'Confirm email'],
+    ['ResetPasswordForm', () => <ResetPasswordForm />, 'resetPasswordAction', 'Update password'],
+  ] as const)('is marked in %s, with what may be wrong', async (_name, render, action, button) => {
+    vi.mocked(actions[action]).mockResolvedValue({ status: 'error', error: 'codeRefused' });
+    renderWithIntl(render());
+
+    await submit(button);
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'That code is wrong, expired or already used. Check it, or ask for a new one.',
+    );
+    expect(screen.getByLabelText('6-digit code')).toHaveAttribute('aria-invalid', 'true');
+  });
+});
+
 describe('password reset', () => {
+  it.each(['expired', 'codeRefused'] as const)('offers a new email after %s', async (error) => {
+    vi.mocked(actions.resetPasswordAction).mockResolvedValue({ status: 'error', error });
+    renderWithIntl(<ResetPasswordForm token="used" />);
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+
+    await submit('Update password');
+
+    expect(screen.getByRole('link', { name: 'Ask for a new link and code' })).toHaveAttribute(
+      'href',
+      '/en/forgot-password',
+    );
+  });
+
+  it('does not offer one when only the password was wrong', async () => {
+    vi.mocked(actions.resetPasswordAction).mockResolvedValue({
+      status: 'error',
+      error: 'passwordCommon',
+    });
+    renderWithIntl(<ResetPasswordForm token="tok" />);
+
+    await submit('Update password');
+
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
+
   it('answers the same for every address, then points to the code form', async () => {
     vi.mocked(actions.forgotPasswordAction).mockResolvedValue({ status: 'sent', email: 'a@b.co' });
     renderWithIntl(<ForgotPasswordForm />);

@@ -57,8 +57,9 @@ out later if it ever has to scale on its own.
   `npm run emit -w @barakah/tokens` after changing a token; a test fails until you do.
 - **Fonts** — Fraunces (display), Outfit (body) and Hind Siliguri (Bengali glyphs, including
   the taka sign), self-hosted through `next/font` in the storefront.
-- **Locales** — every storefront URL is prefixed: `/bn` (default) or `/en`. `/` and the
-  backend's unprefixed email links redirect to `/bn`; the browser language is not used.
+- **Locales** — every storefront URL is prefixed: `/bn` (default) or `/en`. `/` and
+  any unprefixed address redirect to `/bn`; the browser language is not used. The backend's
+  email links carry the reader's language (`/en/verify-email?token=`); staff always get `/en`.
   UI labels live in `apps/storefront/messages/{bn,en}.json`, nested JSON, and a test fails
   when the two files' keys differ.
 - **Data** — TanStack Query over a generated client; MSW for endpoints the

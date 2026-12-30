@@ -122,7 +122,7 @@ export function VerifyEmailForm({ token, email: initialEmail = '', intro }: Veri
               inputMode="numeric"
               autoComplete="one-time-code"
               maxLength={6}
-              invalid={isFieldError(state, 'codeInvalid', 'invalid')}
+              invalid={isFieldError(state, 'codeInvalid', 'codeRefused')}
               errorId={errorId}
               required
             />

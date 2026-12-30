@@ -128,7 +128,7 @@ describe('EmailVerificationService', () => {
       expect(sent.to).toBe('shopper@example.com');
 
       const { rawLink, rawToken, rawCode } = extractCredentials(sent.body as string);
-      expect(rawLink).toBe(`http://localhost:3000/verify-email?token=${rawToken}`);
+      expect(rawLink).toBe(`http://localhost:3000/bn/verify-email?token=${rawToken}`);
       expect(Buffer.from(rawToken, 'base64url')).toHaveLength(32);
       expect(rawCode).toMatch(/^\d{6}$/);
 
@@ -137,6 +137,15 @@ describe('EmailVerificationService', () => {
       expect(createArgs.tokenHash).toBe(EmailVerificationService.hashCredential(rawToken));
       expect(createArgs.codeHash).not.toBe(rawCode);
       expect(createArgs.codeHash).toBe(EmailVerificationService.hashCredential(rawCode));
+    });
+
+    it('links an English customer to the English page', async () => {
+      repository.create.mockResolvedValue(verificationRow());
+
+      await service.issueFor(userRow({ preferredLanguage: Language.EN }));
+
+      const { rawLink, rawToken } = extractCredentials(email.send.mock.calls[0][0].body as string);
+      expect(rawLink).toBe(`http://localhost:3000/en/verify-email?token=${rawToken}`);
     });
 
     it('never uses Math.random to generate the code', async () => {

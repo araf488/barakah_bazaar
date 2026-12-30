@@ -9,10 +9,12 @@ import {
   ACTIVITY_KINDS,
   type DashboardRange,
   FEED_PARAMS,
+  FEED_TAB,
   feedHref,
   type FeedQuery,
   overviewHref,
   RANGE_PARAM,
+  TAB_PARAM,
 } from '../../../lib/admin/dashboard/query';
 import { ADMIN_ROUTES } from '../../../lib/admin/routes';
 import { AdminSelect, QUIET_BUTTON } from '../fields';
@@ -44,6 +46,7 @@ export function ActivityFilters({
       prefetch={false}
       className="flex flex-wrap items-end gap-3"
     >
+      <input type="hidden" name={TAB_PARAM} value={FEED_TAB} />
       <input type="hidden" name={RANGE_PARAM} value={range} />
       <AdminSelect
         label={ACTIVITY_COPY.staff}
@@ -64,7 +67,12 @@ export function ActivityFilters({
       <div className="flex gap-2">
         <FilterButton />
         {actorId || kind ? (
-          <Link href={overviewHref(range)} prefetch={false} scroll={false} className={QUIET_BUTTON}>
+          <Link
+            href={overviewHref({ tab: FEED_TAB, range })}
+            prefetch={false}
+            scroll={false}
+            className={QUIET_BUTTON}
+          >
             {ACTIVITY_COPY.clear}
           </Link>
         ) : null}

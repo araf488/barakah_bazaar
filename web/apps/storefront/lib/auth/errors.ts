@@ -2,7 +2,14 @@ import { UNREACHABLE_STATUS } from './api';
 
 /** Message keys under `auth.errors`, one per way an auth call can be refused. */
 export type AuthErrorKey =
-  'invalid' | 'credentials' | 'blocked' | 'code' | 'expired' | 'tooMany' | 'unavailable';
+  | 'invalid'
+  | 'credentials'
+  | 'blocked'
+  | 'code'
+  | 'codeRefused'
+  | 'expired'
+  | 'tooMany'
+  | 'unavailable';
 
 const STATUS_TO_ERROR: Readonly<Record<number, AuthErrorKey>> = {
   400: 'invalid',
@@ -21,3 +28,17 @@ const STATUS_TO_ERROR: Readonly<Record<number, AuthErrorKey>> = {
  */
 export const authErrorFor = (status: number): AuthErrorKey =>
   STATUS_TO_ERROR[status] ?? 'unavailable';
+
+const BAD_REQUEST = 400;
+
+/**
+ * `authErrorFor`, for calls that redeem an emailed link or code. The API answers one 400 for an
+ * unknown, expired, used or mistyped one, so that nobody can tell them apart, and the form was
+ * already checked here. So a refused link is spent, while a refused code may only be mistyped.
+ */
+export const emailedProofErrorFor = (status: number, byLink: boolean): AuthErrorKey => {
+  if (status !== BAD_REQUEST) {
+    return authErrorFor(status);
+  }
+  return byLink ? 'expired' : 'codeRefused';
+};

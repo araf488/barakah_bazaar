@@ -14,7 +14,7 @@ import {
 import { mergeGuestCart } from '../cart/merge';
 import { callerFromAction } from './caller';
 import { clearSession, SESSION_COOKIE, writeMfaChallenge, writeSession } from './cookies';
-import { type AuthErrorKey, authErrorFor } from './errors';
+import { type AuthErrorKey, authErrorFor, emailedProofErrorFor } from './errors';
 import { type PasswordPolicyError, passwordPolicyErrorOf } from './passwordPolicy';
 import {
   checkCode,
@@ -55,12 +55,15 @@ const BAD_REQUEST = 400;
  * `refused`, for calls that set a password: a 400 naming a policy rule says which rule, so the
  * visitor learns what to change instead of reading "something is not right".
  */
-const refusedPassword = (result: ExplainedResult<unknown>): AuthFormState => {
+const refusedPassword = (
+  result: ExplainedResult<unknown>,
+  otherwise: (status: number) => AuthErrorKey = authErrorFor,
+): AuthFormState => {
   if (result.ok) {
     return { status: 'idle' };
   }
   const rule = result.status === BAD_REQUEST ? passwordPolicyErrorOf(result.message) : null;
-  return fail(rule ?? authErrorFor(result.status));
+  return fail(rule ?? otherwise(result.status));
 };
 
 const goTo = async (path: string): Promise<never> =>
@@ -164,7 +167,7 @@ export async function verifyEmailAction(
     await callerFromAction(),
     token ? { token } : { email, code },
   );
-  return result.ok ? { status: 'done' } : refused(result);
+  return result.ok ? { status: 'done' } : fail(emailedProofErrorFor(result.status, token !== ''));
 }
 
 export async function resendVerificationAction(
@@ -209,7 +212,9 @@ export async function resetPasswordAction(
   }
   const proof = token ? { token } : { email, code };
   const result = await authApi.resetPassword(await callerFromAction(), { ...proof, newPassword });
-  return result.ok ? { status: 'done' } : refusedPassword(result);
+  return result.ok
+    ? { status: 'done' }
+    : refusedPassword(result, (status) => emailedProofErrorFor(status, token !== ''));
 }
 
 /** Revokes the session at the API (best effort), clears the cookies, and goes home. */
