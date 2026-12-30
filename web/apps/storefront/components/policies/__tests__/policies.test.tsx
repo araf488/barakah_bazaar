@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import type { ShopDetails } from '../../../lib/policies/shopDetails';
+import { SHOP_DETAILS, type ShopDetails } from '../../../lib/policies/shopDetails';
 import type { Policy } from '../../../lib/policies/types';
 import { renderWithIntl } from '../../../test/intl';
 import { ContactPage } from '../ContactPage';
@@ -107,6 +107,16 @@ describe('ContactPage', () => {
     expect(screen.getByText('Example Traders')).toBeInTheDocument();
     expect(screen.getByText('Digital business ID (DBID)')).toBeInTheDocument();
     expect(screen.queryByText('Trade licence')).toBeNull();
+  });
+
+  it('offers the shop’s own mailbox today, in place of the promise', () => {
+    renderWithIntl(<ContactPage details={SHOP_DETAILS} locale="bn" />, 'bn');
+
+    expect(screen.getByRole('link', { name: 'support@barakahstore.org' })).toHaveAttribute(
+      'href',
+      'mailto:support@barakahstore.org',
+    );
+    expect(screen.queryByText(/দোকান সাজানোর কাজ চলছে/)).toBeNull();
   });
 
   it('keeps WhatsApp out when the number is not on it', () => {

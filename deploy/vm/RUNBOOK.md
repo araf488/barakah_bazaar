@@ -117,6 +117,9 @@ systemctl list-timers barakah-db-backup.timer
   registered name, trade licence and DBID live in
   `web/apps/storefront/lib/policies/shopDetails.ts`. Until a phone or an email is there, the
   contact page only says that the details are coming. They ship with a normal deploy.
+- **Mail to `support@barakahstore.org`** is received by Cloudflare Email Routing (Compute, Email
+  Service, Email Routing) and forwarded to the shop's Gmail. Its MX, SPF and DKIM records are
+  managed there; Brevo's records only send. Any other address at the domain is refused.
 - **Launch day, open the shop to search engines:** set `SEARCH_LISTING_ENABLED=true` in `app.env`
   and restart the app as above. Check that `https://barakahstore.org/robots.txt` now ends with a
   `Sitemap:` line, then submit that sitemap in Google Search Console. Until then the shop works

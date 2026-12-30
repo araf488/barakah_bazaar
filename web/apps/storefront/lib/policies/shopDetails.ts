@@ -24,7 +24,7 @@ export interface ShopDetails {
 export const SHOP_DETAILS: Readonly<ShopDetails> = {
   phone: null,
   hasWhatsApp: false,
-  email: null,
+  email: 'support@barakahstore.org',
   hours: null,
   address: null,
   legalName: null,

@@ -98,7 +98,8 @@ describe('WriteOffControls', () => {
 
     const status = await screen.findByRole('status');
     expect(status).toHaveTextContent('Written off: Lot LOT-7, 500g pack at DHK-GUL.');
-    expect(status).toHaveFocus();
+    // Focus moves in an effect, a moment after the words appear.
+    await waitFor(() => expect(status).toHaveFocus());
     expect(sent(actions.writeOffBatchAction)).toEqual({
       batchId: 'b7',
       reason: 'EXPIRY',
