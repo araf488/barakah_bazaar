@@ -18,7 +18,7 @@ export const WebConstants = {
   PublicBaseUrlEnvKey: 'WEB_PUBLIC_BASE_URL',
   /** Where staff upload product images; the only other origin the pages may connect to. */
   StorageBaseUrlEnvKey: 'WEB_STORAGE_BASE_URL',
-  /** `true` on production alone: every other environment asks search engines to stay away. */
+  /** `true` only on production with `SEARCH_LISTING_ENABLED`; otherwise every page says `noindex`. */
   IndexableEnvKey: 'WEB_INDEXABLE',
   /** Logger context for the mount. */
   LoggerContext: 'WebMount',

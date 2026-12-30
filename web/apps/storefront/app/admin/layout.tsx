@@ -8,11 +8,12 @@ import { fontVariables } from '../fonts';
 import '../globals.css';
 
 /**
- * The only storefront labels the portal borrows: the password field's show and hide buttons, and
- * the place picker's, for a hub's address.
+ * The only storefront labels the portal borrows: the password field's show and hide buttons, the
+ * change-password form's, and the place picker's, for a hub's address.
  */
 const BORROWED_MESSAGES = {
   auth: { fields: en.auth.fields },
+  security: { password: en.security.password },
   address: { fields: en.address.fields, places: en.address.places },
 };
 

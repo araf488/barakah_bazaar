@@ -189,6 +189,83 @@ describe('Accounts administration (end to end)', () => {
     return pending as Promise<T>;
   };
 
+  describe('a staff member keeps their own profile up to date', () => {
+    const PHONE = '+8801712345678';
+    const save = (as: SignedIn, body: Record<string, unknown>): request.Test =>
+      request(app.getHttpServer()).put('/api/v1/admin/me').set(as.headers).send(body);
+
+    it.each([
+      UserRole.SUPER_ADMIN,
+      UserRole.OPS,
+      UserRole.WAREHOUSE,
+      UserRole.MARKETING,
+      UserRole.SUPPORT,
+    ])('lets %s change their name and phone, on the record and still signed in', async (role) => {
+      const staff = await signedIn(OPS, role);
+
+      const saved = await save(staff, { fullName: ' Rahim Khan ', phone: '01712345678' });
+
+      expect(saved.status).toBe(200);
+      expect(saved.body).toMatchObject({ fullName: 'Rahim Khan', phone: PHONE, role });
+      expect((await me(staff)).body).toEqual(saved.body);
+      const [row, ...more] = await auditRows('staff.profile_updated');
+      expect(more).toEqual([]);
+      expect(row).toMatchObject({
+        actorId: staff.user.id,
+        entityId: staff.user.id,
+        after: { fullName: 'Rahim Khan', phone: PHONE },
+      });
+    });
+
+    it('never makes the number one to sign in with, even in place of a confirmed one', async () => {
+      const staff = await signedIn(OPS, UserRole.OPS);
+      await prisma.user.update({
+        where: { id: staff.user.id },
+        data: { phone: '+8801811111111', phoneVerifiedAt: new Date() },
+      });
+
+      const saved = await save(staff, { fullName: 'Rahim Khan', phone: PHONE });
+
+      expect(saved.body.phoneVerified).toBe(false);
+      expect((await stored(staff.user.id)).phoneVerifiedAt).toBeNull();
+    });
+
+    it('refuses a number another account has, changing nothing', async () => {
+      const staff = await signedIn(OPS, UserRole.OPS);
+      const customer = await signedIn(CUSTOMER, UserRole.CUSTOMER);
+      await prisma.user.update({ where: { id: customer.user.id }, data: { phone: PHONE } });
+
+      const refused = await save(staff, { fullName: 'Rahim Khan', phone: PHONE });
+
+      expect(refused.status).toBe(409);
+      expect(refused.body.message).toBe('This number is already linked to another account.');
+      expect(await stored(staff.user.id)).toMatchObject({
+        fullName: staff.user.fullName,
+        phone: null,
+      });
+      await expect(auditRows('staff.profile_updated')).resolves.toEqual([]);
+    });
+
+    it('refuses a role, an email and a malformed phone', async () => {
+      const staff = await signedIn(OPS, UserRole.OPS);
+      const body = { fullName: 'Rahim Khan', phone: null };
+
+      expect((await save(staff, { ...body, role: 'SUPER_ADMIN' })).status).toBe(400);
+      expect((await save(staff, { ...body, email: ROOT })).status).toBe(400);
+      expect((await save(staff, { ...body, phone: '12345' })).status).toBe(400);
+      expect(await stored(staff.user.id)).toMatchObject({ role: 'OPS', email: OPS });
+    });
+
+    it('is closed to customers and to anyone not signed in', async () => {
+      const customer = await signedIn(CUSTOMER, UserRole.CUSTOMER);
+      const body = { fullName: 'Rahim Khan', phone: null };
+
+      expect((await save(customer, body)).status).toBe(403);
+      const unsigned = await request(app.getHttpServer()).put('/api/v1/admin/me').send(body);
+      expect(unsigned.status).toBe(401);
+    });
+  });
+
   describe('support acts on customers only', () => {
     it.each([UserRole.SUPER_ADMIN, UserRole.OPS])(
       'cannot disable or enable a %s account',

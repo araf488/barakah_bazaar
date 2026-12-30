@@ -465,6 +465,7 @@ export const ACTIVITY_LABELS: Readonly<Record<string, string>> = {
   'staff.enabled': 'enabled the account of {target}',
   'staff.signed_out': 'signed {target} out everywhere',
   'staff.two_step_reset': 'reset the two-step sign-in of {target}',
+  'staff.profile_updated': 'changed their own name or phone',
   'staff.invited': 'invited {target}',
   'staff.invitation_resent': 'sent the invitation again to {target}',
   'staff.invitation_revoked': 'withdrew the invitation to {target}',

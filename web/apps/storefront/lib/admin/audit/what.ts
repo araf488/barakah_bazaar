@@ -136,6 +136,7 @@ const GROUPS: readonly Group[] = [
           'enabled',
           'signed_out',
           'two_step_reset',
+          'profile_updated',
         ),
       },
     ],

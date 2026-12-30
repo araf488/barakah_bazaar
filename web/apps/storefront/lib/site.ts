@@ -14,7 +14,7 @@ export const publicBaseUrl = (): string =>
 export const storageOrigin = (): string | undefined =>
   process.env.WEB_STORAGE_BASE_URL ? new URL(process.env.WEB_STORAGE_BASE_URL).origin : undefined;
 
-/** Production alone. A test shop in search results would take real orders. */
+/** Production alone, once launched. A test shop in search results would take real orders. */
 export const isIndexable = (): boolean => process.env.WEB_INDEXABLE === INDEXABLE;
 
 /** An address on this site, or one already absolute (an uploaded image), as a full URL. */

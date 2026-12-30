@@ -23,7 +23,7 @@ export const STAFF_COPY = {
   count: { one: '{count} person', other: '{count} people' },
   invite: 'Invite someone',
   searchLabel: 'Search staff',
-  searchHint: 'Name, email or confirmed phone number',
+  searchHint: 'Name, email or phone number',
   filter: 'Filter by role',
   all: 'All',
   you: 'You',
@@ -41,7 +41,10 @@ export const MEMBER_COPY = {
   joined: 'Account made',
   emailHint:
     'Nobody has proved that this address is theirs, and sign-in may be refused until they confirm it.',
-  self: 'This is your own account, so nothing can be changed here. Ask another super admin.',
+  /** Theirs to give, and not confirmed by a texted code. */
+  noPhone: 'None given',
+  self: 'This is your own account. You can change your name, phone and password on your own page. For the rest, ask another super admin.',
+  selfLink: 'Open your account',
   loadError: 'This account could not be loaded just now.',
   madeStaff: '{name} is now staff, as {role}, and is signed out everywhere.',
   madeCustomer: '{name} is no longer staff, and is signed out everywhere.',

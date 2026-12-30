@@ -4,7 +4,8 @@ import { useTranslations } from 'next-intl';
 import { useActionState, useId, useState } from 'react';
 
 import type { PasswordChangeError } from '../../lib/account/passwordChange';
-import { changePasswordAction, type PasswordChangeState } from '../../lib/account/securityActions';
+import { changePasswordAction } from '../../lib/account/securityActions';
+import type { PasswordChangeState } from '../../lib/account/submitPasswordChange';
 import { PASSWORD_POLICY_ERRORS } from '../../lib/auth/passwordPolicy';
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '../../lib/auth/rules';
 import { FORM_ERROR_ID_SUFFIX, PasswordField, SubmitButton } from '../auth/fields';
@@ -25,10 +26,15 @@ const errorIn = (state: PasswordChangeState, errors: readonly PasswordChangeErro
 /**
  * The current password and a new one, twice. The fields keep what was typed after a refusal and
  * empty after a change; the API signs every other device out, and the page redraws the list.
+ * The staff portal passes its own `change`, which signs the call with the staff session.
  */
-export function ChangePasswordForm() {
+export function ChangePasswordForm({
+  change = changePasswordAction,
+}: {
+  change?: typeof changePasswordAction;
+}) {
   const t = useTranslations('security.password');
-  const [state, action] = useActionState(changePasswordAction, IDLE);
+  const [state, action] = useActionState(change, IDLE);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [confirm, setConfirm] = useState('');

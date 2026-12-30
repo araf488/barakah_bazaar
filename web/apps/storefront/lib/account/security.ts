@@ -46,11 +46,10 @@ const lastSeen = (session: DeviceSession): number =>
   Date.parse(session.lastUsedAt ?? session.createdAt);
 
 /**
- * The customer's signed-in devices: this one first, then the most recently used. A failure is a
+ * The caller's signed-in devices: this one first, then the most recently used. A failure is a
  * value the page shows, not an error page.
  */
-export const getDeviceSessions = cache(async (): Promise<DeviceSessions> => {
-  const caller = await accountCaller();
+export const readDeviceSessions = async (caller: CallerContext | null): Promise<DeviceSessions> => {
   if (!caller) {
     return { ok: false };
   }
@@ -62,4 +61,9 @@ export const getDeviceSessions = cache(async (): Promise<DeviceSessions> => {
     (a, b) => Number(b.current) - Number(a.current) || lastSeen(b) - lastSeen(a),
   );
   return { ok: true, sessions };
-});
+};
+
+/** The customer's own. */
+export const getDeviceSessions = cache(async (): Promise<DeviceSessions> =>
+  readDeviceSessions(await accountCaller()),
+);

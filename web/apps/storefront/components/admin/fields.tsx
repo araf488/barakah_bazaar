@@ -43,18 +43,21 @@ export function AdminInput({
   inputMode,
   dir,
   type = 'text',
+  autoComplete,
   onChange,
   ...common
 }: Common & {
   /**
-   * `date`, `time` or `datetime-local` for the browser's own picker, `email` for a phone's email
-   * keys.
+   * `date`, `time` or `datetime-local` for the browser's own picker, `email` or `tel` for a
+   * phone's keys for one.
    */
-  type?: 'text' | 'email' | 'date' | 'time' | 'datetime-local' | undefined;
+  type?: 'text' | 'email' | 'tel' | 'date' | 'time' | 'datetime-local' | undefined;
   defaultValue?: string | undefined;
   maxLength?: number | undefined;
   inputMode?: 'decimal' | 'numeric' | 'url' | undefined;
   dir?: 'ltr' | undefined;
+  /** For what staff type about themselves, which their browser may fill in. */
+  autoComplete?: 'name' | 'tel' | undefined;
   onChange?: ((value: string) => void) | undefined;
 }) {
   const id = useId();
@@ -69,7 +72,7 @@ export function AdminInput({
         inputMode={inputMode}
         dir={dir}
         required={common.required}
-        autoComplete="off"
+        autoComplete={autoComplete ?? 'off'}
         aria-describedby={common.hint ? `${id}-hint` : undefined}
         onChange={onChange ? (event) => onChange(event.target.value) : undefined}
         className={`${CONTROL} min-h-11`}

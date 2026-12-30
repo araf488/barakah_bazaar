@@ -184,7 +184,7 @@ describe('StaffMemberView', () => {
     expect(factOf('Role')).toHaveTextContent('Operations');
     expect(factOf('Two-step sign-in')).toHaveTextContent('Set up');
     expect(factOf('Email')).toHaveTextContent('nadia@example.comConfirmed');
-    expect(factOf('Phone')).toHaveTextContent('None confirmed');
+    expect(factOf('Phone')).toHaveTextContent('None given');
     expect(factOf('Last seen')).toHaveTextContent('28 Dec 2026');
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
@@ -204,9 +204,13 @@ describe('StaffMemberView', () => {
 
     expect(
       screen.getByText(
-        'This is your own account, so nothing can be changed here. Ask another super admin.',
+        'This is your own account. You can change your name, phone and password on your own page. For the rest, ask another super admin.',
       ),
     ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open your account' })).toHaveAttribute(
+      'href',
+      '/admin/account',
+    );
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
   });

@@ -226,6 +226,11 @@ const baseEnvSchema = z.object({
    * derived from PORT as `http://127.0.0.1:${PORT}/${API_PREFIX}/${API_VERSION}`.
    */
   WEB_INTERNAL_API_BASE_URL: z.url().optional(),
+  /**
+   * Lets search engines list the shop. Off by default, so a shop that is live but not launched
+   * stays out of search results. Only production is ever listed, whatever this says elsewhere.
+   */
+  SEARCH_LISTING_ENABLED: boolFlag('false'),
 });
 
 type BaseEnv = z.infer<typeof baseEnvSchema>;

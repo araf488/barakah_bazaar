@@ -31,6 +31,9 @@ import { StaffBootstrapService } from './staff-bootstrap.service';
 import { StaffInvitationAcceptService } from './staff-invitation-accept.service';
 import { StaffInvitationRepository } from './staff-invitation.repository';
 import { StaffInvitationService } from './staff-invitation.service';
+import { StaffProfileController } from './staff-profile.controller';
+import { StaffProfileRepository } from './staff-profile.repository';
+import { StaffProfileService } from './staff-profile.service';
 
 /**
  * Backoffice: the audit trail, catalog write-side, account management, staff invitations and
@@ -53,6 +56,7 @@ import { StaffInvitationService } from './staff-invitation.service';
     StaffInvitationController,
     StaffInvitationAcceptController,
     AuthSettingsAdminController,
+    StaffProfileController,
   ],
   providers: [
     AuditLogService,
@@ -70,6 +74,8 @@ import { StaffInvitationService } from './staff-invitation.service';
     StaffInvitationService,
     StaffInvitationAcceptService,
     StaffInvitationRepository,
+    StaffProfileService,
+    StaffProfileRepository,
     // Opens the operator's SUPER_ADMIN invitation at start-up when BOOTSTRAP_SUPER_ADMIN_* is set.
     StaffBootstrapService,
     // AuthSettingsService itself comes from AuthModule's export — the one factory-built

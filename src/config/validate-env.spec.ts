@@ -750,6 +750,18 @@ describe('validateEnv', () => {
       expect(validateEnv({ WEB_ENABLED: 'true' }).WEB_ENABLED).toBe(true);
     });
 
+    it('defaults SEARCH_LISTING_ENABLED to off, so a shop not launched yet stays unlisted', () => {
+      expect(validateEnv({}).SEARCH_LISTING_ENABLED).toBe(false);
+    });
+
+    it('parses SEARCH_LISTING_ENABLED=true', () => {
+      expect(validateEnv({ SEARCH_LISTING_ENABLED: 'true' }).SEARCH_LISTING_ENABLED).toBe(true);
+    });
+
+    it('rejects a SEARCH_LISTING_ENABLED value that is not true or false', () => {
+      expect(() => validateEnv({ SEARCH_LISTING_ENABLED: 'on' })).toThrow(/SEARCH_LISTING_ENABLED/);
+    });
+
     it('rejects a WEB_ENABLED value that is not true or false', () => {
       expect(() => validateEnv({ WEB_ENABLED: 'yes' })).toThrow(/WEB_ENABLED/);
     });

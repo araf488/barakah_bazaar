@@ -113,6 +113,10 @@ systemctl list-timers barakah-db-backup.timer
   previous image stays on the VM after each deploy; older ones are removed. Migrations are not
   rolled back.
 - **Change a setting:** edit `/opt/barakah/app.env`, then `cd /opt/barakah && docker compose up -d app`.
+- **Launch day, open the shop to search engines:** set `SEARCH_LISTING_ENABLED=true` in `app.env`
+  and restart the app as above. Check that `https://barakahstore.org/robots.txt` now ends with a
+  `Sitemap:` line, then submit that sitemap in Google Search Console. Until then the shop works
+  for everyone, and every page asks not to be listed. An `app.env` without the line means `false`.
 - **Restore a backup:** plain dumps are in `/var/backups/barakah` (14 days, root only). Restore
   into an empty database with
   `docker exec -i barakah-postgres pg_restore -U barakah_admin -d barakah --clean < FILE`. Off the

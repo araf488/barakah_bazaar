@@ -49,6 +49,7 @@ if [ -n "$DATABASE_URL_FOR_SMOKE" ]; then DB_LABEL="provided"; else DB_LABEL="pl
 echo "smoke: NODE_ENV=$MODE, database $DB_LABEL"
 NODE_ENV="$MODE" \
   SWAGGER_ENABLED="$SWAGGER" \
+  SEARCH_LISTING_ENABLED=true \
   DATABASE_URL="${DATABASE_URL_FOR_SMOKE:-$PLACEHOLDER_DATABASE_URL}" \
   JWT_SECRET="$(openssl rand -hex 32)" \
   TOTP_ENCRYPTION_KEY="$(openssl rand -base64 32)" \
@@ -58,7 +59,7 @@ NODE_ENV="$MODE" \
   SUPABASE_SERVICE_ROLE_KEY="smoke-placeholder" \
   docker run -d --name "$NAME" -p "${PORT}:3000" --add-host=host.docker.internal:host-gateway \
   -e PORT=3000 -e WEB_ENABLED=true -e LOG_LEVEL=warn \
-  -e NODE_ENV -e SWAGGER_ENABLED -e DATABASE_URL -e JWT_SECRET -e TOTP_ENCRYPTION_KEY \
+  -e NODE_ENV -e SWAGGER_ENABLED -e SEARCH_LISTING_ENABLED -e DATABASE_URL -e JWT_SECRET -e TOTP_ENCRYPTION_KEY \
   -e APP_PUBLIC_BASE_URL -e CORS_ALLOWED_ORIGINS -e SUPABASE_URL -e SUPABASE_SERVICE_ROLE_KEY \
   "$IMAGE" >/dev/null || { echo "FAIL: container did not start"; exit 1; }
 
@@ -123,11 +124,12 @@ check "payment methods"   /api/v1/payments/methods 200 application/json '^\{"met
 check "canonical address" /bn                     200 text/html "rel=\"canonical\" href=\"$PLACEHOLDER_ORIGIN/bn\""
 check "sitemap"           /sitemap.xml            200 application/xml "<loc>$PLACEHOLDER_ORIGIN/bn</loc>"
 check "favicon"           /favicon.ico            200 image/x-icon
+# Listing is switched on in both modes: production must then open up, staging must stay unlisted.
 if [ "$MODE" = "production" ]; then
   check "robots (open)"        /robots.txt  200 text/plain "^Sitemap: $PLACEHOLDER_ORIGIN/sitemap.xml$"
   check_header "listed"        /bn          absent  '^x-robots-tag:'
 else
-  check "robots (closed)"      /robots.txt  200 text/plain '^Disallow: /$'
+  check "robots (unlisted)"    /robots.txt  200 text/plain '^Disallow: /api/$'
   check_header "not listed"    /bn          present '^x-robots-tag: noindex, nofollow$'
 fi
 check_header "page policy"     /bn              present "^content-security-policy: .*script-src 'self' 'nonce-[^']+';"

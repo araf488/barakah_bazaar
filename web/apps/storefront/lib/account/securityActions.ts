@@ -8,17 +8,8 @@ import { redirect } from '../../i18n/navigation';
 import { clearSession } from '../auth/cookies';
 import { ROUTES } from '../routes';
 import { accountCaller } from './caller';
-import {
-  checkPasswordChange,
-  type PasswordChangeError,
-  passwordChangeErrorOf,
-} from './passwordChange';
 import { securityApi } from './security';
-
-export type PasswordChangeState =
-  | { status: 'idle' }
-  | { status: 'changed'; at: number }
-  | { status: 'error'; error: PasswordChangeError; at: number };
+import { type PasswordChangeState, submitPasswordChange } from './submitPasswordChange';
 
 /** Message keys under `security.devices.errors`. */
 export type DeviceActionError = 'signedOut' | 'failed';
@@ -28,15 +19,6 @@ export type DeviceActionState =
 
 const NOT_FOUND = 404;
 const UNAUTHORIZED = 401;
-
-/** Passwords are never trimmed: a trailing space is a character the user chose. */
-const secret = (form: FormData, name: string): string => String(form.get(name) ?? '');
-
-const passwordError = (error: PasswordChangeError): PasswordChangeState => ({
-  status: 'error',
-  error,
-  at: Date.now(),
-});
 
 const deviceError = (error: DeviceActionError): DeviceActionState => ({
   status: 'error',
@@ -50,36 +32,11 @@ const toSignIn = async (): Promise<never> =>
     locale: await getLocale(),
   });
 
-/**
- * Changes the password after checking the current one. The API ends every other session and
- * keeps this one, so the device list is drawn again without them.
- */
 export async function changePasswordAction(
   _prev: PasswordChangeState,
   form: FormData,
 ): Promise<PasswordChangeState> {
-  const input = {
-    currentPassword: secret(form, 'currentPassword'),
-    newPassword: secret(form, 'newPassword'),
-    confirmPassword: secret(form, 'confirmPassword'),
-  };
-  const invalid = checkPasswordChange(input);
-  if (invalid) {
-    return passwordError(invalid);
-  }
-  const caller = await accountCaller();
-  if (!caller) {
-    return passwordError('signedOut');
-  }
-  const result = await securityApi.changePassword(caller, {
-    currentPassword: input.currentPassword,
-    newPassword: input.newPassword,
-  });
-  if (!result.ok) {
-    return passwordError(passwordChangeErrorOf(result.status, result.message));
-  }
-  refresh();
-  return { status: 'changed', at: Date.now() };
+  return submitPasswordChange(form, accountCaller);
 }
 
 /** Signs one other device out. One that has already gone counts as done. */

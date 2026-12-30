@@ -8,6 +8,9 @@ export const ADMIN_ROUTES = {
   setup: '/admin/sign-in/setup',
   /** Where the API's invitation email links (`AdminConstants.InvitationAcceptPath`). */
   acceptInvitation: '/admin/accept-invitation',
+  /** The signed-in staff member's own pages. */
+  account: '/admin/account',
+  accountSecurity: '/admin/account/security',
   /** Answers whether the portal can draw a page now (app/admin/ready/route.ts). */
   ready: '/admin/ready',
 } as const;

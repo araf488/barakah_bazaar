@@ -1,7 +1,10 @@
+import Link from 'next/link';
+
 import { setAccountEnabledAction } from '../../../lib/admin/customers/actions';
 import { CUSTOMER_COPY, ENABLE_COPY } from '../../../lib/admin/customers/copy';
 import { fill } from '../../../lib/admin/plural';
 import { ROLE_LABELS } from '../../../lib/admin/roles';
+import { ADMIN_ROUTES } from '../../../lib/admin/routes';
 import { resetTwoStepAction, signOutStaffAction } from '../../../lib/admin/staff/actions';
 import type { StaffMemberDetail } from '../../../lib/admin/staff/api';
 import {
@@ -41,7 +44,7 @@ function Details({ member }: { member: StaffMemberDetail }) {
         <EmailFact email={email} isVerified={emailVerified} hint={MEMBER_COPY.emailHint} />
       </Fact>
       <Fact label={CUSTOMER_COPY.phone}>
-        <PhoneFact phone={phone} none={CUSTOMER_COPY.noPhone} />
+        <PhoneFact phone={phone} none={MEMBER_COPY.noPhone} />
       </Fact>
       <Fact label={MEMBER_COPY.joined}>{formatOrderDate(createdAt, LOCALE)}</Fact>
       <Fact label={CUSTOMER_COPY.lastSeen}>
@@ -121,9 +124,15 @@ export function StaffMemberView({
       ) : null}
       <Details member={member} />
       {isSelf ? (
-        <p className="rounded-xl border border-border bg-warm px-4 py-3 text-sm text-ink">
-          {MEMBER_COPY.self}
-        </p>
+        <div className="rounded-xl border border-border bg-warm px-4 py-3 text-sm text-ink">
+          <p>{MEMBER_COPY.self}</p>
+          <Link
+            href={ADMIN_ROUTES.account}
+            className="inline-flex min-h-11 items-center font-semibold text-brand underline underline-offset-4"
+          >
+            {MEMBER_COPY.selfLink}
+          </Link>
+        </div>
       ) : (
         <Changes member={member} />
       )}

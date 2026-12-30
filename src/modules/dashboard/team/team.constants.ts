@@ -50,6 +50,7 @@ export const ActivityKindByAction: Readonly<Record<AuditAction, ActivityKind>> =
   [AdminAuditActions.StaffEnabled]: 'staff',
   [AdminAuditActions.StaffSignedOut]: 'staff',
   [AdminAuditActions.StaffTwoStepReset]: 'staff',
+  [AdminAuditActions.StaffProfileUpdated]: 'staff',
   [AdminAuditActions.StaffInvited]: 'staff',
   [AdminAuditActions.StaffInvitationResent]: 'staff',
   [AdminAuditActions.StaffInvitationRevoked]: 'staff',

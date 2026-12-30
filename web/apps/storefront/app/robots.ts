@@ -17,13 +17,16 @@ const SITEMAP_PATH = '/sitemap.xml';
 const PERSONAL_PAGES = [ROUTES.account, ROUTES.checkout];
 
 /**
- * Production welcomes crawlers to everything public. The staff portal is not named here, because
- * this file is the first place a stranger looks; its pages carry `noindex` instead. Any other
- * environment turns every crawler away.
+ * A listed shop welcomes crawlers to everything public. The staff portal is not named here,
+ * because this file is the first place a stranger looks; its pages carry `noindex` instead.
+ *
+ * An unlisted shop lets crawlers read its pages too, since that is where they find the `noindex`
+ * every one of them carries (`securePage`). Turned away here, a crawler would never see it, and
+ * an address it already knew would stay in the results.
  */
 export default function robots(): MetadataRoute.Robots {
   if (!isIndexable()) {
-    return { rules: { userAgent: EVERYONE, disallow: EVERYTHING } };
+    return { rules: { userAgent: EVERYONE, allow: EVERYTHING, disallow: API_PATH } };
   }
   const personal = routing.locales.flatMap((locale) =>
     PERSONAL_PAGES.map((path) => localizedPath(locale, path)),

@@ -12,6 +12,7 @@ describe('ActivityKindByAction', () => {
     ['staff.role_changed', 'staff'],
     ['staff.disabled', 'staff'],
     ['staff.two_step_reset', 'staff'],
+    ['staff.profile_updated', 'staff'],
     ['delivery_slot.updated', 'staff'],
     ['auth.settings_updated', 'staff'],
     ['auth.login_failed', 'sign-in'],

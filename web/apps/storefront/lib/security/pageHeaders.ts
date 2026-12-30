@@ -35,7 +35,7 @@ export const announcePolicy = (request: NextRequest, policy: string): void => {
   request.headers.set(CSP_HEADER, policy);
 };
 
-/** What every page answers with: the policy, and off production a request not to be listed. */
+/** What every page answers with: the policy, and a request not to be listed unless the shop is. */
 export const securePage = (response: NextResponse, policy: string): void => {
   response.headers.set(CSP_HEADER, policy);
   if (!isIndexable()) {

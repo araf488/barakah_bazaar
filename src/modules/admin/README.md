@@ -51,8 +51,18 @@ role or by id, is a 403 (`StaffAccountHidden`).
 passes, so null means "not lately", not "never".
 
 A search matches the email and the name, and the phone on the account when the text is one
-(`BangladeshPhone.searchDigits`). That is the phone the customer confirmed, not the ones on their
-addresses or orders.
+(`BangladeshPhone.searchDigits`). A customer's is the phone they confirmed, not the ones on their
+addresses or orders. A staff member's is the one they typed on their own page, see below.
+
+## A staff member's own details
+
+`PUT /admin/me` saves the caller's own name and phone, for every staff role. Both are always sent;
+`phone: null` removes it. A change writes a `staff.profile_updated` audit row, and saving the same
+details again writes nothing. A number another account has is a 409.
+
+**The phone is a contact number, not a way in.** No code is texted, so a new number clears
+`phoneVerifiedAt`. The email cannot be changed here, because it is what they sign in with, and the
+role is another super admin's to change.
 
 ## Staff invitations
 

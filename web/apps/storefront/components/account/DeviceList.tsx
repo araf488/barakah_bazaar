@@ -1,4 +1,3 @@
-import { Monitor, Smartphone, Tablet } from 'lucide-react';
 import { getLocale, getTranslations } from 'next-intl/server';
 
 import { Link } from '../../i18n/navigation';
@@ -8,16 +7,10 @@ import { type DeviceSession, getDeviceSessions } from '../../lib/account/securit
 import { signOutAction } from '../../lib/auth/actions';
 import { ROUTES } from '../../lib/routes';
 import { EndSessionButton, SignOutEverywhere } from './DeviceActions';
+import { DeviceIcon } from './DeviceIcon';
 
 const QUIET_BUTTON =
   'inline-flex min-h-11 items-center rounded-xl border border-border bg-white px-4 text-sm font-semibold text-ink transition hover:border-brand hover:text-brand active:scale-[0.98]';
-
-/** The device's shape, from its system: phones and tablets read differently from computers. */
-const ICON_BY_SYSTEM: Readonly<Record<string, typeof Monitor>> = {
-  Android: Smartphone,
-  iOS: Smartphone,
-  iPadOS: Tablet,
-};
 
 /** A device's name from what its browser said; the browser and system names are not translated. */
 export async function DeviceRow({ session, locale }: { session: DeviceSession; locale: string }) {
@@ -27,12 +20,11 @@ export async function DeviceRow({ session, locale }: { session: DeviceSession; l
     browser && system
       ? t('deviceOn', { browser, system })
       : (browser ?? system ?? t('unknownDevice'));
-  const Icon = ICON_BY_SYSTEM[system ?? ''] ?? Monitor;
 
   return (
     <li className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-border bg-white p-5">
       <div className="flex min-w-0 gap-3">
-        <Icon aria-hidden="true" size={20} className="mt-0.5 shrink-0 text-brand" />
+        <DeviceIcon system={system} />
         <div className="min-w-0">
           <p className="flex flex-wrap items-center gap-2 font-semibold text-ink">
             <span className="break-words">{label}</span>

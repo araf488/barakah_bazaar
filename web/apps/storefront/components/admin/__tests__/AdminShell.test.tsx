@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { renderWithIntl } from '../../../test/intl';
@@ -37,6 +37,15 @@ describe('AdminShell', () => {
     expect(screen.getByRole('main')).toHaveTextContent('page');
     // What keeps screen-reader text from making the whole page scroll beside the main part.
     expect(screen.getByRole('main')).toHaveClass('relative', 'lg:overflow-y-auto');
+  });
+
+  it('has one account menu, outside the sidebar, the folded menu and the part that scrolls', () => {
+    renderWithIntl(<AdminShell user={USER}>x</AdminShell>);
+
+    const icon = screen.getByRole('button', { name: 'Account menu, Rahim Uddin' });
+    expect(icon.closest('aside, details, main')).toBeNull();
+    fireEvent.click(icon);
+    expect(screen.getByText('rahim@barakah.test')).toBeInTheDocument();
   });
 
   it('marks the current section in the navigation', () => {

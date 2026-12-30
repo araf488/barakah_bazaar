@@ -48,6 +48,10 @@ describe('describeActivity', () => {
       { action: 'staff.two_step_reset', targetType: 'User', targetLabel: 'Rafiq Ahmed' },
     ],
     [
+      'changed their own name or phone',
+      { action: 'staff.profile_updated', targetType: 'User', targetLabel: 'Rafiq Ahmed' },
+    ],
+    [
       'disabled the account of Mina Akter',
       { action: 'customer.disabled', targetType: 'Customer', targetLabel: 'Mina Akter' },
     ],

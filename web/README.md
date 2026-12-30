@@ -231,12 +231,12 @@ Four settings reach the storefront's server code at run time, because one image
 serves every environment. In the monolith the API sets them at startup from its own
 validated configuration (`src/web/web-mount.ts`), so nobody sets them by hand:
 
-| Name                        | From                                   | Under `next dev`        |
-| --------------------------- | -------------------------------------- | ----------------------- |
-| `WEB_INTERNAL_API_BASE_URL` | the API's own port                     | the API on port 3000    |
-| `WEB_PUBLIC_BASE_URL`       | `APP_PUBLIC_BASE_URL`                  | `http://localhost:3000` |
-| `WEB_STORAGE_BASE_URL`      | `SUPABASE_URL`, empty when not set     | none                    |
-| `WEB_INDEXABLE`             | `true` when `NODE_ENV` is `production` | off                     |
+| Name                        | From                                    | Under `next dev`        |
+| --------------------------- | --------------------------------------- | ----------------------- |
+| `WEB_INTERNAL_API_BASE_URL` | the API's own port                      | the API on port 3000    |
+| `WEB_PUBLIC_BASE_URL`       | `APP_PUBLIC_BASE_URL`                   | `http://localhost:3000` |
+| `WEB_STORAGE_BASE_URL`      | `SUPABASE_URL`, empty when not set      | none                    |
+| `WEB_INDEXABLE`             | `NODE_ENV` and `SEARCH_LISTING_ENABLED` | off                     |
 
 Client environment variables — three public values only (planned for the real
 clients; the current placeholder pages read none of them):
@@ -251,8 +251,10 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=
 
 ## Search engines
 
-- **Only production is listed.** Every other environment answers `robots.txt` with
-  `Disallow: /` and every page with `X-Robots-Tag: noindex, nofollow`.
+- **Only a launched production shop is listed:** `NODE_ENV=production` with
+  `SEARCH_LISTING_ENABLED=true`. Otherwise every page answers with
+  `X-Robots-Tag: noindex, nofollow` and `robots.txt` names no sitemap. `robots.txt` still lets
+  crawlers read the pages: one that is turned away never sees the `noindex`.
 - **A page meant for search** sets `alternates: pageAlternates(locale, path)`
   (`lib/seo/alternates.ts`): one canonical address without a query string, and the page in the
   other language. Today that is the home page and the product page. The layout sets no canonical,

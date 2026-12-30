@@ -29,9 +29,9 @@ describe('robots.txt', () => {
     expect(JSON.stringify(robots())).not.toContain('admin');
   });
 
-  it('turns everyone away from any other environment', () => {
+  it('lets crawlers read an unlisted shop, where every page says noindex, with no sitemap', () => {
     vi.stubEnv('WEB_INDEXABLE', 'false');
-    expect(robots()).toEqual({ rules: { userAgent: '*', disallow: '/' } });
+    expect(robots()).toEqual({ rules: { userAgent: '*', allow: '/', disallow: '/api/' } });
   });
 
   it('is answered per request, since one build serves every environment', () => {

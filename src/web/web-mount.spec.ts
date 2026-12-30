@@ -208,6 +208,7 @@ describe('webMountOptionsFrom', () => {
         APP_PUBLIC_BASE_URL: 'https://shop.example.test',
         SUPABASE_URL: 'https://files.example.test',
         NODE_ENV: 'production',
+        SEARCH_LISTING_ENABLED: true,
       }),
       '/srv/app',
     );
@@ -223,11 +224,19 @@ describe('webMountOptionsFrom', () => {
   });
 
   it.each(['development', 'test', 'staging'] as const)(
-    'keeps the %s environment out of search engines',
+    'keeps the %s environment out of search engines even with listing switched on',
     (NODE_ENV) => {
-      expect(webMountOptionsFrom(createMockConfig({ NODE_ENV }), '/srv/app').indexable).toBe(false);
+      const config = createMockConfig({ NODE_ENV, SEARCH_LISTING_ENABLED: true });
+
+      expect(webMountOptionsFrom(config, '/srv/app').indexable).toBe(false);
     },
   );
+
+  it('keeps production out of search engines until listing is switched on', () => {
+    const config = createMockConfig({ NODE_ENV: 'production', SEARCH_LISTING_ENABLED: false });
+
+    expect(webMountOptionsFrom(config, '/srv/app').indexable).toBe(false);
+  });
 });
 
 describe('WebMountState', () => {

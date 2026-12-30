@@ -157,6 +157,7 @@ describe('what the log can be narrowed to', () => {
     ['staff.signed_out', 'Signed a staff member out everywhere'],
     ['customer.disabled', 'Disabled the account of a customer'],
     ['staff.invited', 'Invited someone'],
+    ['staff.profile_updated', 'Changed their own name or phone'],
     ['payment.refunded', 'Recorded a refund on an order'],
     ['payment.approved', 'Approved the payment for an order'],
     ['auth.login_failed', 'Had a failed sign-in'],

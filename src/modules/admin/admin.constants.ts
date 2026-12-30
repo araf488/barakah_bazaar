@@ -8,6 +8,11 @@ export const AdminTokens = {
   EmailSender: 'ADMIN_EMAIL_SENDER',
 } as const;
 
+/** Every role that may open the staff portal. */
+export const StaffRoles: readonly UserRole[] = Object.values(UserRole).filter(
+  (role) => role !== UserRole.CUSTOMER,
+);
+
 export const AdminConstants = {
   /** Route segment this module is mounted on, under the global API prefix. */
   RouteBase: 'admin',
@@ -29,7 +34,7 @@ export const AdminConstants = {
   InvitationTokenBytes: 32,
   MaxInvitationPageSize: 50,
   /** The roles an invitation may grant. A customer signs up, and is never invited. */
-  InvitableRoles: Object.values(UserRole).filter((role) => role !== UserRole.CUSTOMER),
+  InvitableRoles: StaffRoles,
   /** Bytes of entropy in the never-disclosed placeholder password of a staff-created customer. */
   PlaceholderPasswordBytes: 32,
   /** Longest email address accepted when staff create a customer (RFC 5321 limit). */
@@ -105,6 +110,8 @@ export const AdminAuditActions = {
   StaffSignedOut: 'staff.signed_out',
   /** A super admin cleared another staff member's second factor. */
   StaffTwoStepReset: 'staff.two_step_reset',
+  /** A staff member changed their own name or phone. */
+  StaffProfileUpdated: 'staff.profile_updated',
   StaffInvited: 'staff.invited',
   StaffInvitationResent: 'staff.invitation_resent',
   StaffInvitationRevoked: 'staff.invitation_revoked',

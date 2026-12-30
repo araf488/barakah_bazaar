@@ -9,7 +9,7 @@ import { AppConfigService } from '../config';
 import { resolveWebTarget } from './web-route';
 import { WebConstants, WebMessages } from './web.constants';
 
-/** The one `NODE_ENV` search engines are welcome in. */
+/** The one `NODE_ENV` search engines may ever be let into. */
 const PRODUCTION_ENV = 'production';
 
 /** The shape of Next's `getRequestHandler()`, narrowed to what the mount calls. */
@@ -138,6 +138,11 @@ export const mountWeb = async (
 export const shouldMountWeb = (config: AppConfigService): boolean =>
   config.get('WEB_ENABLED', { infer: true });
 
+/** Listed in search only on production, and only once it has been switched on for the launch. */
+const isListedInSearch = (config: AppConfigService): boolean =>
+  config.get('NODE_ENV', { infer: true }) === PRODUCTION_ENV &&
+  config.get('SEARCH_LISTING_ENABLED', { infer: true });
+
 /** Builds the mount options from validated config and the repository root. */
 export const webMountOptionsFrom = (
   config: AppConfigService,
@@ -148,5 +153,5 @@ export const webMountOptionsFrom = (
   internalApiBaseUrl: config.get('WEB_INTERNAL_API_BASE_URL', { infer: true }),
   publicBaseUrl: config.get('APP_PUBLIC_BASE_URL', { infer: true }),
   storageBaseUrl: config.get('SUPABASE_URL', { infer: true }),
-  indexable: config.get('NODE_ENV', { infer: true }) === PRODUCTION_ENV,
+  indexable: isListedInSearch(config),
 });
