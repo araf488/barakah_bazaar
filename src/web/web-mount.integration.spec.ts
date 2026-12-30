@@ -93,6 +93,8 @@ const createHarness = async (nextHandler: WebRequestHandler): Promise<Harness> =
     apiPrefix: 'api',
     storefrontDir,
     internalApiBaseUrl: 'http://127.0.0.1:3000/api/v1',
+    publicBaseUrl: 'http://127.0.0.1:3000',
+    indexable: false,
     createNextHandler: () => Promise.resolve(nextHandler),
     logger,
   });

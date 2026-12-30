@@ -33,7 +33,12 @@ vi.mock('../../../lib/checkout/deliveryContext', () => ({
   getDeliveryContext: vi.fn(async () => DELIVERY),
 }));
 
-const { default: LocaleLayout, generateMetadata, generateStaticParams } = await import('../layout');
+const {
+  default: LocaleLayout,
+  generateMetadata,
+  generateStaticParams,
+  viewport,
+} = await import('../layout');
 const { setRequestLocale } = await import('next-intl/server');
 const { fetchTopCategories } = await import('../../../lib/api/catalog');
 const { getCurrentUser } = await import('../../../lib/auth/session');
@@ -128,11 +133,39 @@ describe('locale layout', () => {
     expect(fetchTopCategories).not.toHaveBeenCalled();
   });
 
-  it('titles the page in the route locale', async () => {
+  it('titles the page and its share card in the route locale, on the public address', async () => {
+    vi.stubEnv('WEB_PUBLIC_BASE_URL', 'https://shop.example.test');
+    const words = { title: 'en:metadata.title', description: 'en:metadata.description' };
+    const image = {
+      url: '/images/brand/share-en.jpg',
+      alt: 'en:metadata.shareImageAlt',
+      width: 1200,
+      height: 630,
+    };
+
     await expect(generateMetadata(paramsFor('en'))).resolves.toEqual({
-      title: 'en:title',
-      description: 'en:description',
+      metadataBase: new URL('https://shop.example.test'),
+      ...words,
+      openGraph: {
+        type: 'website',
+        siteName: 'en:pdp.titleSuffix',
+        locale: 'en_US',
+        ...words,
+        images: [image],
+      },
+      twitter: { card: 'summary_large_image', ...words, images: [image] },
     });
+    vi.unstubAllEnvs();
+  });
+
+  it('names no address of its own, which every page without one would inherit', async () => {
+    const metadata = await generateMetadata(paramsFor('en'));
+    expect(metadata).not.toHaveProperty('alternates');
+    expect(metadata.openGraph).not.toHaveProperty('url');
+  });
+
+  it('colours the browser bar like the top of the page', () => {
+    expect(viewport).toEqual({ themeColor: '#1a3d2b' });
   });
 
   it('answers 404 before translating metadata for an unknown locale', async () => {

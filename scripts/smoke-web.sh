@@ -96,6 +96,17 @@ check() {
   rm -f "$hdr" "$body"
 }
 
+# check_header <label> <path> <present|absent> <header line ERE>
+check_header() {
+  local label="$1" path="$2" want="$3" pattern="$4" found=absent headers
+  headers=$(curl -s "${CURL_OPTS[@]}" -D - -o /dev/null "$BASE$path" | tr -d '\r' || true)
+  # No headers at all is a failed request, never proof that one of them is absent.
+  [ -n "$headers" ] || found=unknown
+  if grep -Eiq "$pattern" <<<"$headers"; then found=present; fi
+  if [ "$found" = "$want" ]; then echo "PASS  $label  $path"
+  else echo "FAIL  $label  $path (wanted $pattern to be $want)"; FAILURES=$((FAILURES+1)); fi
+}
+
 # The environment field proves the mode actually applied, not just that something booted.
 check "health"            /api/v1/health          200 application/json "\"environment\":\"$MODE\""
 check "storefront root"   /                       307 ""
@@ -106,6 +117,24 @@ check "unknown api path"  /api/v1/does-not-exist  404 application/json
 check "auth guard (R1)"   /api/v1/auth/me         401 application/json
 # Public, and cash on delivery alone while PAYMENT_PROVIDER is the default noop gateway.
 check "payment methods"   /api/v1/payments/methods 200 application/json '^\{"methods":\["CASH_ON_DELIVERY"\]\}$'
+
+# The storefront learns its public address and environment from the API at startup: a page that
+# named localhost, or a staging shop open to search engines, would mean that hand-over broke.
+check "canonical address" /bn                     200 text/html "rel=\"canonical\" href=\"$PLACEHOLDER_ORIGIN/bn\""
+check "sitemap"           /sitemap.xml            200 application/xml "<loc>$PLACEHOLDER_ORIGIN/bn</loc>"
+check "favicon"           /favicon.ico            200 image/x-icon
+if [ "$MODE" = "production" ]; then
+  check "robots (open)"        /robots.txt  200 text/plain "^Sitemap: $PLACEHOLDER_ORIGIN/sitemap.xml$"
+  check_header "listed"        /bn          absent  '^x-robots-tag:'
+else
+  check "robots (closed)"      /robots.txt  200 text/plain '^Disallow: /$'
+  check_header "not listed"    /bn          present '^x-robots-tag: noindex, nofollow$'
+fi
+check_header "page policy"     /bn              present "^content-security-policy: .*script-src 'self' 'nonce-[^']+';"
+check_header "admin policy"    /admin/sign-in   present "^content-security-policy: .*script-src 'self' 'nonce-[^']+';"
+check_header "https only"      /bn              present '^strict-transport-security: max-age=31536000$'
+check_header "no framework"    /bn              absent  '^x-powered-by:'
+check_header "no framework"    /api/v1/health   absent  '^x-powered-by:'
 
 # /api/docs sits outside /api/v1, so these also prove the web mount hands the whole /api prefix
 # to Nest: in production Nest answers its JSON 404, never a Next page.

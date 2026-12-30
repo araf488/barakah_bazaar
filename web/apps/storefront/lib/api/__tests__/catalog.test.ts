@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { category, jsonResponse, page, product } from '../../../test/fixtures';
 import { productDetail } from '../../../test/productDetail';
 import {
+  fetchAllProductSlugs,
   fetchTopCategories,
   findCategoryBySlug,
   getProductBySlug,
@@ -205,5 +206,68 @@ describe('findCategoryBySlug', () => {
 
   it('finds nothing for an unknown slug', () => {
     expect(findCategoryBySlug(tree, 'nope')).toBeUndefined();
+  });
+});
+
+describe('fetchAllProductSlugs', () => {
+  beforeEach(() => vi.stubEnv('WEB_INTERNAL_API_BASE_URL', 'http://api.internal/api/v1'));
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  const answer = (slugs: string[], hasNextPage: boolean) => {
+    const items = page(slugs.map((slug) => product({ slug })));
+    return jsonResponse({ ...items, meta: { ...items.meta, hasNextPage } });
+  };
+
+  it('reads page after page, a hundred at a time, cached for an hour', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(answer(['ajwa-dates', 'mishti-doi'], true))
+      .mockResolvedValueOnce(answer(['raisins'], false));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(fetchAllProductSlugs()).resolves.toEqual(['ajwa-dates', 'mishti-doi', 'raisins']);
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      'http://api.internal/api/v1/catalog/products?sort=newest&limit=100&page=1',
+      'http://api.internal/api/v1/catalog/products?sort=newest&limit=100&page=2',
+    ]);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.objectContaining({ next: { revalidate: 3600 } }),
+    );
+  });
+
+  it('names a product once when a new one pushes it onto the next page', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(answer(['ajwa-dates', 'raisins'], true))
+        .mockResolvedValueOnce(answer(['raisins'], false)),
+    );
+    await expect(fetchAllProductSlugs()).resolves.toEqual(['ajwa-dates', 'raisins']);
+  });
+
+  it('keeps what it read when a later page fails', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(answer(['ajwa-dates'], true))
+        .mockResolvedValueOnce(jsonResponse({}, 503)),
+    );
+    await expect(fetchAllProductSlugs()).resolves.toEqual(['ajwa-dates']);
+    expect(error).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops at 200 pages, however long the API says the list is', async () => {
+    const fetchMock = vi.fn(async () => answer(['ajwa-dates'], true));
+    vi.stubGlobal('fetch', fetchMock);
+    await fetchAllProductSlugs();
+    expect(fetchMock).toHaveBeenCalledTimes(200);
   });
 });

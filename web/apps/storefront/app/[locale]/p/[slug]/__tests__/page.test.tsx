@@ -30,6 +30,7 @@ const { BuyBox } = await import('../../../../../components/product/BuyBox');
 const { HandlingCard } = await import('../../../../../components/product/HandlingCard');
 const { RelatedProducts } = await import('../../../../../components/product/RelatedProducts');
 const { RatingSummary } = await import('../../../../../components/product/RatingSummary');
+const { JsonLd } = await import('../../../../../components/seo/JsonLd');
 const { ProductReviews } = await import('../../../../../components/reviews/ProductReviews');
 
 type AnyElement = ReactElement<{ children?: ReactNode; [prop: string]: unknown }>;
@@ -103,14 +104,73 @@ describe('product page', () => {
     const page = (await ProductPage(params())) as AnyElement;
 
     expect(page.props.role).toBe('alert');
-    expect(page.props.children).toBe('t:error');
+    expect(page.props.children).toBe('t:pdp.error');
   });
 
-  it('titles the page with the product name and the shop', async () => {
-    await expect(generateMetadata(params())).resolves.toEqual({
-      title: 'Ajwa Dates · t:titleSuffix',
+  it('gives search engines the product and the trail to it', async () => {
+    const tree = elementsOf(await ProductPage(params()));
+    const facts = tree.filter((el) => el.type === JsonLd).map((el) => el.props.data);
+
+    expect(facts).toEqual([
+      expect.objectContaining({ '@type': 'Product', name: 'Ajwa Dates' }),
+      expect.objectContaining({ '@type': 'BreadcrumbList' }),
+    ]);
+    expect(JSON.stringify(facts[1])).toContain('"name":"Dates"');
+  });
+
+  it('titles the page with the product name and the shop, and shares its main picture', async () => {
+    const words = {
+      title: 'Ajwa Dates · t:pdp.titleSuffix',
       description: 'Soft Ajwa dates from Madinah.',
+    };
+    const image = { url: 'https://cdn.example.test/ajwa-1.jpg', alt: 'A bowl of Ajwa dates' };
+
+    await expect(generateMetadata(params())).resolves.toEqual({
+      ...words,
+      alternates: {
+        canonical: '/en/p/ajwa-dates',
+        languages: {
+          bn: '/bn/p/ajwa-dates',
+          en: '/en/p/ajwa-dates',
+          'x-default': '/bn/p/ajwa-dates',
+        },
+      },
+      openGraph: {
+        type: 'website',
+        siteName: 't:pdp.titleSuffix',
+        locale: 'en_US',
+        ...words,
+        url: '/en/p/ajwa-dates',
+        images: [image],
+      },
+      twitter: { card: 'summary_large_image', ...words, images: [image] },
     });
+  });
+
+  it('shares the first picture, named after the product, when none is marked as main', async () => {
+    const images = [{ url: 'https://cdn.example.test/a.jpg', altText: null, isPrimary: false }];
+    vi.mocked(getProductBySlug).mockResolvedValue({
+      ok: true,
+      product: productDetail({ images }),
+    });
+
+    expect((await generateMetadata(params('bn'))).openGraph?.images).toEqual([
+      { url: 'https://cdn.example.test/a.jpg', alt: 'আজওয়া খেজুর' },
+    ]);
+  });
+
+  it('shares the shop’s picture, and no description, for a product with neither yet', async () => {
+    vi.mocked(getProductBySlug).mockResolvedValue({
+      ok: true,
+      product: productDetail({ images: [], descriptionEn: null, descriptionBn: null }),
+    });
+
+    const metadata = await generateMetadata(params());
+
+    expect(metadata).not.toHaveProperty('description');
+    expect(metadata.openGraph?.images).toEqual([
+      expect.objectContaining({ url: '/images/brand/share-en.jpg' }),
+    ]);
   });
 
   it('adds no metadata when the product cannot be loaded', async () => {

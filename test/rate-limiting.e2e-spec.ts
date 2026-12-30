@@ -130,7 +130,9 @@ describe('Rate limiting (HTTP)', () => {
   // Buckets are keyed per endpoint per caller and every test here shares one app, so without
   // this a test would inherit whatever counts its predecessors left behind.
   beforeEach(() => {
-    app.get<ThrottlerStorageService>(ThrottlerStorage).storage.clear();
+    // Not `storage.clear()`: the live hits are kept in a second, private map, and this is the
+    // library's one method that empties both. Counting starts again with the next request.
+    app.get<ThrottlerStorageService>(ThrottlerStorage).onApplicationShutdown();
   });
 
   const fire = async (times: number, send: () => request.Test): Promise<number[]> => {
@@ -267,6 +269,18 @@ describe('Rate limiting (HTTP)', () => {
 
       expect(statuses.slice(0, AUTH_LIMIT)).not.toContain(HttpStatus.TOO_MANY_REQUESTS);
       expect(statuses[AUTH_LIMIT]).toBe(HttpStatus.TOO_MANY_REQUESTS);
+    });
+
+    it('blocks one IPv6 connection moving through its own addresses, and only that one', async () => {
+      const statuses = await fireEach(AUTH_LIMIT + 1, (attempt) =>
+        postLogin(`v6-${attempt}@example.com`, `2001:db8:1:2::${attempt + 1}`),
+      );
+
+      expect(statuses.slice(0, AUTH_LIMIT)).not.toContain(HttpStatus.TOO_MANY_REQUESTS);
+      expect(statuses[AUTH_LIMIT]).toBe(HttpStatus.TOO_MANY_REQUESTS);
+
+      const neighbour = await postLogin('v6-neighbour@example.com', '2001:db8:1:3::1');
+      expect(neighbour.status).not.toBe(HttpStatus.TOO_MANY_REQUESTS);
     });
 
     // The other half of the same gap: a hundred IPs attacking one account each land under a

@@ -248,6 +248,9 @@ from the application clock, and the liveness, consume and stale-row checks use t
 | HTTP requests per number per minute  | 5, keyed by the normalised `body.phone`                                           | `AUTH_PHONE_RATE_LIMIT`              |
 | HTTP requests per IP per minute      | `ThrottleBuckets.AuthIp`                                                          | `AUTH_RATE_LIMIT`                    |
 
+Every per-IP limit counts an IPv6 caller by its network (the first 64 bits), because one
+connection owns that whole range and could otherwise move to a fresh address per request.
+
 **Enumeration safety.** `POST /auth/phone/login` answers the identical 202 for an unknown
 number, a staff number, an unverified number, a disabled account and a per-number limit, and
 writes and sends nothing in those cases. The text for an eligible number is sent detached after

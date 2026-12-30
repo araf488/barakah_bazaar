@@ -13,7 +13,7 @@ const smtpConfig = {
   EMAIL_SMTP_HOST: 'smtp-relay.brevo.com',
   EMAIL_SMTP_PORT: 587,
   EMAIL_SMTP_USER: 'smtp-user',
-  // eslint-disable-next-line sonarjs/no-hardcoded-passwords -- a fixture value, not a credential
+
   EMAIL_SMTP_PASSWORD: 'smtp-password',
   EMAIL_SMTP_SECURE: false,
 };

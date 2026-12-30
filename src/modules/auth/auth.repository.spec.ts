@@ -213,7 +213,7 @@ describe('AuthRepository', () => {
       await expect(
         repository.createCustomer({
           email: 'attacker-supplied@example.com',
-          // eslint-disable-next-line sonarjs/no-hardcoded-passwords -- a fixture hash, not a credential
+
           passwordHash: 'scrypt$secret-hash',
           fullName: 'Aisha Rahman',
           preferredLanguage: Language.BN,

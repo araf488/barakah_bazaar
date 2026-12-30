@@ -21,7 +21,7 @@ const CROSS_APP_BOUNDARY = {
  * inside the API process, whose environment holds every server secret, so anything not on
  * this list is reported. An esquery regex: no `/` may appear inside it.
  */
-const ALLOWED_ENV_NAME = String.raw`/^(NEXT_PUBLIC_\w+|VITE_\w+|NODE_ENV|WEB_INTERNAL_API_BASE_URL|NEXT_RUNTIME)$/`;
+const ALLOWED_ENV_NAME = String.raw`/^(NEXT_PUBLIC_\w+|VITE_\w+|NODE_ENV|WEB_(INTERNAL_API|PUBLIC|STORAGE)_BASE_URL|WEB_INDEXABLE|NEXT_RUNTIME)$/`;
 
 /** Attribute selectors matching `process.env` at `path` (`''` for the node itself). */
 const processEnvAt = (path) => {
@@ -31,7 +31,8 @@ const processEnvAt = (path) => {
 
 const ENV_ALLOWLIST_MESSAGE =
   'process.env may only be read by an allowlisted name: NEXT_PUBLIC_*, VITE_*, NODE_ENV, ' +
-  'WEB_INTERNAL_API_BASE_URL or NEXT_RUNTIME. Server secrets must never reach web code.';
+  'WEB_INTERNAL_API_BASE_URL, WEB_PUBLIC_BASE_URL, WEB_STORAGE_BASE_URL, WEB_INDEXABLE or ' +
+  'NEXT_RUNTIME. Server secrets must never reach web code.';
 
 /**
  * `no-restricted-syntax` selectors enforcing {@link ALLOWED_ENV_NAME}, one per way to read it:

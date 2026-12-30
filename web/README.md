@@ -97,9 +97,9 @@ hasNextPage } }` — `limit` defaults to 20, capped at 100.
   Only the three `NEXT_PUBLIC_*` values below belong in a browser bundle. The
   storefront's server code runs inside the API process, whose environment holds
   every server secret, so `web:lint` (a CI step) fails on any `process.env` read
-  outside the allowlist: `NEXT_PUBLIC_*`, `VITE_*`, `NODE_ENV`,
-  `WEB_INTERNAL_API_BASE_URL` and `NEXT_RUNTIME`. Dotted, bracketed and
-  destructured reads are all checked, as is `process.env` used whole.
+  outside the allowlist: `NEXT_PUBLIC_*`, `VITE_*`, `NODE_ENV`, `NEXT_RUNTIME` and
+  the four `WEB_*` names below. Dotted, bracketed and destructured reads are all
+  checked, as is `process.env` used whole.
 
 ---
 
@@ -227,6 +227,17 @@ The root `eslint.config.mjs` ignores `web/**`, and `web/` has its own flat
 config, so a bare `eslint .` never lints one side with the other's rules.
 Versions in `web/` package manifests are pinned exactly (no `^`/`~`).
 
+Four settings reach the storefront's server code at run time, because one image
+serves every environment. In the monolith the API sets them at startup from its own
+validated configuration (`src/web/web-mount.ts`), so nobody sets them by hand:
+
+| Name                        | From                                   | Under `next dev`        |
+| --------------------------- | -------------------------------------- | ----------------------- |
+| `WEB_INTERNAL_API_BASE_URL` | the API's own port                     | the API on port 3000    |
+| `WEB_PUBLIC_BASE_URL`       | `APP_PUBLIC_BASE_URL`                  | `http://localhost:3000` |
+| `WEB_STORAGE_BASE_URL`      | `SUPABASE_URL`, empty when not set     | none                    |
+| `WEB_INDEXABLE`             | `true` when `NODE_ENV` is `production` | off                     |
+
 Client environment variables — three public values only (planned for the real
 clients; the current placeholder pages read none of them):
 
@@ -235,6 +246,42 @@ NEXT_PUBLIC_API_BASE_URL=http://localhost:3000/api/v1
 NEXT_PUBLIC_SUPABASE_URL=
 NEXT_PUBLIC_SUPABASE_ANON_KEY=
 ```
+
+---
+
+## Search engines
+
+- **Only production is listed.** Every other environment answers `robots.txt` with
+  `Disallow: /` and every page with `X-Robots-Tag: noindex, nofollow`.
+- **A page meant for search** sets `alternates: pageAlternates(locale, path)`
+  (`lib/seo/alternates.ts`): one canonical address without a query string, and the page in the
+  other language. Today that is the home page and the product page. The layout sets no canonical,
+  so a page that forgets has none rather than the home page's.
+- **A page that is private** sets `robots: { index: false, follow: false }`. The account,
+  checkout and sign-in pages do, and so does all of `/admin`.
+- **Shared links** (Messenger, WhatsApp, Facebook) are built by `socialCard`. A product shows its
+  own main picture, every other page the brand picture in `public/images/brand/`.
+- **Structured data** (`lib/seo/jsonLd.ts`) states only what the page states. The API gives no
+  stock level, so no offer claims to be in stock, and a product without reviews has no rating.
+- `sitemap.xml` lists the home page and every published product in both languages, read from the
+  API at most hourly. `www.` answers with a permanent redirect to the address without it.
+
+## Content-Security-Policy
+
+`proxy.ts` gives every page a policy with a fresh nonce (`lib/security/csp.ts`). What to know
+when adding something:
+
+- An inline `<script>` or an `onclick="..."` attribute will not run. Next puts the nonce on its own
+  scripts; a `next/script` tag needs `nonce` passed to it.
+- A script, style, font, frame or `fetch` to another site is blocked until its origin is added to
+  the policy. Images may come from any https address. The browser may connect to this site and to
+  the image storage, nothing else.
+- A form may post here or, through a redirect, to the payment pages. A new payment provider needs
+  its page's address in `PAYMENT_PAGES`.
+- The nonce needs a page rendered per request. A page built ahead of time would load with its
+  scripts blocked, so keep `dynamic = 'force-dynamic'` or read the request.
+- A blocked item shows in the browser console as "violates the following Content Security Policy
+  directive".
 
 ---
 

@@ -1,14 +1,19 @@
-import { setRequestLocale } from 'next-intl/server';
+import type { Metadata } from 'next';
+import { getTranslations, setRequestLocale } from 'next-intl/server';
 
 import { CategoryTiles } from '../../components/home/CategoryTiles';
 import { DeliveryFacts } from '../../components/home/DeliveryFacts';
 import { Hero } from '../../components/home/Hero';
 import { NewArrivals } from '../../components/home/NewArrivals';
 import { PromoPanels } from '../../components/home/PromoPanels';
+import { JsonLd } from '../../components/seo/JsonLd';
 import type { StorefrontLocale } from '../../i18n/messages';
 import { fetchTopCategories } from '../../lib/api/catalog';
 import { parseHomeFilter } from '../../lib/homeFilter';
 import { fetchTakesOnlinePayment } from '../../lib/payments/shopOffer';
+import { ROUTES } from '../../lib/routes';
+import { pageAlternates } from '../../lib/seo/alternates';
+import { shopJsonLd } from '../../lib/seo/jsonLd';
 
 /**
  * Rendered per request: the grid depends on the query string, and the category tree must come
@@ -19,6 +24,14 @@ export const dynamic = 'force-dynamic';
 interface HomePageProps {
   params: Promise<{ locale: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
+}
+
+/** The title and share card are the layout's; only the address is this page's own. */
+export async function generateMetadata({
+  params,
+}: Pick<HomePageProps, 'params'>): Promise<Metadata> {
+  const { locale } = await params;
+  return { alternates: pageAlternates(locale as StorefrontLocale, ROUTES.home) };
 }
 
 /**
@@ -33,11 +46,15 @@ export default async function HomePage({ params, searchParams }: HomePageProps) 
     fetchTopCategories(),
     fetchTakesOnlinePayment(),
   ]);
-  setRequestLocale(locale as StorefrontLocale);
+  const appLocale = locale as StorefrontLocale;
+  setRequestLocale(appLocale);
+  const t = await getTranslations({ locale: appLocale });
+  const names = { name: t('pdp.titleSuffix'), otherName: t('metadata.otherName') };
   const filter = parseHomeFilter(query);
 
   return (
     <>
+      <JsonLd data={shopJsonLd(appLocale, names)} />
       <Hero />
       <CategoryTiles categories={categories} />
       <NewArrivals filter={filter} categories={categories} />

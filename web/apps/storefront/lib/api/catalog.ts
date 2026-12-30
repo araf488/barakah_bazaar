@@ -87,6 +87,15 @@ export const SEARCH_RESULT_LIMIT = 8;
 /** Product lists change as stock and prices do; the home grid re-reads them every minute. */
 export const PRODUCT_LIST_REVALIDATE_SECONDS = 60;
 
+/** The sitemap reads the whole catalog, so it does that at most hourly. */
+export const ALL_PRODUCTS_REVALIDATE_SECONDS = 3600;
+
+/** The most the API answers with at once (PaginationDefaults.MaxLimit). */
+const LARGEST_PAGE = 100;
+
+/** 20,000 products in two languages: the 50,000 addresses one sitemap may hold are never passed. */
+const MOST_PAGES = 200;
+
 const NEWEST_SORT = 'newest';
 
 const CATEGORIES_PATH = '/catalog/categories';
@@ -162,6 +171,37 @@ export const listNewestProducts = async (filter: ProductFilter): Promise<Product
     console.error('Product list unavailable; rendering the grid error state', error);
     return { ok: false };
   }
+};
+
+const productPage = (page: number): Promise<Paginated<ProductListItem>> => {
+  const params = new URLSearchParams({
+    sort: NEWEST_SORT,
+    limit: String(LARGEST_PAGE),
+    page: String(page),
+  });
+  return getJson<Paginated<ProductListItem>>(
+    `${serverApiBaseUrl()}${PRODUCTS_PATH}?${params.toString()}`,
+    { next: { revalidate: ALL_PRODUCTS_REVALIDATE_SECONDS } },
+  );
+};
+
+/**
+ * Every published product's slug, for the sitemap. A failure part way keeps what was read: a
+ * shorter sitemap is still a true one, and leaving an address out removes nothing from search.
+ */
+export const fetchAllProductSlugs = async (): Promise<string[]> => {
+  const slugs = new Set<string>();
+  try {
+    let hasNextPage = true;
+    for (let page = 1; hasNextPage && page <= MOST_PAGES; page += 1) {
+      const answer = await productPage(page);
+      answer.items.forEach((product) => slugs.add(product.slug));
+      hasNextPage = answer.meta.hasNextPage;
+    }
+  } catch (error) {
+    console.error('Product list unavailable; the sitemap holds what was read', error);
+  }
+  return [...slugs];
 };
 
 /** Product pages change with price and stock; re-read at most every minute. */

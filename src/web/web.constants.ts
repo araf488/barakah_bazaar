@@ -14,6 +14,12 @@ export const WebConstants = {
    * from the validated config before Next is prepared.
    */
   InternalApiBaseUrlEnvKey: 'WEB_INTERNAL_API_BASE_URL',
+  /** The site's public address, for canonical links, the sitemap and shared links. */
+  PublicBaseUrlEnvKey: 'WEB_PUBLIC_BASE_URL',
+  /** Where staff upload product images; the only other origin the pages may connect to. */
+  StorageBaseUrlEnvKey: 'WEB_STORAGE_BASE_URL',
+  /** `true` on production alone: every other environment asks search engines to stay away. */
+  IndexableEnvKey: 'WEB_INDEXABLE',
   /** Logger context for the mount. */
   LoggerContext: 'WebMount',
 } as const;

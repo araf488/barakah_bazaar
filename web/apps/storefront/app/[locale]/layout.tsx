@@ -1,4 +1,5 @@
-import type { Metadata } from 'next';
+import { color } from '@barakah/tokens';
+import type { Metadata, Viewport } from 'next';
 import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { hasLocale, NextIntlClientProvider } from 'next-intl';
@@ -15,6 +16,8 @@ import { getCart } from '../../lib/cart/getCart';
 import { getDeliveryContext } from '../../lib/checkout/deliveryContext';
 import { fetchTakesOnlinePayment } from '../../lib/payments/shopOffer';
 import type { StorefrontLocale } from '../../i18n/messages';
+import { brandShareImage, socialCard } from '../../lib/seo/social';
+import { publicBaseUrl } from '../../lib/site';
 import { fontVariables } from '../fonts';
 import '../globals.css';
 
@@ -42,10 +45,30 @@ const requireLocale = async (params: LocaleParams['params']): Promise<Storefront
 /** Both locales are known at build time, so the locale segment is never an open set. */
 export const generateStaticParams = () => routing.locales.map((locale) => ({ locale }));
 
+/** A phone's browser bar takes the colour of the strip at the top of the page. */
+export const viewport: Viewport = { themeColor: color.brand };
+
+/**
+ * What every page falls back to. The canonical address is not here: a page that forgot its own
+ * would then call itself the home page. Pages meant for search name theirs.
+ */
 export async function generateMetadata({ params }: LocaleParams): Promise<Metadata> {
   const locale = await requireLocale(params);
-  const t = await getTranslations({ locale, namespace: 'metadata' });
-  return { title: t('title'), description: t('description') };
+  const t = await getTranslations({ locale });
+  const title = t('metadata.title');
+  const description = t('metadata.description');
+  return {
+    metadataBase: new URL(publicBaseUrl()),
+    title,
+    description,
+    ...socialCard({
+      locale,
+      siteName: t('pdp.titleSuffix'),
+      title,
+      description,
+      image: brandShareImage(locale, t('metadata.shareImageAlt')),
+    }),
+  };
 }
 
 export default async function LocaleLayout({ children, params }: LocaleLayoutProps) {

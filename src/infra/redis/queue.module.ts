@@ -3,6 +3,16 @@ import { BullModule } from '@nestjs/bullmq';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { Env } from '../../config';
 
+/** What BullMQ needs to reach Redis. TLS uses Node's defaults: there is nothing to configure beyond on. */
+export const redisConnection = (config: ConfigService<Env, true>) => {
+  const host = config.get('REDIS_HOST', { infer: true });
+  const port = config.get('REDIS_PORT', { infer: true });
+  const password = config.get('REDIS_PASSWORD', { infer: true });
+  const useTls = config.get('REDIS_TLS', { infer: true });
+
+  return { host, port, password, ...(useTls ? { tls: {} } : {}) };
+};
+
 /**
  * BullMQ wiring for async work — order-confirmation SMS, invoice generation,
  * courier sync, expiry alerts. Supabase provides no job queue, so this stays a
@@ -28,12 +38,7 @@ export class QueueModule {
           imports: [ConfigModule],
           inject: [ConfigService],
           useFactory: (config: ConfigService<Env, true>) => ({
-            connection: {
-              host: config.get('REDIS_HOST', { infer: true }),
-              port: config.get('REDIS_PORT', { infer: true }),
-              password: config.get('REDIS_PASSWORD', { infer: true }),
-              ...(config.get('REDIS_TLS', { infer: true }) ? { tls: {} } : {}),
-            },
+            connection: redisConnection(config),
           }),
         }),
       ],

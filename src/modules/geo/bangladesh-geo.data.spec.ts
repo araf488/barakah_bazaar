@@ -99,9 +99,7 @@ describe('Bangladesh geography dataset', () => {
     it('never carries a Bengali label suffix, at unit level or area level', () => {
       // Originally this checked areas only, and 16 units shipped with names like
       // 'আদমদীঘি উপজেলা' ("Adamdighi upazila") — each a duplicate of its own Latin entry.
-      expect(everyName().filter((name) => / (ইউনিয়ন|উপজেলা|থানা|সার্কেল)$/.test(name))).toEqual(
-        [],
-      );
+      expect(everyName().filter((name) => / (ইউনিয়ন|উপজেলা|থানা|সার্কেল)$/.test(name))).toEqual([]);
     });
 
     it('never leaks wiki table markup into a name', () => {

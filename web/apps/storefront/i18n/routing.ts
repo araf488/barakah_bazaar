@@ -10,10 +10,14 @@ import { APP_LOCALES, DEFAULT_LOCALE } from '@barakah/ui';
  * `localeDetection: false`: `/` always opens Bangla. Most phones in Bangladesh run with an
  * English system language, so honouring `Accept-Language` would make English the de facto
  * default for the audience the storefront is Bangla-first for. The header toggle switches.
+ *
+ * `alternateLinks: false`: next-intl would announce the other language of every page, private ones
+ * included, query string and all. The pages meant for search name theirs (lib/seo/alternates.ts).
  */
 export const routing = defineRouting({
   locales: APP_LOCALES,
   defaultLocale: DEFAULT_LOCALE,
   localePrefix: 'always',
   localeDetection: false,
+  alternateLinks: false,
 });

@@ -8,7 +8,7 @@ const RETRY_AFTER_HEADER = 'Retry-After';
  * Registered as the sole global throttler guard (see `app.module.ts`).
  *
  * Tracking is no longer done here: each named bucket in `throttler.config.ts` carries its own
- * `getTracker` — `auth-ip` and `geocoding` by an explicit per-bucket IP reader, `auth-account`
+ * `getTracker` — `auth-ip` and `geocoding` by an explicit per-bucket caller reader, `auth-account`
  * by the submitted email, and `writes` (which sets none) by the library's own IP default. A
  * single concatenated `ip|email` key (this class's previous approach) combines the two
  * properties' *strings*, not their protections: a hundred IPs attacking one account still land

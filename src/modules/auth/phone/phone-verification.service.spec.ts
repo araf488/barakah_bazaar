@@ -474,9 +474,7 @@ describe('PhoneVerificationService', () => {
 
         await service.confirm(user, dto);
 
-        expect(email.send.mock.calls[0][0].subject).toBe(
-          'আপনার অ্যাকাউন্টে একটি ফোন নম্বর যুক্ত হয়েছে',
-        );
+        expect(email.send.mock.calls[0][0].subject).toBe('আপনার অ্যাকাউন্টে একটি ফোন নম্বর যুক্ত হয়েছে');
       });
 
       it('is not sent when the confirm did not link the number', async () => {

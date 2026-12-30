@@ -24,7 +24,8 @@ const restrictedSyntaxMessages = async (code: string): Promise<string[]> => {
 
 const ALLOWLIST_MESSAGE =
   'process.env may only be read by an allowlisted name: NEXT_PUBLIC_*, VITE_*, NODE_ENV, ' +
-  'WEB_INTERNAL_API_BASE_URL or NEXT_RUNTIME. Server secrets must never reach web code.';
+  'WEB_INTERNAL_API_BASE_URL, WEB_PUBLIC_BASE_URL, WEB_STORAGE_BASE_URL, WEB_INDEXABLE or ' +
+  'NEXT_RUNTIME. Server secrets must never reach web code.';
 
 describe('process.env allowlist (ruling R7)', () => {
   it.each([
@@ -40,6 +41,10 @@ describe('process.env allowlist (ruling R7)', () => {
       'a bracket read by a literal off the list',
       "export const v = process.env['PAYMENT_PASSWORD'];",
     ],
+    [
+      'a name that only starts like one on the list',
+      'export const v = process.env.WEB_PUBLIC_KEY;',
+    ],
     ['the whole environment, spread', 'export const all = { ...process.env };'],
     ['the whole environment, stored', 'export const env = process.env;'],
     ['an optional-chained read', 'export const v = process.env?.TOTP_ENCRYPTION_KEY;'],
@@ -52,6 +57,9 @@ describe('process.env allowlist (ruling R7)', () => {
     'export const v = process.env.VITE_APP_ENV;',
     "export const dev = process.env.NODE_ENV === 'development';",
     "export const base = process.env.WEB_INTERNAL_API_BASE_URL ?? 'http://127.0.0.1:3000/api/v1';",
+    'export const site = process.env.WEB_PUBLIC_BASE_URL;',
+    'export const files = process.env.WEB_STORAGE_BASE_URL;',
+    'export const listed = process.env.WEB_INDEXABLE;',
     "export const edge = process.env.NEXT_RUNTIME === 'edge';",
     "export const v = process.env['NEXT_PUBLIC_X'];",
     'export const { NEXT_PUBLIC_X, NODE_ENV: mode } = process.env;',

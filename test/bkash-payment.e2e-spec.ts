@@ -352,9 +352,7 @@ describe('bKash payment (end to end)', () => {
         amountPoysha: total,
       });
       expect(confirmedMessagesFor(order.orderNumber)).toBe(1);
-      expect(sms.latestTo('+8801712345678').body).toBe(
-        `অর্ডার ${order.orderNumber} নিশ্চিত হয়েছে।`,
-      );
+      expect(sms.latestTo('+8801712345678').body).toBe(`অর্ডার ${order.orderNumber} নিশ্চিত হয়েছে।`);
     });
 
     it('extends the stock hold by the attempt window when a payment starts', async () => {

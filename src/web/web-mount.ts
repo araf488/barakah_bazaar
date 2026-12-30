@@ -9,6 +9,9 @@ import { AppConfigService } from '../config';
 import { resolveWebTarget } from './web-route';
 import { WebConstants, WebMessages } from './web.constants';
 
+/** The one `NODE_ENV` search engines are welcome in. */
+const PRODUCTION_ENV = 'production';
+
 /** The shape of Next's `getRequestHandler()`, narrowed to what the mount calls. */
 export type WebRequestHandler = (req: IncomingMessage, res: ServerResponse) => Promise<void>;
 
@@ -19,6 +22,12 @@ export interface WebMountOptions {
   storefrontDir: string;
   /** Validated `WEB_INTERNAL_API_BASE_URL`, exported to `process.env` before Next is prepared. */
   internalApiBaseUrl: string;
+  /** Validated `APP_PUBLIC_BASE_URL`. */
+  publicBaseUrl: string;
+  /** Validated `SUPABASE_URL`; absent when image storage is not set up. */
+  storageBaseUrl?: string;
+  /** Whether search engines may list this environment. */
+  indexable: boolean;
   /** Test seam. Defaults to preparing a real Next app with `dev: false`. */
   createNextHandler?: (dir: string) => Promise<WebRequestHandler>;
   /** Defaults to a Nest `Logger`, which forwards to the app's pino logger. */
@@ -38,6 +47,18 @@ const prepareNextHandler = async (dir: string): Promise<WebRequestHandler> => {
   const nextApp = createNextServer({ dev: false, dir });
   await nextApp.prepare();
   return nextApp.getRequestHandler();
+};
+
+/**
+ * Hands the storefront the settings it reads at run time. One image serves every environment, so
+ * none of them can be fixed at build time, and the storefront never reads the API's own names.
+ */
+const exportWebSettings = (options: WebMountOptions): void => {
+  process.env[WebConstants.InternalApiBaseUrlEnvKey] = options.internalApiBaseUrl;
+  process.env[WebConstants.PublicBaseUrlEnvKey] = options.publicBaseUrl;
+  // Empty rather than undefined, which process.env would store as the text "undefined".
+  process.env[WebConstants.StorageBaseUrlEnvKey] = options.storageBaseUrl ?? '';
+  process.env[WebConstants.IndexableEnvKey] = String(options.indexable);
 };
 
 /** Throws the one startup error naming the missing path; never serve half a site. */
@@ -97,9 +118,8 @@ export const mountWeb = async (
   try {
     assertBuildPresent(join(options.storefrontDir, WebConstants.NextBuildDirName));
 
-    // The storefront's server-side fetches read this; it must hold the real port before Next
-    // loads any page module.
-    process.env[WebConstants.InternalApiBaseUrlEnvKey] = options.internalApiBaseUrl;
+    // Before Next loads any page module: its server-side fetches need the real port.
+    exportWebSettings(options);
     const createNextHandler = options.createNextHandler ?? prepareNextHandler;
     const nextHandler = await createNextHandler(options.storefrontDir);
 
@@ -126,4 +146,7 @@ export const webMountOptionsFrom = (
   apiPrefix: config.get('API_PREFIX', { infer: true }),
   storefrontDir: join(rootDir, WebConstants.StorefrontRelativeDir),
   internalApiBaseUrl: config.get('WEB_INTERNAL_API_BASE_URL', { infer: true }),
+  publicBaseUrl: config.get('APP_PUBLIC_BASE_URL', { infer: true }),
+  storageBaseUrl: config.get('SUPABASE_URL', { infer: true }),
+  indexable: config.get('NODE_ENV', { infer: true }) === PRODUCTION_ENV,
 });

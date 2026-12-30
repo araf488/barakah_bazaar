@@ -185,7 +185,7 @@ describe('AdminDeliveryController', () => {
       });
 
       await expect(
-        controller.createSlot(staff, upsert({ startMinute: 660, endMinute: 540 }) as never),
+        controller.createSlot(staff, upsert({ startMinute: 660, endMinute: 540 })),
       ).rejects.toThrow(HttpException);
     });
 
@@ -200,9 +200,7 @@ describe('AdminDeliveryController', () => {
     it('logs with the slot id when an update throws', async () => {
       zones.updateSlot.mockRejectedValue(new Error('boom'));
 
-      await expect(controller.updateSlot(staff, 'slot-1', upsert() as never)).rejects.toThrow(
-        'boom',
-      );
+      await expect(controller.updateSlot(staff, 'slot-1', upsert())).rejects.toThrow('boom');
 
       expect(logger.error.mock.calls[0][0]).toMatchObject({ slotId: 'slot-1' });
     });
@@ -210,7 +208,7 @@ describe('AdminDeliveryController', () => {
     it('logs when a create throws', async () => {
       zones.createSlot.mockRejectedValue(new Error('boom'));
 
-      await expect(controller.createSlot(staff, upsert() as never)).rejects.toThrow('boom');
+      await expect(controller.createSlot(staff, upsert())).rejects.toThrow('boom');
       expect(logger.error).toHaveBeenCalled();
     });
   });

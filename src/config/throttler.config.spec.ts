@@ -286,6 +286,31 @@ describe('buildThrottlerOptions', () => {
     });
   });
 
+  describe.each(['auth-ip', 'geocoding', 'payment-callback'])('who %s counts', (name) => {
+    const caller = (ip?: string) =>
+      bucket(name)?.getTracker?.({ ip }, contextFor(Routes.prototype.login));
+
+    it('counts every address of one IPv6 network as one caller', () => {
+      expect(caller('2001:db8:1:2:aaaa::1')).toBe('2001:db8:1:2::/64');
+      expect(caller('2001:db8:1:2:ffff:ffff:ffff:ffff')).toBe('2001:db8:1:2::/64');
+    });
+
+    it('counts two IPv6 networks apart', () => {
+      expect(caller('2001:db8:1:3::1')).toBe('2001:db8:1:3::/64');
+    });
+
+    it('counts an IPv4 caller by the whole address, however it is written', () => {
+      expect(caller('203.0.113.7')).toBe('203.0.113.7');
+      // eslint-disable-next-line sonarjs/no-hardcoded-ip -- RFC 5737 documentation address, IPv4-mapped
+      expect(caller('::ffff:203.0.113.7')).toBe('203.0.113.7');
+      expect(caller('203.0.113.8')).toBe('203.0.113.8');
+    });
+
+    it('still answers when the request carries no IP', () => {
+      expect(caller()).toBe('');
+    });
+  });
+
   describe('the write baseline', () => {
     it.each(WRITE_METHODS)('counts a %s, with no decorator on the route', (method) => {
       expect(applies('writes', Routes.prototype.placeOrder, method)).toBe(true);

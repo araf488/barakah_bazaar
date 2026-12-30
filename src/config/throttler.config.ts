@@ -1,5 +1,5 @@
 import { ExecutionContext } from '@nestjs/common';
-import { ThrottlerModuleOptions, ThrottlerOptions } from '@nestjs/throttler';
+import { normalizeIp, ThrottlerModuleOptions, ThrottlerOptions } from '@nestjs/throttler';
 import { ErrorMessages } from '../common/constants/error-messages.constants';
 import { optsIntoRateLimit } from '../common/decorators/rate-limit.decorator';
 import { BangladeshPhone } from '../common/phone/bangladesh-phone';
@@ -96,8 +96,14 @@ const requestHasEmail = (context: ExecutionContext): boolean => {
   return emailFromBody(request?.body) !== '';
 };
 
-/** The caller's IP, or `''` on a request shape that carries none. */
-const ipFromRequest = (req: unknown): string => (req as { ip?: string } | undefined)?.ip ?? '';
+/**
+ * The caller to count, or `''` on a request shape that carries no IP. An IPv4 address stands for
+ * itself. An IPv6 one is counted by its network (the first 64 bits): a single home or phone
+ * connection is given that whole range, so a limit on the full address is escaped by moving to
+ * the next of its 2^64 addresses. The library's own default, which `writes` uses, does the same.
+ */
+const callerFromRequest = (req: unknown): string =>
+  normalizeIp((req as { ip?: string } | undefined)?.ip ?? '');
 
 /**
  * One bucket that costs nothing on the routes that did not ask for it.
@@ -114,7 +120,7 @@ const optInBucket = (name: string, limit: number): ThrottlerOptions => ({
   ttl: THROTTLE_WINDOW_MS,
   limit,
   skipIf: (context) => !optsIntoRateLimit(context, name),
-  getTracker: ipFromRequest,
+  getTracker: callerFromRequest,
 });
 
 /**

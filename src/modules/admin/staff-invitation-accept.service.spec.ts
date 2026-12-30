@@ -30,7 +30,6 @@ const invitation = (overrides = {}): StaffInvitation => ({
   ...overrides,
 });
 
-// eslint-disable-next-line sonarjs/no-hardcoded-passwords -- a fixture hash, not a credential
 const storedPasswordHash = 'scrypt$secret-password-hash';
 
 const dto = { token: 'raw-token', password: 'Marbled Kingfisher 41!', fullName: 'Rafiq Ahmed' };

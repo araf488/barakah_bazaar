@@ -38,24 +38,35 @@ const createApp = (): { app: NestExpressApplication; use: jest.Mock } => {
 
 describe('mountWeb', () => {
   let fixture: Fixture | undefined;
-  const originalInternalBaseUrl = process.env.WEB_INTERNAL_API_BASE_URL;
+  const WEB_KEYS = [
+    'WEB_INTERNAL_API_BASE_URL',
+    'WEB_PUBLIC_BASE_URL',
+    'WEB_STORAGE_BASE_URL',
+    'WEB_INDEXABLE',
+  ];
+  const original = WEB_KEYS.map((key) => [key, process.env[key]] as const);
 
   afterEach(() => {
     if (fixture) {
       rmSync(fixture.root, { recursive: true, force: true });
       fixture = undefined;
     }
-    if (originalInternalBaseUrl === undefined) {
-      delete process.env.WEB_INTERNAL_API_BASE_URL;
-    } else {
-      process.env.WEB_INTERNAL_API_BASE_URL = originalInternalBaseUrl;
-    }
+    original.forEach(([key, value]) => {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    });
   });
 
   const optionsFor = (current: Fixture, overrides: Partial<WebMountOptions> = {}) => ({
     apiPrefix: 'api',
     storefrontDir: current.storefrontDir,
     internalApiBaseUrl: INTERNAL_API_BASE_URL,
+    publicBaseUrl: 'https://shop.example.test',
+    storageBaseUrl: 'https://files.example.test',
+    indexable: true,
     createNextHandler: jest.fn().mockResolvedValue(jest.fn()),
     logger: createLogger(),
     ...overrides,
@@ -124,6 +135,36 @@ describe('mountWeb', () => {
       expect(seenAtPrepare).toBe('http://127.0.0.1:4321/api/v1');
     });
 
+    it('hands the storefront its public address, image storage and search listing before Next is prepared', async () => {
+      fixture = createFixture();
+      const { app } = createApp();
+      let seen: (string | undefined)[] = [];
+      const options = optionsFor(fixture, {
+        createNextHandler: jest.fn().mockImplementation(() => {
+          seen = [
+            process.env.WEB_PUBLIC_BASE_URL,
+            process.env.WEB_STORAGE_BASE_URL,
+            process.env.WEB_INDEXABLE,
+          ];
+          return Promise.resolve(jest.fn());
+        }),
+      });
+
+      await mountWeb(app, options);
+
+      expect(seen).toEqual(['https://shop.example.test', 'https://files.example.test', 'true']);
+    });
+
+    it('leaves the storage address empty when image storage is not set up', async () => {
+      fixture = createFixture();
+      const { app } = createApp();
+
+      await mountWeb(app, optionsFor(fixture, { storageBaseUrl: undefined, indexable: false }));
+
+      expect(process.env.WEB_STORAGE_BASE_URL).toBe('');
+      expect(process.env.WEB_INDEXABLE).toBe('false');
+    });
+
     it('registers exactly one Express middleware', async () => {
       fixture = createFixture();
       const { app, use } = createApp();
@@ -164,6 +205,9 @@ describe('webMountOptionsFrom', () => {
       createMockConfig({
         API_PREFIX: 'api',
         WEB_INTERNAL_API_BASE_URL: 'http://127.0.0.1:3000/api/v1',
+        APP_PUBLIC_BASE_URL: 'https://shop.example.test',
+        SUPABASE_URL: 'https://files.example.test',
+        NODE_ENV: 'production',
       }),
       '/srv/app',
     );
@@ -172,8 +216,18 @@ describe('webMountOptionsFrom', () => {
       apiPrefix: 'api',
       storefrontDir: '/srv/app/web/apps/storefront',
       internalApiBaseUrl: 'http://127.0.0.1:3000/api/v1',
+      publicBaseUrl: 'https://shop.example.test',
+      storageBaseUrl: 'https://files.example.test',
+      indexable: true,
     });
   });
+
+  it.each(['development', 'test', 'staging'] as const)(
+    'keeps the %s environment out of search engines',
+    (NODE_ENV) => {
+      expect(webMountOptionsFrom(createMockConfig({ NODE_ENV }), '/srv/app').indexable).toBe(false);
+    },
+  );
 });
 
 describe('WebMountState', () => {

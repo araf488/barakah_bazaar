@@ -14,7 +14,7 @@
     "emit": "tsx scripts/emit.ts"
   },
   "devDependencies": {
-    "tsx": "4.23.12",
+    "tsx": "4.23.16",
     "vitest": "4.1.12"
   }
 }

@@ -23,6 +23,9 @@ async function bootstrap(): Promise<void> {
   const logger = app.get(Logger);
   app.useLogger(logger);
 
+  // Naming the framework only helps someone looking for a known hole in it.
+  app.disable('x-powered-by');
+
   const config: AppConfigService = app.get(ConfigService);
   const apiPrefix = config.get('API_PREFIX', { infer: true });
   const apiVersion = config.get('API_VERSION', { infer: true });

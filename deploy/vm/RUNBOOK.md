@@ -29,6 +29,16 @@ In the `barakahstore.org` zone:
 2. SSL/TLS → Overview → **Full (strict)**.
 3. After step 2 has issued the certificate, switch both records to **Proxied** (orange cloud).
 
+Three Cloudflare settings decide whether pages reach visitors as the app wrote them:
+
+- **Rocket Loader: off** (Speed). It rewrites script tags, and the page's
+  Content-Security-Policy then blocks them.
+- **Email Address Obfuscation: off** (Scrape Shield). It replaces the email addresses staff read
+  in `/admin` with a placeholder that a script has to undo.
+- **Managed robots.txt: off** (the AI crawler settings), or check that
+  `https://barakahstore.org/robots.txt` still ends with the app's `Sitemap:` line. The app serves
+  its own.
+
 ## 2. Set the VM up (owner, once; safe to re-run)
 
 From the repository root on your machine:
