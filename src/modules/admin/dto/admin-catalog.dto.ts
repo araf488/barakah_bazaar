@@ -7,7 +7,6 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
-  IsUrl,
   Matches,
   Max,
   MaxLength,
@@ -49,11 +48,6 @@ export class CreateCategoryDto {
   @IsString()
   @IsNotEmpty()
   parentId?: string | null;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsUrl({ require_protocol: true })
-  imageUrl?: string | null;
 
   @ApiPropertyOptional({ default: 0, description: 'Lower sorts first' })
   @IsOptional()

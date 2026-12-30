@@ -4,6 +4,7 @@ import type { Loaded } from '../../../lib/admin/orders/api';
 import { countLabel } from '../../../lib/admin/plural';
 import { CatalogTabs } from './CatalogTabs';
 import { CategoryForm, DeactivateCategory } from './CategoryForm';
+import { CategoryPicture } from './CategoryPicture';
 
 interface Placed {
   category: AdminCategory;
@@ -73,6 +74,7 @@ function CategoryRow({ category, depth, categories }: Placed & { categories: Adm
         </summary>
         <div className="space-y-4 border-t border-border px-4 py-4">
           <CategoryForm category={category} categories={categories} />
+          <CategoryPicture category={category} />
           {category.isActive ? (
             <div className="border-t border-border pt-4">
               <DeactivateCategory category={category} />
@@ -123,6 +125,7 @@ export function CategoriesView({ result }: { result: Loaded<AdminCategory[]> }) 
         <h2 id="new-category-title" className="font-display text-xl font-semibold text-ink">
           {CATEGORY_COPY.add}
         </h2>
+        <p className="text-sm text-subtle">{CATEGORY_COPY.pictureLater}</p>
         <CategoryForm categories={categories} />
       </section>
     </div>

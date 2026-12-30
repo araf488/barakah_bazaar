@@ -1,19 +1,10 @@
 import { PinoLogger } from 'nestjs-pino';
 import { createMockLogger } from '../../../test/support/mocks';
-import { ProductImage } from '../../infra/prisma/prisma-client';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { AdminCatalogRepository } from './admin-catalog.repository';
 import { AuditLogRepository } from './audit-log.repository';
 
-const image: ProductImage = {
-  id: 'img-1',
-  productId: 'prod-1',
-  url: 'https://images.test/products/prod-1/abc.jpg',
-  altText: null,
-  sortOrder: 0,
-  isPrimary: true,
-  createdAt: new Date('2026-12-31T00:00:00.000Z'),
-};
+const URL = 'https://images.test/products/prod-1/abc.jpg';
 
 describe('AdminCatalogRepository.countOtherImageUses', () => {
   let prisma: { productImage: { count: jest.Mock }; category: { count: jest.Mock } };
@@ -33,21 +24,24 @@ describe('AdminCatalogRepository.countOtherImageUses', () => {
     );
   });
 
-  it('adds up the other pictures and the categories showing the same file', async () => {
-    await expect(repository.countOtherImageUses(image)).resolves.toBe(3);
+  it('adds up the pictures and categories showing the same file, without the one asking', async () => {
+    await expect(repository.countOtherImageUses(URL, 'row-1')).resolves.toBe(3);
 
     expect(prisma.productImage.count).toHaveBeenCalledWith({
-      where: { url: 'https://images.test/products/prod-1/abc.jpg', id: { not: 'img-1' } },
+      where: { url: 'https://images.test/products/prod-1/abc.jpg', id: { not: 'row-1' } },
     });
     expect(prisma.category.count).toHaveBeenCalledWith({
-      where: { imageUrl: 'https://images.test/products/prod-1/abc.jpg' },
+      where: {
+        imageUrl: 'https://images.test/products/prod-1/abc.jpg',
+        id: { not: 'row-1' },
+      },
     });
   });
 
   it('answers null and logs when the database fails', async () => {
     prisma.category.count.mockRejectedValue(new Error('down'));
 
-    await expect(repository.countOtherImageUses(image)).resolves.toBeNull();
+    await expect(repository.countOtherImageUses(URL, 'row-1')).resolves.toBeNull();
     expect(logger.error).toHaveBeenCalledTimes(1);
   });
 });

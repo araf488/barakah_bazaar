@@ -15,14 +15,13 @@ import {
   requestUploadAction,
 } from '../../../lib/admin/catalog/actions';
 import type { AdminProductImage } from '../../../lib/admin/catalog/api';
-import { CATALOG_FORM_ERRORS, IMAGE_COPY } from '../../../lib/admin/catalog/copy';
+import { IMAGE_COPY } from '../../../lib/admin/catalog/copy';
 import { ALT_TEXT_MAX_LENGTH } from '../../../lib/admin/catalog/rules';
-import { IDLE, type StaffActionState, staffError } from '../../../lib/admin/staffCall';
-import { PICTURE_COPY } from '../../../lib/media/copy';
+import { uploadPicture } from '../../../lib/admin/pictureUpload';
+import { IDLE, type StaffActionState } from '../../../lib/admin/staffCall';
 import { PICTURE_FRAMES } from '../../../lib/media/frames';
-import { savePicture } from '../../../lib/media/picture';
-import { sendPicture } from '../../../lib/media/upload';
-import { type ChosenPicture, PicturePicker } from '../../media/PicturePicker';
+import type { ChosenPicture } from '../../../lib/media/picture';
+import { PicturePicker } from '../../media/PicturePicker';
 import { DANGER_BUTTON, QUIET_BUTTON } from '../fields';
 import { StaffNotice } from '../StaffNotice';
 
@@ -38,9 +37,6 @@ const submitWithButton = (
   const data = new FormData(event.currentTarget, (event.nativeEvent as SubmitEvent).submitter);
   startTransition(() => dispatch(data));
 };
-
-/** The API names files itself and only wants one filled in; a phone's own name can be too long. */
-const UPLOAD_NAME = 'picture';
 
 /** One picture: its description, made the main one, or removed after a second press. */
 function ImageItem({ image }: { image: AdminProductImage }) {
@@ -145,10 +141,7 @@ function ImageItem({ image }: { image: AdminProductImage }) {
   );
 }
 
-/**
- * Adds a picture, edited first: the API hands out a one-time upload address, the browser sends
- * the file straight to storage, and the API records it. The first picture becomes the main one.
- */
+/** Adds a picture, edited first. The first picture becomes the main one. */
 function ImageUploader({ productId, first }: { productId: string; first: boolean }) {
   const [state, setState] = useState<StaffActionState>(IDLE);
   const [pending, startTransition] = useTransition();
@@ -159,27 +152,12 @@ function ImageUploader({ productId, first }: { productId: string; first: boolean
   const upload = (form: FormData) =>
     startTransition(async () => {
       const altText = String(form.get('altText') ?? '');
-      if (!chosen) {
-        setState(staffError(PICTURE_COPY.wrongType));
-        return;
-      }
-      const file = await savePicture(chosen.picture, chosen.edit, PICTURE_FRAMES.product).catch(
-        () => null,
-      );
-      if (!file) {
-        setState(staffError(PICTURE_COPY.unreadable));
-        return;
-      }
-      const ticket = await requestUploadAction(productId, UPLOAD_NAME, file.type);
-      if (ticket.status === 'error') {
-        setState(staffError(ticket.message));
-        return;
-      }
-      if (!(await sendPicture(ticket.signedUrl, file))) {
-        setState(staffError(CATALOG_FORM_ERRORS.uploadFailed));
-        return;
-      }
-      const recorded = await registerImageAction(productId, ticket.objectPath, altText, first);
+      const recorded = await uploadPicture({
+        chosen,
+        frame: PICTURE_FRAMES.product,
+        requestTicket: (fileName, type) => requestUploadAction(productId, fileName, type),
+        record: (objectPath) => registerImageAction(productId, objectPath, altText, first),
+      });
       // An update after an await leaves the transition unless wrapped again; without this the
       // "Picture added." notice showed before the refreshed list held the picture.
       startTransition(() => {

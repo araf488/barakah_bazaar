@@ -407,17 +407,20 @@ export class AdminCatalogRepository {
     }
   }
 
-  /** How many other pictures and categories show this same file. */
-  async countOtherImageUses(image: ProductImage): Promise<number | null> {
+  /**
+   * How many product pictures and categories show this same file, leaving out the one row, of
+   * either kind, that is asking.
+   */
+  async countOtherImageUses(url: string, rowId: string): Promise<number | null> {
     try {
       const [images, categories] = await Promise.all([
-        this.prisma.productImage.count({ where: { url: image.url, id: { not: image.id } } }),
-        this.prisma.category.count({ where: { imageUrl: image.url } }),
+        this.prisma.productImage.count({ where: { url, id: { not: rowId } } }),
+        this.prisma.category.count({ where: { imageUrl: url, id: { not: rowId } } }),
       ]);
       return images + categories;
     } catch (error) {
       this.logger.error(
-        { err: error, imageId: image.id },
+        { err: error, rowId },
         'Exception occurred in AdminCatalogRepository.countOtherImageUses',
       );
       return null;

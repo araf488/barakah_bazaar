@@ -355,6 +355,130 @@ describe('Admin catalog routes (end to end)', () => {
     });
   });
 
+  describe('/admin/catalog/categories/:id/image', () => {
+    let r2: jest.SpyInstance;
+    let id: string;
+
+    beforeEach(async () => {
+      r2 = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 204 }));
+      ({ id } = await prisma.category.findUniqueOrThrow({ where: { slug: 'e2e-dates' } }));
+    });
+
+    afterEach(() => r2.mockRestore());
+
+    const path = (categoryId: string) => `/api/v1/admin/catalog/categories/${categoryId}/image`;
+    const publicUrl = (name: string) => `https://images.example.test/categories/${id}/${name}`;
+    const server = () => request(app.getHttpServer());
+    const put = (headers: Record<string, string>, objectPath: string, categoryId = id) =>
+      server().put(path(categoryId)).set(headers).send({ objectPath });
+    const shown = async () => (await prisma.category.findUniqueOrThrow({ where: { id } })).imageUrl;
+    const show = (imageUrl: string) =>
+      prisma.category.update({ where: { id }, data: { imageUrl } });
+    const deletedFiles = () =>
+      (r2.mock.calls as [string, RequestInit][]).map(([address, init]) => [
+        init.method,
+        new URL(address).pathname,
+      ]);
+
+    it('gives an upload address, then shows the uploaded picture and records it', async () => {
+      const marketing = await signIn('images@barakahbazaar.com.bd', UserRole.MARKETING);
+
+      const ticket = await server()
+        .post(`${path(id)}/upload-url`)
+        .set(marketing)
+        .send({ fileName: 'dates.webp', contentType: 'image/webp' });
+
+      expect(ticket.status).toBe(200);
+      const { signedUrl, objectPath } = ticket.body as Record<string, string>;
+      expect(objectPath).toMatch(new RegExp(`^categories/${id}/[0-9a-f-]{36}\\.webp$`));
+      expect(new URL(signedUrl).pathname).toBe(`/e2e-pictures/${objectPath}`);
+
+      const saved = await put(marketing, objectPath);
+
+      expect(saved.status).toBe(200);
+      expect(await shown()).toBe(`https://images.example.test/${objectPath}`);
+      expect(r2).not.toHaveBeenCalled();
+      const [entry] = await prisma.adminAuditLog.findMany({ where: { entityId: id } });
+      expect(entry.action).toBe('category.updated');
+      expect(entry.before).toMatchObject({ imageUrl: null });
+      expect(entry.after).toMatchObject({ imageUrl: `https://images.example.test/${objectPath}` });
+    });
+
+    it('deletes the old file on a replacement, and the last one on removal', async () => {
+      const marketing = await signIn('images@barakahbazaar.com.bd', UserRole.MARKETING);
+      await show(publicUrl('old.webp'));
+
+      expect((await put(marketing, `categories/${id}/new.webp`)).status).toBe(200);
+      expect(await shown()).toBe(publicUrl('new.webp'));
+      expect((await server().delete(path(id)).set(marketing)).status).toBe(200);
+
+      expect(await shown()).toBeNull();
+      expect(deletedFiles()).toEqual([
+        ['DELETE', `/e2e-pictures/categories/${id}/old.webp`],
+        ['DELETE', `/e2e-pictures/categories/${id}/new.webp`],
+      ]);
+    });
+
+    it('keeps a file that another category still shows', async () => {
+      const marketing = await signIn('images@barakahbazaar.com.bd', UserRole.MARKETING);
+      await show(publicUrl('shared.webp'));
+      await prisma.category.update({
+        where: { slug: 'e2e-old' },
+        data: { imageUrl: publicUrl('shared.webp') },
+      });
+
+      expect((await server().delete(path(id)).set(marketing)).status).toBe(200);
+
+      expect(await shown()).toBeNull();
+      expect(r2).not.toHaveBeenCalled();
+    });
+
+    it('answers 502 and keeps the picture when storage refuses, and a second try works', async () => {
+      r2.mockResolvedValueOnce(new Response(null, { status: 403 }));
+      const marketing = await signIn('images@barakahbazaar.com.bd', UserRole.MARKETING);
+      await show(publicUrl('old.webp'));
+
+      expect((await server().delete(path(id)).set(marketing)).status).toBe(502);
+      expect(await shown()).toBe(publicUrl('old.webp'));
+      expect((await server().delete(path(id)).set(marketing)).status).toBe(200);
+      expect(await shown()).toBeNull();
+    });
+
+    it("answers 400 to another folder's file, an empty path and a pasted link", async () => {
+      const marketing = await signIn('images@barakahbazaar.com.bd', UserRole.MARKETING);
+
+      expect((await put(marketing, `products/${live.id}/a.webp`)).status).toBe(400);
+      expect((await put(marketing, '')).status).toBe(400);
+      const pasted = await server()
+        .patch(`/api/v1/admin/catalog/categories/${id}`)
+        .set(marketing)
+        .send({ imageUrl: 'https://elsewhere.test/a.webp' });
+      expect(pasted.status).toBe(400);
+      expect(await shown()).toBeNull();
+    });
+
+    it('answers 401 without a token, 403 to operations and 404 for no such category', async () => {
+      const ops = await signIn('ops@barakahbazaar.com.bd', UserRole.OPS);
+      const marketing = await signIn('images@barakahbazaar.com.bd', UserRole.MARKETING);
+      const upload = { fileName: 'a.webp', contentType: 'image/webp' };
+      const statuses = async (categoryId: string, headers: Record<string, string>) => [
+        (
+          await server()
+            .post(`${path(categoryId)}/upload-url`)
+            .set(headers)
+            .send(upload)
+        ).status,
+        (await put(headers, `categories/${categoryId}/a.webp`, categoryId)).status,
+        (await server().delete(path(categoryId)).set(headers)).status,
+      ];
+
+      expect(await statuses(id, {})).toEqual([401, 401, 401]);
+      expect(await statuses(id, ops)).toEqual([403, 403, 403]);
+      expect(await statuses(MISSING, marketing)).toEqual([404, 404, 404]);
+      expect(r2).not.toHaveBeenCalled();
+    });
+  });
+
   describe('who may read', () => {
     it('answers 401 without a token, and 403 to operations and to a customer', async () => {
       expect((await get('products')).status).toBe(401);

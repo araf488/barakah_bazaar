@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 
 import { PICTURE_COPY } from '../../media/copy';
 import { isPictureType } from '../../media/frames';
+import type { UploadTicketState } from '../pictureUpload';
 import { staffCaller } from '../session';
 import {
   STAFF_CALL_ERRORS,
@@ -21,12 +22,11 @@ import { ALT_TEXT_MAX_LENGTH, MAX_IMPORT_BYTES, PRICING_MODES, type PricingMode 
 
 const field = (form: FormData, name: string): string => String(form.get(name) ?? '').trim();
 
+type Caller = NonNullable<Awaited<ReturnType<typeof staffCaller>>>;
 type Result = { ok: true } | { ok: false; status: number; message: string | null };
 
 /** The shared back half of every catalog write: who is calling, the call, the redraw. */
-const write = async (
-  call: (caller: NonNullable<Awaited<ReturnType<typeof staffCaller>>>) => Promise<Result>,
-): Promise<StaffActionState> => {
+const write = async (call: (caller: Caller) => Promise<Result>): Promise<StaffActionState> => {
   const caller = await staffCaller();
   if (!caller) {
     return staffError(STAFF_CALL_ERRORS.signedOut);
@@ -159,8 +159,26 @@ export async function imageAction(
   return write((caller) => staffCatalogApi.updateImage(caller, id, altText || null));
 }
 
-export type UploadTicketState =
-  { status: 'ready'; signedUrl: string; objectPath: string } | { status: 'error'; message: string };
+/** The shared half of both upload requests: the checks, who is calling, and the answer's shape. */
+const requestTicket = async (
+  ownerId: string,
+  fileName: string,
+  contentType: string,
+  call: (caller: Caller) => ReturnType<typeof staffCatalogApi.uploadUrl>,
+): Promise<UploadTicketState> => {
+  if (!ownerId || !fileName || !isPictureType(contentType)) {
+    return { status: 'error', message: PICTURE_COPY.wrongType };
+  }
+  const caller = await staffCaller();
+  if (!caller) {
+    return { status: 'error', message: STAFF_CALL_ERRORS.signedOut };
+  }
+  const result = await call(caller);
+  if (!result.ok) {
+    return { status: 'error', message: staffErrorOf(result.status, result.message) };
+  }
+  return { status: 'ready', signedUrl: result.data.signedUrl, objectPath: result.data.objectPath };
+};
 
 /**
  * Asks the API where to put a picture. The browser then sends the file straight to storage, and
@@ -171,18 +189,38 @@ export async function requestUploadAction(
   fileName: string,
   contentType: string,
 ): Promise<UploadTicketState> {
-  if (!productId || !fileName || !isPictureType(contentType)) {
-    return { status: 'error', message: PICTURE_COPY.wrongType };
+  return requestTicket(productId, fileName, contentType, (caller) =>
+    staffCatalogApi.uploadUrl(caller, productId, fileName, contentType),
+  );
+}
+
+/** The same for a category's picture, which `setCategoryImageAction` then records. */
+export async function requestCategoryUploadAction(
+  categoryId: string,
+  fileName: string,
+  contentType: string,
+): Promise<UploadTicketState> {
+  return requestTicket(categoryId, fileName, contentType, (caller) =>
+    staffCatalogApi.categoryUploadUrl(caller, categoryId, fileName, contentType),
+  );
+}
+
+/** Shows an uploaded picture as the category's; the API deletes the one before it. */
+export async function setCategoryImageAction(
+  categoryId: string,
+  objectPath: string,
+): Promise<StaffActionState> {
+  if (!categoryId || !objectPath) {
+    return staffError(CATALOG_FORM_ERRORS.invalid);
   }
-  const caller = await staffCaller();
-  if (!caller) {
-    return { status: 'error', message: STAFF_CALL_ERRORS.signedOut };
+  return write((caller) => staffCatalogApi.setCategoryImage(caller, categoryId, objectPath));
+}
+
+export async function removeCategoryImageAction(categoryId: string): Promise<StaffActionState> {
+  if (!categoryId) {
+    return staffError(CATALOG_FORM_ERRORS.invalid);
   }
-  const result = await staffCatalogApi.uploadUrl(caller, productId, fileName, contentType);
-  if (!result.ok) {
-    return { status: 'error', message: staffErrorOf(result.status, result.message) };
-  }
-  return { status: 'ready', signedUrl: result.data.signedUrl, objectPath: result.data.objectPath };
+  return write((caller) => staffCatalogApi.removeCategoryImage(caller, categoryId));
 }
 
 /** Records an uploaded picture; the first one becomes the main picture. */

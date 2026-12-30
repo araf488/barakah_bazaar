@@ -8,6 +8,7 @@ import { AuthService } from '../auth/auth.service';
 import { AdminCatalogRepository } from './admin-catalog.repository';
 import { AdminImageService } from './admin-image.service';
 import { AddProductImageDto, ImageUploadUrlDto } from './dto/product-image.dto';
+import { PictureFilesService } from './picture-files.service';
 
 const actor: AuthenticatedUser = {
   userId: '11111111-1111-1111-1111-111111111111',
@@ -67,7 +68,11 @@ describe('AdminImageService', () => {
     service = new AdminImageService(
       repository as unknown as AdminCatalogRepository,
       authService as unknown as AuthService,
-      storage as unknown as ImageStorage,
+      new PictureFilesService(
+        repository as unknown as AdminCatalogRepository,
+        storage as unknown as ImageStorage,
+        logger,
+      ),
       logger,
     );
   });

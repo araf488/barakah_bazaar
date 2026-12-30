@@ -98,7 +98,6 @@ const CATEGORY = {
   nameEn: 'Dates',
   nameBn: 'খেজুর',
   parentId: null,
-  imageUrl: null,
   sortOrder: 0,
 };
 
@@ -164,6 +163,29 @@ describe('writes', () => {
         'POST',
         JSON.stringify({ objectPath: 'products/p1/b.png', altText: 'A pack', isPrimary: false }),
       ],
+    ]);
+  });
+
+  it('uploads, sets and removes a category’s picture', async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({}));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await staffCatalogApi.categoryUploadUrl(CALLER, 'c/1', 'picture', 'image/webp');
+    await staffCatalogApi.setCategoryImage(CALLER, 'c1', 'categories/c1/a.webp');
+    await staffCatalogApi.removeCategoryImage(CALLER, 'c1');
+
+    expect(calls(fetchMock)).toEqual([
+      [
+        `${BASE}/admin/catalog/categories/c%2F1/image/upload-url`,
+        'POST',
+        JSON.stringify({ fileName: 'picture', contentType: 'image/webp' }),
+      ],
+      [
+        `${BASE}/admin/catalog/categories/c1/image`,
+        'PUT',
+        JSON.stringify({ objectPath: 'categories/c1/a.webp' }),
+      ],
+      [`${BASE}/admin/catalog/categories/c1/image`, 'DELETE', undefined],
     ]);
   });
 

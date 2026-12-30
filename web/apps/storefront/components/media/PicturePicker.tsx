@@ -4,15 +4,9 @@ import { type ChangeEvent, useId, useRef, useState } from 'react';
 
 import { PICTURE_COPY } from '../../lib/media/copy';
 import { isPictureType, PICTURE_TYPES, type PictureFrame } from '../../lib/media/frames';
-import { type PictureEdit, UNEDITED } from '../../lib/media/geometry';
-import { type OpenedPicture, openPicture } from '../../lib/media/picture';
+import { UNEDITED } from '../../lib/media/geometry';
+import { type ChosenPicture, openPicture } from '../../lib/media/picture';
 import { PictureEditor } from './PictureEditor';
-
-/** A chosen picture and what has been done to it so far. `savePicture` turns it into a file. */
-export interface ChosenPicture {
-  picture: OpenedPicture;
-  edit: PictureEdit;
-}
 
 /**
  * Chooses a picture file and edits it, for any form that uploads one. The form keeps the choice,

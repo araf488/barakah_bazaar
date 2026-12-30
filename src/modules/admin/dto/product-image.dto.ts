@@ -32,18 +32,21 @@ export class ImageUploadUrlResponseDto {
   @ApiProperty({ description: 'PUT the file here, with the same Content-Type' })
   signedUrl!: string;
   @ApiProperty() expiresInSeconds!: number;
-  @ApiProperty({ description: 'Send this back to POST …/images once the upload succeeds' })
+  @ApiProperty({ description: 'Send this back to register the picture once the upload succeeds' })
   objectPath!: string;
 }
 
-export class AddProductImageDto {
+/** Names a finished upload, by the path the API gave out for it. */
+export class RegisterUploadDto {
   @ApiProperty({ description: 'The objectPath returned when the upload URL was issued' })
   @TrimString()
   @IsString()
   @IsNotEmpty()
   @MaxLength(500)
   objectPath!: string;
+}
 
+export class AddProductImageDto extends RegisterUploadDto {
   @ApiPropertyOptional({ maxLength: AdminConstants.MaxAltTextLength })
   @IsOptional()
   @TrimString()

@@ -34,7 +34,8 @@ const sources = (...values: (string | false | undefined)[]): string =>
  * - `script-src` names `'self'` beside the nonce, without `'strict-dynamic'`, because Cloudflare
  *   adds same-origin scripts to pages (`/cdn-cgi/...`) that no nonce of ours can reach.
  * - `style-src-attr` allows `style="..."`: the portal's charts draw their bars with it.
- * - `img-src` allows any https image: staff may give a category an image from any address.
+ * - `img-src` allows any https image: pictures are kept at the storage provider's address,
+ *   and an older one may still be at another.
  */
 export const contentSecurityPolicy = (context: CspContext): string => {
   const { nonce, isDev, isHttps, storageOrigin, apiOrigin } = context;

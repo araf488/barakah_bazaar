@@ -146,8 +146,6 @@ export const parseVariantForm = (
   return error ? refuse(error) : { ok: true, input };
 };
 
-const HTTPS = /^https:\/\/\S+$/;
-
 /** A category form. Order defaults to 0, the top of the list. */
 export const parseCategoryForm = (form: FormData): Parsed<CategoryInput> => {
   const sortOrder = optionalWhole(text(form, 'sortOrder'), 0);
@@ -156,13 +154,11 @@ export const parseCategoryForm = (form: FormData): Parsed<CategoryInput> => {
     nameEn: text(form, 'nameEn'),
     nameBn: text(form, 'nameBn'),
     parentId: optional(form, 'parentId'),
-    imageUrl: optional(form, 'imageUrl'),
     sortOrder: sortOrder ?? 0,
   };
   const error = firstOf(
     slugError(input.slug),
     namesError(input.nameEn, input.nameBn),
-    input.imageUrl && !HTTPS.test(input.imageUrl) ? CATALOG_FORM_ERRORS.imageUrl : null,
     Number.isNaN(sortOrder)
       ? fill(CATALOG_FORM_ERRORS.wholeNumberFromZero, { field: 'The order' })
       : null,

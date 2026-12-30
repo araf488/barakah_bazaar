@@ -71,13 +71,6 @@ export function CategoryForm({
           placeholder={CATEGORY_COPY.topLevel}
         />
         <AdminInput
-          label={CATEGORY_COPY.imageUrl}
-          name="imageUrl"
-          defaultValue={category?.imageUrl ?? ''}
-          inputMode="url"
-          dir="ltr"
-        />
-        <AdminInput
           label={CATEGORY_COPY.sortOrder}
           name="sortOrder"
           defaultValue={String(category?.sortOrder ?? 0)}

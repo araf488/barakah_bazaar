@@ -7,6 +7,9 @@ import { category } from './fixtures';
 vi.mock('../../../../lib/admin/catalog/actions', () => ({
   saveCategoryAction: vi.fn(),
   deactivateCategoryAction: vi.fn(),
+  requestCategoryUploadAction: vi.fn(),
+  setCategoryImageAction: vi.fn(),
+  removeCategoryImageAction: vi.fn(),
 }));
 
 const actions = await import('../../../../lib/admin/catalog/actions');
@@ -95,6 +98,17 @@ describe('CategoriesView', () => {
     expect(screen.getByRole('button', { name: 'Add category' })).toBeInTheDocument();
   });
 
+  it('has a picture section for each category, and says a new one gets its picture later', () => {
+    renderWithIntl(<CategoriesView result={{ ok: true, data: list }} />);
+
+    expect(screen.getAllByLabelText('Picture file (JPEG, PNG or WebP)')).toHaveLength(3);
+    expect(
+      screen.getByText(
+        'To give it a picture, add the category first, then open it in the list above.',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('says there are no categories yet', () => {
     renderWithIntl(<CategoriesView result={{ ok: true, data: [] }} />);
 
@@ -119,7 +133,6 @@ describe('CategoryForm', () => {
     type('Name in Bangla', 'মশলা');
     type('Slug', 'spices');
     type('Inside (optional)', 'b');
-    type('Picture link (optional)', 'https://cdn.test/s.png');
     type('Order in lists', '4');
     fireEvent.click(screen.getByRole('button', { name: 'Add category' }));
 
@@ -129,7 +142,6 @@ describe('CategoryForm', () => {
       nameBn: 'মশলা',
       slug: 'spices',
       parentId: 'b',
-      imageUrl: 'https://cdn.test/s.png',
       sortOrder: '4',
     });
   });

@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import {
@@ -9,7 +8,6 @@ import {
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { ServiceResponse, serviceFail, serviceOk } from '../../common/types/service-response';
 import { ProductImage } from '../../infra/prisma/prisma-client';
-import { ImageStorage } from '../../infra/storage/image-storage.port';
 import { AuthService } from '../auth/auth.service';
 import {
   AdminAuditActions,
@@ -26,12 +24,9 @@ import {
   ProductImageDto,
   UpdateProductImageDto,
 } from './dto/product-image.dto';
+import { PictureFilesService, PictureOwner } from './picture-files.service';
 
-const EXTENSIONS: Readonly<Record<string, string>> = {
-  'image/jpeg': 'jpg',
-  'image/png': 'png',
-  'image/webp': 'webp',
-};
+const ownerOf = (id: string): PictureOwner => ({ kind: 'products', id });
 
 /**
  * Product images.
@@ -50,7 +45,7 @@ export class AdminImageService {
   constructor(
     private readonly repository: AdminCatalogRepository,
     private readonly authService: AuthService,
-    private readonly storage: ImageStorage,
+    private readonly files: PictureFilesService,
     @InjectPinoLogger(AdminImageService.name) private readonly logger: PinoLogger,
   ) {}
 
@@ -70,17 +65,7 @@ export class AdminImageService {
         return AdminImageService.missing(product, AdminConstants.ProductResourceName);
       }
 
-      // The name is generated, not taken from the upload: a caller-chosen filename is a
-      // path-traversal and collision vector, and nothing downstream needs the original.
-      const extension = EXTENSIONS[dto.contentType];
-      const objectPath = `${AdminImageService.prefix(productId)}${randomUUID()}.${extension}`;
-      const signed = await this.storage.createSignedUploadUrl(objectPath, dto.contentType);
-
-      if (!signed) {
-        return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, AdminMessages.StorageUnavailable);
-      }
-
-      return serviceOk({ ...signed, objectPath });
+      return await this.files.createUploadUrl(ownerOf(productId), dto.contentType);
     } catch (error) {
       this.logger.error(
         { err: error, productId },
@@ -106,10 +91,9 @@ export class AdminImageService {
         return AdminImageService.missing(product, AdminConstants.ProductResourceName);
       }
 
-      // Confining the path to this product's prefix is what stops one product registering
-      // another's file, or anything else that happens to sit in the bucket.
-      if (!dto.objectPath.startsWith(AdminImageService.prefix(productId))) {
-        return serviceFail(HttpStatus.BAD_REQUEST, AdminMessages.ImageUrlNotOurs);
+      const url = this.files.publicUrlOf(ownerOf(productId), dto.objectPath);
+      if (!url.ok) {
+        return url;
       }
 
       const count = await this.repository.countImages(productId);
@@ -127,14 +111,9 @@ export class AdminImageService {
         );
       }
 
-      const url = this.storage.getPublicUrl(dto.objectPath);
-      if (!url) {
-        return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, AdminMessages.StorageUnavailable);
-      }
-
       const created = await this.repository.addImage(
         productId,
-        { url, altText: dto.altText ?? null, makePrimary: dto.isPrimary === true },
+        { url: url.data, altText: dto.altText ?? null, makePrimary: dto.isPrimary === true },
         (image) =>
           AdminImageService.auditRow(owner.data, user, {
             action: AdminAuditActions.ImageAdded,
@@ -269,7 +248,7 @@ export class AdminImageService {
         return AdminImageService.missing(existing, AdminConstants.ImageResourceName);
       }
 
-      const fileGone = await this.deleteOwnFile(existing);
+      const fileGone = await this.files.deleteFile(ownerOf(existing.productId), existing.url, id);
       if (!fileGone.ok) {
         return fileGone;
       }
@@ -301,33 +280,6 @@ export class AdminImageService {
   }
 
   // ── Helpers ───────────────────────────────────────────────────────────────
-
-  /**
-   * Deletes the picture's file from storage, unless it is not ours to delete: a picture that ships
-   * with the shop, one kept by an earlier provider, or a file something else still shows.
-   */
-  private async deleteOwnFile(image: ProductImage): Promise<ServiceResponse<void>> {
-    const fileName = image.url.slice(image.url.lastIndexOf('/') + 1);
-    const objectPath = `${AdminImageService.prefix(image.productId)}${fileName}`;
-    if (this.storage.getPublicUrl(objectPath) !== image.url) {
-      return serviceOk<void>(undefined);
-    }
-
-    const otherUses = await this.repository.countOtherImageUses(image);
-    if (otherUses === null) {
-      return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, ErrorMessages.ServiceUnavailable);
-    }
-
-    if (otherUses > 0 || (await this.storage.deleteFile(objectPath))) {
-      return serviceOk<void>(undefined);
-    }
-    return serviceFail(HttpStatus.BAD_GATEWAY, AdminMessages.ImageFileNotDeleted);
-  }
-
-  /** Every file for a product lives under its own prefix, which is what scopes access. */
-  private static prefix(productId: string): string {
-    return `products/${productId}/`;
-  }
 
   private static toDto(image: ProductImage): ProductImageDto {
     return {

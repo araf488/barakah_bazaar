@@ -10,6 +10,12 @@ export interface OpenedPicture extends PictureSize {
   preview: CanvasImageSource;
 }
 
+/** A chosen picture and what has been done to it so far. `savePicture` turns it into a file. */
+export interface ChosenPicture {
+  picture: OpenedPicture;
+  edit: PictureEdit;
+}
+
 const PREVIEW_EDGE = 1280;
 const BACKGROUND = '#ffffff';
 const WEBP = { type: 'image/webp', quality: 0.82 } as const;

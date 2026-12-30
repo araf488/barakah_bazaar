@@ -8,6 +8,8 @@ import { AdminCatalogQueryService } from './admin-catalog-query.service';
 import { AdminCatalogController } from './admin-catalog.controller';
 import { AdminCatalogRepository } from './admin-catalog.repository';
 import { AdminCatalogService } from './admin-catalog.service';
+import { AdminCategoryImageController } from './admin-category-image.controller';
+import { AdminCategoryImageService } from './admin-category-image.service';
 import { AdminImageService } from './admin-image.service';
 import { AdminImportService } from './admin-import.service';
 import { AdminUserController } from './admin-user.controller';
@@ -22,6 +24,7 @@ import { AuthSettingsAdminService } from './auth-settings-admin.service';
 import { CustomerAccountDependencies } from './customer-account.dependencies';
 import { createEmailSender } from '../notification/gateways/email-sender.factory';
 import { AdminTokens } from './admin.constants';
+import { PictureFilesService } from './picture-files.service';
 import { RecordNamesRepository } from './record-names.repository';
 import {
   StaffInvitationAcceptController,
@@ -51,6 +54,7 @@ import { StaffProfileService } from './staff-profile.service';
   controllers: [
     AdminController,
     AdminCatalogController,
+    AdminCategoryImageController,
     AdminCatalogQueryController,
     AdminUserController,
     StaffInvitationController,
@@ -68,6 +72,8 @@ import { StaffProfileService } from './staff-profile.service';
     AdminCatalogQueryRepository,
     AdminImportService,
     AdminImageService,
+    AdminCategoryImageService,
+    PictureFilesService,
     AdminUserService,
     AdminUserRepository,
     CustomerAccountDependencies,

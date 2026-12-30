@@ -6,6 +6,7 @@ export const PICTURE_COPY = {
   opening: 'Opening the picture…',
   wrongType: 'Choose a JPEG, PNG or WebP picture.',
   unreadable: 'This picture could not be opened. Choose another one.',
+  uploadFailed: 'The picture could not be uploaded. Try again.',
   editor: 'Edit the picture',
   editorHint: 'What you see in the frame is what the shop shows. Drag the picture to move it.',
   preview: 'The picture as the shop will show it',

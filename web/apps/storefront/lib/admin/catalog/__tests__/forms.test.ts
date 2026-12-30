@@ -294,18 +294,15 @@ describe('parseCategoryForm', () => {
         nameEn: 'Dates',
         nameBn: 'খেজুর',
         parentId: null,
-        imageUrl: null,
         sortOrder: 0,
       },
     });
   });
 
-  it('reads the parent, picture link and order', () => {
-    expect(
-      category({ parentId: ' p1 ', imageUrl: ' https://cdn.test/a.png ', sortOrder: '7' }),
-    ).toMatchObject({
+  it('reads the parent and order', () => {
+    expect(category({ parentId: ' p1 ', sortOrder: '7' })).toMatchObject({
       ok: true,
-      input: { parentId: 'p1', imageUrl: 'https://cdn.test/a.png', sortOrder: 7 },
+      input: { parentId: 'p1', sortOrder: 7 },
     });
   });
 
@@ -317,20 +314,8 @@ describe('parseCategoryForm', () => {
     expect(message(category({ sortOrder }))).toBe('The order must be a whole number of 0 or more.');
   });
 
-  it.each(['http://cdn.test/a.png', 'ftp://x', 'cdn.test/a.png', 'https://', 'https://a b'])(
-    'refuses the picture link %j',
-    (imageUrl) => {
-      expect(message(category({ imageUrl }))).toBe('The image link must start with https://.');
-    },
-  );
-
-  it('checks the slug, then the names, then the link, then the order', () => {
+  it('checks the slug, then the names, then the order', () => {
     expect(message(category({ slug: 'Bad', nameEn: '' }))).toMatch(/^The slug may hold/);
-    expect(message(category({ nameEn: '', imageUrl: 'x', sortOrder: '-1' }))).toBe(
-      'Enter the English name.',
-    );
-    expect(message(category({ imageUrl: 'x', sortOrder: '-1' }))).toBe(
-      'The image link must start with https://.',
-    );
+    expect(message(category({ nameEn: '', sortOrder: '-1' }))).toBe('Enter the English name.');
   });
 });

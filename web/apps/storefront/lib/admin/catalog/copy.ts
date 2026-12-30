@@ -35,10 +35,8 @@ export const CATALOG_FORM_ERRORS = {
   price: 'Enter the price in taka, such as 1250 or 1250.50, up to ৳1,000,000.',
   compareAt: 'The original price must be higher than the selling price.',
   weight: 'A product sold by weight needs each variant’s weight in grams.',
-  imageUrl: 'The image link must start with https://.',
   csvMissing: 'Choose a CSV file or paste its text.',
   csvLarge: 'The file is over 1 MB. Split it into smaller files.',
-  uploadFailed: 'The picture could not be uploaded. Try again.',
 } as const;
 
 export const CATALOG_COPY = {
@@ -169,7 +167,6 @@ export const CATEGORY_COPY = {
   nameEn: 'Name in English',
   nameBn: 'Name in Bangla',
   parentLabel: 'Inside (optional)',
-  imageUrl: 'Picture link (optional)',
   sortOrder: 'Order in lists',
   sortHint: 'Smaller numbers come first.',
   create: 'Add category',
@@ -184,6 +181,25 @@ export const CATEGORY_COPY = {
   keep: 'Keep it',
   deactivated: 'Category switched off.',
   loadError: 'Categories could not be loaded just now.',
+  pictureLater: 'To give it a picture, add the category first, then open it in the list above.',
+} as const;
+
+export const CATEGORY_PICTURE_COPY = {
+  title: 'Picture',
+  intro:
+    'Shown on the home page if this is a top-level category. The home page can take up to 5 minutes to change.',
+  current: 'The picture of {name}',
+  none: 'No picture yet. The home page shows the first letter of the name instead.',
+  add: 'Add this picture',
+  replace: 'Replace the picture',
+  uploading: 'Uploading…',
+  saved: 'Picture saved.',
+  remove: 'Remove the picture',
+  removeConfirm: 'Remove the picture of {name}? It cannot be brought back.',
+  removeYes: 'Yes, remove',
+  removing: 'Removing…',
+  keep: 'Keep it',
+  removed: 'Picture removed.',
 } as const;
 
 export const IMPORT_COPY = {

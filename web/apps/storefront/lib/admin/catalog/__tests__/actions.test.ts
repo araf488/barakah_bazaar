@@ -24,6 +24,9 @@ vi.mock('../api', () => ({
     updateImage: vi.fn(),
     makePrimary: vi.fn(),
     deleteImage: vi.fn(),
+    categoryUploadUrl: vi.fn(),
+    setCategoryImage: vi.fn(),
+    removeCategoryImage: vi.fn(),
   },
 }));
 
@@ -306,7 +309,6 @@ const CATEGORY_INPUT = {
   nameEn: 'Dates',
   nameBn: 'খেজুর',
   parentId: null,
-  imageUrl: null,
   sortOrder: 0,
 };
 
@@ -341,8 +343,8 @@ describe('saveCategoryAction', () => {
 
   it('names a form problem without calling the API', async () => {
     await expect(
-      actions.saveCategoryAction(IDLE, form({ ...CATEGORY, imageUrl: 'http://x.test/a.png' })),
-    ).resolves.toMatchObject({ message: 'The image link must start with https://.' });
+      actions.saveCategoryAction(IDLE, form({ ...CATEGORY, nameEn: '' })),
+    ).resolves.toMatchObject({ message: 'Enter the English name.' });
     expect(api.createCategory).not.toHaveBeenCalled();
   });
 
@@ -466,6 +468,86 @@ describe('imageAction', () => {
     await expect(
       actions.imageAction(IDLE, form({ imageId: 'i1', intent: 'primary' })),
     ).resolves.toMatchObject({ message: SIGNED_OUT });
+  });
+});
+
+describe('a category’s picture', () => {
+  it('returns where to put the file', async () => {
+    vi.mocked(api.categoryUploadUrl).mockResolvedValue({
+      ok: true,
+      data: {
+        signedUrl: 'https://s.test/put',
+        expiresInSeconds: 60,
+        objectPath: 'categories/c1/a',
+      },
+    });
+
+    await expect(
+      actions.requestCategoryUploadAction('c1', 'picture', 'image/webp'),
+    ).resolves.toEqual({
+      status: 'ready',
+      signedUrl: 'https://s.test/put',
+      objectPath: 'categories/c1/a',
+    });
+    expect(api.categoryUploadUrl).toHaveBeenCalledWith(CALLER, 'c1', 'picture', 'image/webp');
+    expect(api.uploadUrl).not.toHaveBeenCalled();
+  });
+
+  it('refuses a file of another kind and a missing id before any call', async () => {
+    const refused = { status: 'error', message: 'Choose a JPEG, PNG or WebP picture.' };
+
+    await expect(actions.requestCategoryUploadAction('c1', 'a', 'image/gif')).resolves.toEqual(
+      refused,
+    );
+    await expect(actions.requestCategoryUploadAction('', 'a', 'image/png')).resolves.toEqual(
+      refused,
+    );
+    expect(api.categoryUploadUrl).not.toHaveBeenCalled();
+  });
+
+  it('records the uploaded picture and refreshes', async () => {
+    vi.mocked(api.setCategoryImage).mockResolvedValue(OK);
+
+    await expect(
+      actions.setCategoryImageAction('c1', 'categories/c1/a.webp'),
+    ).resolves.toMatchObject({ status: 'done' });
+    expect(api.setCategoryImage).toHaveBeenCalledWith(CALLER, 'c1', 'categories/c1/a.webp');
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('removes the picture and refreshes', async () => {
+    vi.mocked(api.removeCategoryImage).mockResolvedValue(OK);
+
+    await expect(actions.removeCategoryImageAction('c1')).resolves.toMatchObject({
+      status: 'done',
+    });
+    expect(api.removeCategoryImage).toHaveBeenCalledWith(CALLER, 'c1');
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses missing ids and paths before any call', async () => {
+    for (const refused of [
+      actions.setCategoryImageAction('', 'categories/c1/a.webp'),
+      actions.setCategoryImageAction('c1', ''),
+      actions.removeCategoryImageAction(''),
+    ]) {
+      await expect(refused).resolves.toMatchObject({ message: INVALID });
+    }
+    expect(staffCaller).not.toHaveBeenCalled();
+  });
+
+  it('shows why a file could not be deleted, and does not refresh', async () => {
+    vi.mocked(api.removeCategoryImage).mockResolvedValue({
+      ok: false,
+      status: 502,
+      message: 'The picture file could not be deleted.',
+    });
+
+    await expect(actions.removeCategoryImageAction('c1')).resolves.toMatchObject({
+      status: 'error',
+      message: 'The picture file could not be deleted.',
+    });
+    expect(refresh).not.toHaveBeenCalled();
   });
 });
 

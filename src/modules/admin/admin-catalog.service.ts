@@ -79,7 +79,6 @@ export class AdminCatalogService {
           slug: dto.slug,
           nameEn: dto.nameEn,
           nameBn: dto.nameBn,
-          imageUrl: dto.imageUrl ?? null,
           sortOrder: dto.sortOrder ?? 0,
           ...(dto.parentId ? { parent: { connect: { id: dto.parentId } } } : {}),
         },
@@ -126,7 +125,6 @@ export class AdminCatalogService {
           ...(dto.slug === undefined ? {} : { slug: dto.slug }),
           ...(dto.nameEn === undefined ? {} : { nameEn: dto.nameEn }),
           ...(dto.nameBn === undefined ? {} : { nameBn: dto.nameBn }),
-          ...(dto.imageUrl === undefined ? {} : { imageUrl: dto.imageUrl }),
           ...(dto.sortOrder === undefined ? {} : { sortOrder: dto.sortOrder }),
           ...(dto.parentId === undefined
             ? {}

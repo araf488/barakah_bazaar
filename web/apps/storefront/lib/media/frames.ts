@@ -12,6 +12,8 @@ export interface PictureFrame {
 export const PICTURE_FRAMES = {
   /** Square everywhere in the shop, and at most about 700 px wide, doubled for sharp screens. */
   product: { aspect: 1, maxEdge: 1600, minWidth: 600 },
+  /** The home page's square tile: at most about 280 px wide, doubled for sharp screens. */
+  category: { aspect: 1, maxEdge: 600, minWidth: 300 },
 } as const satisfies Record<string, PictureFrame>;
 
 /** Picture files a browser can open and storage accepts (`ImageUploadUrlDto`). */

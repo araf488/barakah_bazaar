@@ -152,13 +152,13 @@ export interface CategoryInput {
   nameEn: string;
   nameBn: string;
   parentId: string | null;
-  imageUrl: string | null;
   sortOrder: number;
 }
 
 const CATALOG = '/admin/catalog';
 const unsigned = { ok: false, status: 401 } as const;
 const enc = encodeURIComponent;
+const categoryImage = (id: string): string => `${CATALOG}/categories/${enc(id)}/image`;
 
 export const listStaffProducts = cache(
   async (query: ProductListQuery): Promise<Loaded<ProductPage>> => {
@@ -221,6 +221,15 @@ export const staffCatalogApi = {
       `${CATALOG}/categories/${enc(id)}/deactivate`,
       caller,
     ),
+  categoryUploadUrl: (caller: CallerContext, id: string, fileName: string, contentType: string) =>
+    callApiExplained<UploadTicket>('POST', `${categoryImage(id)}/upload-url`, caller, {
+      fileName,
+      contentType,
+    }),
+  setCategoryImage: (caller: CallerContext, id: string, objectPath: string) =>
+    callApiExplained<{ id: string }>('PUT', categoryImage(id), caller, { objectPath }),
+  removeCategoryImage: (caller: CallerContext, id: string) =>
+    callApiExplained<{ id: string }>('DELETE', categoryImage(id), caller),
   importProducts: (caller: CallerContext, csv: string, dryRun: boolean) =>
     callApiExplained<ImportReport>('POST', `${CATALOG}/import`, caller, { csv, dryRun }),
   uploadUrl: (caller: CallerContext, productId: string, fileName: string, contentType: string) =>

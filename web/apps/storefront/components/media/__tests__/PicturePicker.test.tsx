@@ -2,8 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { OpenedPicture } from '../../../lib/media/picture';
-import type { ChosenPicture } from '../PicturePicker';
+import type { ChosenPicture, OpenedPicture } from '../../../lib/media/picture';
 
 vi.mock('../../../lib/media/picture', async (original) => ({
   ...(await original<typeof import('../../../lib/media/picture')>()),
