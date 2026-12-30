@@ -36,6 +36,21 @@ describe('SiteFooter', () => {
     ).toEqual([
       ['Track your order', '/en/account/orders'],
       ['My account', '/en/account'],
+      ['Contact us', '/en/contact'],
+    ]);
+  });
+
+  it('leads to every policy, in the reader’s language', () => {
+    renderWithIntl(<SiteFooter categories={[]} takesOnline={false} />, 'bn');
+
+    expect(
+      within(column('আমাদের নিয়ম'))
+        .getAllByRole('link')
+        .map((a) => [a.textContent, a.getAttribute('href')]),
+    ).toEqual([
+      ['পণ্য ও টাকা ফেরত', '/bn/refunds'],
+      ['শর্তাবলি', '/bn/terms'],
+      ['গোপনীয়তা নীতি', '/bn/privacy'],
     ]);
   });
 
@@ -53,12 +68,13 @@ describe('SiteFooter', () => {
     expect(screen.queryByText(/bKash|Nagad|Rocket|Visa|Pathao|RedX|Steadfast/)).toBeNull();
   });
 
-  it('leaves out the Shop and Help columns while their pages do not exist', () => {
+  it('leaves out the Shop, Help and policy columns while their pages do not exist', () => {
     setLivePages([]);
     renderWithIntl(<SiteFooter categories={SEVEN_CATEGORIES} takesOnline={false} />);
 
     expect(screen.queryByRole('heading', { name: 'Shop' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Help' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Our policies' })).not.toBeInTheDocument();
     expect(screen.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/en']);
     expect(screen.getByRole('heading', { name: 'We accept' })).toBeInTheDocument();
   });

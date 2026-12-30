@@ -16,6 +16,7 @@ import {
   SubmitButton,
   TextField,
 } from './fields';
+import { policyLink } from '../policies/policyLink';
 import { VerifyEmailForm } from './VerifyEmailForm';
 
 const IDLE: AuthFormState = { status: 'idle' };
@@ -98,6 +99,12 @@ export function RegisterForm() {
         required
       />
       <FormError state={state} id={errorId} />
+      <p className="text-center text-xs leading-relaxed text-subtle">
+        {t.rich('register.agree', {
+          terms: policyLink(ROUTES.terms),
+          privacy: policyLink(ROUTES.privacy),
+        })}
+      </p>
       <SubmitButton label={t('register.submit')} pending={t('register.pending')} />
       <p className="text-center text-sm text-subtle">
         {t('register.haveAccount')}{' '}

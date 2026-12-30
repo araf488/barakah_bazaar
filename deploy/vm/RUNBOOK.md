@@ -113,6 +113,10 @@ systemctl list-timers barakah-db-backup.timer
   previous image stays on the VM after each deploy; older ones are removed. Migrations are not
   rolled back.
 - **Change a setting:** edit `/opt/barakah/app.env`, then `cd /opt/barakah && docker compose up -d app`.
+- **Before launch day, fill in the shop's details:** phone, email, opening hours, address,
+  registered name, trade licence and DBID live in
+  `web/apps/storefront/lib/policies/shopDetails.ts`. Until a phone or an email is there, the
+  contact page only says that the details are coming. They ship with a normal deploy.
 - **Launch day, open the shop to search engines:** set `SEARCH_LISTING_ENABLED=true` in `app.env`
   and restart the app as above. Check that `https://barakahstore.org/robots.txt` now ends with a
   `Sitemap:` line, then submit that sitemap in Google Search Console. Until then the shop works

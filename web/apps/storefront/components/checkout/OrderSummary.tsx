@@ -16,6 +16,8 @@ import type { PaymentMethod } from '../../lib/checkout/api';
 import type { CheckoutErrorKey } from '../../lib/checkout/errors';
 import { totalOf } from '../../lib/checkout/rules';
 import { CASH_ON_DELIVERY, isOnlineMethod, parsePaymentMethod } from '../../lib/payments/rules';
+import { ROUTES } from '../../lib/routes';
+import { policyLink } from '../policies/policyLink';
 import { PLACE_ORDER_FORM_ID } from './formId';
 import { PromoBox } from './PromoBox';
 import { submitKeepingChoices } from './submitKeepingChoices';
@@ -237,6 +239,12 @@ export function OrderSummary({ cart, addressId, quote, blocker, methods }: Order
         <p id={hintId} className="text-center text-xs text-subtle">
           {t(isOnlineMethod(method) ? 'placeHintOnline' : 'placeHint', {
             total: formatPoysha(totalPoysha, locale),
+          })}
+        </p>
+        <p className="text-center text-xs leading-relaxed text-subtle">
+          {t.rich('agree', {
+            terms: policyLink(ROUTES.terms),
+            refunds: policyLink(ROUTES.refunds),
           })}
         </p>
       </form>

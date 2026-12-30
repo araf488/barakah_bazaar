@@ -265,8 +265,17 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=
   own main picture, every other page the brand picture in `public/images/brand/`.
 - **Structured data** (`lib/seo/jsonLd.ts`) states only what the page states. The API gives no
   stock level, so no offer claims to be in stock, and a product without reviews has no rating.
-- `sitemap.xml` lists the home page and every published product in both languages, read from the
-  API at most hourly. `www.` answers with a permanent redirect to the address without it.
+- `sitemap.xml` lists the home page, every published product, and the contact and policy pages, in
+  both languages. Products are read from the API at most hourly. `www.` answers with a permanent
+  redirect to the address without it.
+
+## Policy and contact pages
+
+`/privacy`, `/terms`, `/refunds` and `/contact` take their words from `lib/policies/`, not from
+`messages/`: that file goes to the browser with every page, and these texts are long. Change both
+languages together and move `updatedOn`; a test compares their sections, lists and numbers. The
+shop's own details (phone, address, licence) are in `lib/policies/shopDetails.ts`, and one that is
+`null` is left off the page.
 
 ## Content-Security-Policy
 

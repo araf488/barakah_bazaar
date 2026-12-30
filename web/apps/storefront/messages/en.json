@@ -7,7 +7,8 @@
   },
   "shell": {
     "skipToContent": "Skip to content",
-    "homeLink": "Barakah Bazaar home"
+    "homeLink": "Barakah Bazaar home",
+    "newTab": "opens in a new tab"
   },
   "announcement": {
     "label": "Announcements",
@@ -59,7 +60,12 @@
     "cashOnDelivery": "Cash on delivery",
     "location": "Dhaka, Bangladesh",
     "copyright": "© {year} Barakah Bazaar. All rights reserved.",
-    "onlinePayment": "Online payment"
+    "onlinePayment": "Online payment",
+    "contact": "Contact us",
+    "policies": "Our policies",
+    "refunds": "Returns and refunds",
+    "terms": "Terms and conditions",
+    "privacy": "Privacy policy"
   },
   "product": {
     "fromPrice": "from {price}",
@@ -191,7 +197,8 @@
       "submit": "Create account",
       "pending": "Creating your account…",
       "haveAccount": "Already have an account?",
-      "signIn": "Sign in"
+      "signIn": "Sign in",
+      "agree": "By creating an account you accept our <terms>terms</terms> and <privacy>privacy policy</privacy>."
     },
     "verify": {
       "title": "Confirm your email",
@@ -520,7 +527,8 @@
     "placeOnline": "Place order and pay online",
     "online": "Pay online",
     "onlineHint": "Pay now on SSLCommerz's payment page, then come back here. SSLCommerz receives your name, contact details and address for this.",
-    "onlineRange": "Online payment is for orders from {min} to {max}."
+    "onlineRange": "Online payment is for orders from {min} to {max}.",
+    "agree": "By placing the order you accept our <terms>terms</terms> and <refunds>refund policy</refunds>."
   },
   "orders": {
     "title": "My orders",

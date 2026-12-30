@@ -40,6 +40,11 @@ describe('robots.txt', () => {
 });
 
 describe('sitemap.xml', () => {
+  const POLICIES = ['contact', 'refunds', 'terms', 'privacy'].flatMap((page) => [
+    `https://shop.example.test/bn/${page}`,
+    `https://shop.example.test/en/${page}`,
+  ]);
+
   it('lists the home page and every product in both languages, each naming the other', async () => {
     vi.mocked(fetchAllProductSlugs).mockResolvedValue(['ajwa-dates']);
 
@@ -53,12 +58,14 @@ describe('sitemap.xml', () => {
       en: 'https://shop.example.test/en/p/ajwa-dates',
       'x-default': 'https://shop.example.test/bn/p/ajwa-dates',
     };
-    await expect(sitemap()).resolves.toEqual([
+    const entries = await sitemap();
+    expect(entries.slice(0, 4)).toEqual([
       { url: 'https://shop.example.test/bn', alternates: { languages: home } },
       { url: 'https://shop.example.test/en', alternates: { languages: home } },
       { url: 'https://shop.example.test/bn/p/ajwa-dates', alternates: { languages: product } },
       { url: 'https://shop.example.test/en/p/ajwa-dates', alternates: { languages: product } },
     ]);
+    expect(entries.slice(4).map((entry) => entry.url)).toEqual(POLICIES);
   });
 
   it('still lists the home page when the catalog is empty or unreachable', async () => {
@@ -66,6 +73,7 @@ describe('sitemap.xml', () => {
     expect((await sitemap()).map((entry) => entry.url)).toEqual([
       'https://shop.example.test/bn',
       'https://shop.example.test/en',
+      ...POLICIES,
     ]);
   });
 });

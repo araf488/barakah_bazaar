@@ -36,6 +36,19 @@ describe('OrderSummary', () => {
     expect(placeButton()).toHaveAccessibleDescription('You pay ৳2,560.00 in cash when it arrives.');
   });
 
+  it('says what ordering accepts, with each policy opening beside the checkout', () => {
+    renderWithIntl(
+      <OrderSummary cart={CART} addressId="addr-1" quote={QUOTE} blocker={null} methods={CASH} />,
+    );
+
+    const terms = screen.getByRole('link', { name: 'terms (opens in a new tab)' });
+    expect(terms).toHaveAttribute('href', '/en/terms');
+    expect(terms).toHaveAttribute('target', '_blank');
+    expect(
+      screen.getByRole('link', { name: 'refund policy (opens in a new tab)' }),
+    ).toHaveAttribute('href', '/en/refunds');
+  });
+
   it('says delivery is free, or how much more makes it free', () => {
     const { unmount } = renderWithIntl(
       <OrderSummary

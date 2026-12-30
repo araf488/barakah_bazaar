@@ -107,6 +107,17 @@ describe('RegisterForm', () => {
     expect(screen.getByLabelText('Password')).toHaveAttribute('minlength', '12');
   });
 
+  it('says what signing up accepts, with each policy opening beside the form', () => {
+    renderWithIntl(<RegisterForm />);
+
+    const terms = screen.getByRole('link', { name: 'terms (opens in a new tab)' });
+    expect(terms).toHaveAttribute('href', '/en/terms');
+    expect(terms).toHaveAttribute('target', '_blank');
+    expect(
+      screen.getByRole('link', { name: 'privacy policy (opens in a new tab)' }),
+    ).toHaveAttribute('href', '/en/privacy');
+  });
+
   it('moves on to the emailed code once registered, with the email filled in', async () => {
     vi.mocked(actions.registerAction).mockResolvedValue({ status: 'sent', email: 'a@b.co' });
     renderWithIntl(<RegisterForm />);

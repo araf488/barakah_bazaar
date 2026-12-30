@@ -15,6 +15,10 @@ export const ROUTES = {
   resetPassword: '/reset-password',
   verifyEmail: '/verify-email',
   checkout: '/checkout',
+  privacy: '/privacy',
+  terms: '/terms',
+  refunds: '/refunds',
+  contact: '/contact',
   /** Where the API's payment return route sends the browser (PaymentConstants.ResultPath). */
   paymentResult: '/checkout/payment-result',
 } as const;
@@ -29,7 +33,11 @@ export type LivePage =
   | 'orders'
   | 'security'
   | 'reviews'
-  | 'checkout';
+  | 'checkout'
+  | 'privacy'
+  | 'terms'
+  | 'refunds'
+  | 'contact';
 
 /**
  * Which pages exist today. A link is rendered only when its destination does, so the shell never
@@ -47,6 +55,10 @@ export const LIVE_PAGES: Record<LivePage, boolean> = {
   security: true,
   reviews: true,
   checkout: true,
+  privacy: true,
+  terms: true,
+  refunds: true,
+  contact: true,
 };
 
 /** One of the shopper's orders: its history, items and the cancel button while allowed. */

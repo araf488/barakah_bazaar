@@ -18,8 +18,11 @@ const entriesFor = (path: string): MetadataRoute.Sitemap => {
   }));
 };
 
-/** The home page and every published product, in both languages. */
+/** The shop's own words about itself, which people look up by name. */
+const ABOUT_THE_SHOP = [ROUTES.contact, ROUTES.refunds, ROUTES.terms, ROUTES.privacy];
+
+/** The home page, every published product and the policy pages, in both languages. */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const slugs = await fetchAllProductSlugs();
-  return [ROUTES.home, ...slugs.map(productPath)].flatMap(entriesFor);
+  return [ROUTES.home, ...slugs.map(productPath), ...ABOUT_THE_SHOP].flatMap(entriesFor);
 }
