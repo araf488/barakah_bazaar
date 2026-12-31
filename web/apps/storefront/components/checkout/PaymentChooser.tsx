@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import type { PaymentMethod } from '../../lib/checkout/api';
 import type { OnlineAmountRange } from '../../lib/payments/api';
 import type { OrderPaymentChoice } from '../../lib/payments/methods';
-import { CASH_ON_DELIVERY } from '../../lib/payments/rules';
+import { CASH_ON_DELIVERY, isOnlineMethod } from '../../lib/payments/rules';
 import { PLACE_ORDER_FORM_ID } from './formId';
 
 /** Banknotes for cash, a phone for the bKash wallet, a card for the page that takes several ways. */
@@ -28,6 +28,16 @@ function OutsideRange({ range }: { range: OnlineAmountRange }) {
         min: formatPoysha(range.minPoysha, locale),
         max: formatPoysha(range.maxPoysha, locale),
       })}
+    </p>
+  );
+}
+
+/** Said while the online method is a test, so nobody takes it for a real payment. */
+function TestModeNotice() {
+  const t = useTranslations('checkout');
+  return (
+    <p className="rounded-xl bg-warm px-4 py-3 text-sm font-medium text-ink">
+      {t('onlineTestMode')}
     </p>
   );
 }
@@ -61,13 +71,15 @@ interface PaymentChooserProps extends OrderPaymentChoice {
  * the reason when only this order's total rules another out; otherwise each method is a radio
  * joined to the place-order form, cash first.
  */
-export function PaymentChooser({ methods, outsideRange, children }: PaymentChooserProps) {
+export function PaymentChooser({ methods, outsideRange, testMode, children }: PaymentChooserProps) {
   const t = useTranslations('checkout');
+  const notice = testMode && methods.some(isOnlineMethod) ? <TestModeNotice /> : null;
   const [only, ...others] = methods;
   if (others.length === 0) {
     return (
       <div className="space-y-2">
         {only ? <OnlyMethod method={only} /> : null}
+        {notice}
         {outsideRange ? <OutsideRange range={outsideRange} /> : null}
         {children}
       </div>
@@ -99,6 +111,7 @@ export function PaymentChooser({ methods, outsideRange, children }: PaymentChoos
           </label>
         );
       })}
+      {notice}
     </fieldset>
   );
 }

@@ -42,6 +42,35 @@ describe('PaymentChooser', () => {
     ).toBeInTheDocument();
   });
 
+  it.each([
+    ['beside cash', ['CASH_ON_DELIVERY', 'SSLCOMMERZ']],
+    ['on its own', ['SSLCOMMERZ']],
+  ] as const)('says that online payment is a test when it is offered %s', (_where, methods) => {
+    const { unmount } = renderWithIntl(
+      <PaymentChooser methods={methods} outsideRange={null} testMode />,
+    );
+    expect(
+      screen.getByText(
+        'This is a test payment page. No real money is taken, so do not enter your own card or wallet details.',
+      ),
+    ).toBeInTheDocument();
+    unmount();
+
+    renderWithIntl(<PaymentChooser methods={methods} outsideRange={null} testMode />, 'bn');
+    expect(screen.getByText(/^এটি পরীক্ষামূলক পেমেন্ট/)).toBeInTheDocument();
+  });
+
+  it('says nothing about a test for real payments, or for cash alone', () => {
+    const { unmount } = renderWithIntl(
+      <PaymentChooser methods={['CASH_ON_DELIVERY', 'SSLCOMMERZ']} outsideRange={null} />,
+    );
+    expect(screen.queryByText(/test payment/)).not.toBeInTheDocument();
+    unmount();
+
+    renderWithIntl(<PaymentChooser methods={['CASH_ON_DELIVERY']} outsideRange={null} testMode />);
+    expect(screen.queryByText(/test payment/)).not.toBeInTheDocument();
+  });
+
   it('offers each method as a radio joined to the place-order form, cash first', () => {
     renderWithIntl(<PaymentChooser methods={['CASH_ON_DELIVERY', 'BKASH']} outsideRange={null} />);
     const cash = screen.getByRole('radio', { name: /Cash on delivery/ });

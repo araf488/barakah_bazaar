@@ -623,6 +623,7 @@
     "online": "Pay online",
     "onlineHint": "Pay now on SSLCommerz's payment page, then come back here. SSLCommerz receives your name, contact details and address for this.",
     "onlineRange": "Online payment is for orders from {min} to {max}.",
+    "onlineTestMode": "This is a test payment page. No real money is taken, so do not enter your own card or wallet details.",
     "agree": "By placing the order you accept our <terms>terms</terms> and <refunds>refund policy</refunds>.",
     "guest": {
       "signInOffer": "Have an account? Sign in to use your saved addresses and promo codes.",

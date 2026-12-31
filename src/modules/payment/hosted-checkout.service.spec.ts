@@ -121,6 +121,7 @@ describe('HostedCheckoutService', () => {
   let authService: { resolveActiveUserId: jest.Mock };
   let logger: jest.Mocked<PinoLogger>;
   let provider: string;
+  let paymentUrl: string;
   let apiBase: string;
   let apiPrefix: string;
   let apiVersion: string;
@@ -135,6 +136,7 @@ describe('HostedCheckoutService', () => {
       authService as unknown as AuthService,
       createMockConfig({
         PAYMENT_PROVIDER: provider,
+        PAYMENT_API_URL: paymentUrl,
         API_PUBLIC_BASE_URL: apiBase,
         API_PREFIX: apiPrefix,
         API_VERSION: apiVersion,
@@ -223,6 +225,7 @@ describe('HostedCheckoutService', () => {
     };
     logger = createMockLogger();
     provider = 'bkash';
+    paymentUrl = 'https://securepay.sslcommerz.com';
     apiBase = 'https://api.barakahbazaar.com.bd';
     apiPrefix = 'api';
     apiVersion = 'v1';
@@ -253,6 +256,33 @@ describe('HostedCheckoutService', () => {
         },
       });
     });
+
+    it('says so when SSLCommerz runs on its test site, where no real money moves', () => {
+      provider = 'sslcommerz';
+      paymentUrl = 'https://sandbox.sslcommerz.com';
+      service = build();
+
+      expect(service.availableMethods()).toEqual({
+        ok: true,
+        data: {
+          methods: ['CASH_ON_DELIVERY', 'SSLCOMMERZ'],
+          onlineAmountRange: { minPoysha: 1_000, maxPoysha: 50_000_000 },
+          testMode: true,
+        },
+      });
+    });
+
+    it.each(['noop', 'bkash'])(
+      'never calls %s a test, whatever the address left behind',
+      (other) => {
+        provider = other;
+        paymentUrl = 'https://sandbox.sslcommerz.com';
+        service = build();
+
+        const answer = service.availableMethods();
+        expect(answer.ok && 'testMode' in answer.data).toBe(false);
+      },
+    );
 
     it('offers only cash on delivery under the noop gateway, which refuses every start', () => {
       provider = 'noop';

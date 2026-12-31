@@ -11,7 +11,7 @@ import { Money } from '../../common/money/money';
 import { BangladeshPhone } from '../../common/phone/bangladesh-phone';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { ServiceResponse, serviceFail, serviceOk } from '../../common/types/service-response';
-import { AppConfigService } from '../../config';
+import { AppConfigService, isSslcommerzSandbox } from '../../config';
 import {
   OrderStatus,
   PaymentMethod,
@@ -130,6 +130,7 @@ export class HostedCheckoutService {
               },
             }
           : {}),
+        ...(this.isTestMode(online) ? { testMode: true } : {}),
       });
     } catch (error) {
       this.logger.error(
@@ -652,6 +653,14 @@ export class HostedCheckoutService {
       redirectUrl: checkout.redirectUrl,
       expiresInSeconds: ATTEMPT_WINDOW_SECONDS,
     });
+  }
+
+  /** Whether paying this way moves no real money, which checkout has to say. */
+  private isTestMode(method: HostedPaymentMethod): boolean {
+    return (
+      method === PaymentMethod.SSLCOMMERZ &&
+      isSslcommerzSandbox(this.config.get('PAYMENT_API_URL', { infer: true }))
+    );
   }
 
   /** The online method the configured provider takes, or null when nothing online is on. */

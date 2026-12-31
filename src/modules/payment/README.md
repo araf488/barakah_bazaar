@@ -128,6 +128,8 @@ The customer pays on bKash's own page. Four routes take part.
 `{ methods: [...] }`: `CASH_ON_DELIVERY` always, plus the one method `PAYMENT_PROVIDER` takes: `BKASH`
 under `bkash`, `SSLCOMMERZ` under `sslcommerz`, none under `noop`. When that method has limits, as
 SSLCommerz does, `onlineAmountRange: { minPoysha, maxPoysha }` says which orders it takes.
+`testMode: true` is there only while `PAYMENT_API_URL` is the SSLCommerz sandbox, and checkout then
+says that no real money moves.
 
 `POST /orders` holds to the same list (`PaymentOptions` in the order module): a method that is not on,
 or a total outside its range, answers 409 and writes nothing, since an order nobody can pay would
@@ -530,7 +532,8 @@ would leave some to the sweep; raise it before the shop is that busy.
 ### Settings and the sandbox gate
 
 Production refuses to boot with `sandbox.sslcommerz.com` as `PAYMENT_API_URL`: a test card would mark
-a real order paid. Staging may use it.
+a real order paid. Staging may use it. `PAYMENT_SANDBOX_ALLOWED=true` lifts the refusal so paying can
+be tried on the live site before launch; beside `SEARCH_LISTING_ENABLED=true` it is refused again.
 
 **Sandbox gate.** The built app was run against SSLCommerz's sandbox on 2026-12-30, with its test
 cards, a local database and a public address for the two routes. What it settled:

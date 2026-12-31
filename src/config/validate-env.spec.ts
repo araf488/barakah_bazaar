@@ -661,6 +661,40 @@ describe('validateEnv', () => {
         },
       );
 
+      it('takes the sandbox in production once PAYMENT_SANDBOX_ALLOWED is true, before launch', () => {
+        const env = {
+          ...productionEnv,
+          ...sslcommerzProductionEnv,
+          PAYMENT_API_URL: 'https://sandbox.sslcommerz.com',
+          PAYMENT_SANDBOX_ALLOWED: 'true',
+        };
+
+        expect(issuesOf(env)).toBeUndefined();
+        expect(issuesOf({ ...env, SEARCH_LISTING_ENABLED: 'false' })).toBeUndefined();
+      });
+
+      it('refuses the sandbox again once search engines may list the shop', () => {
+        const env = {
+          ...productionEnv,
+          ...sslcommerzProductionEnv,
+          PAYMENT_SANDBOX_ALLOWED: 'true',
+          SEARCH_LISTING_ENABLED: 'true',
+        };
+
+        expect(issuesOf({ ...env, PAYMENT_API_URL: 'https://sandbox.sslcommerz.com' })).toEqual([
+          {
+            path: 'PAYMENT_API_URL',
+            message:
+              'PAYMENT_API_URL is the SSLCommerz sandbox, which must not be used once SEARCH_LISTING_ENABLED is true',
+          },
+        ]);
+        expect(issuesOf(env)).toBeUndefined();
+      });
+
+      it('keeps the sandbox refused by default', () => {
+        expect(validateEnv({}).PAYMENT_SANDBOX_ALLOWED).toBe(false);
+      });
+
       it('names the setting, rather than crashing, when the API URL is not a URL', () => {
         const env = { ...sslcommerzProductionEnv, PAYMENT_API_URL: 'sandbox' };
 

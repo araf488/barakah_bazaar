@@ -15,6 +15,8 @@ export interface PaymentMethods {
   methods: PaymentMethod[];
   /** Absent when the online method has no limits, or there is none. */
   onlineAmountRange?: OnlineAmountRange;
+  /** True while the online method runs on the provider's test site, where no real money moves. */
+  testMode?: boolean;
 }
 
 /** `CheckoutStartedDto`: the provider's payment page and how long the attempt stays open. */

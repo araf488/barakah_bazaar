@@ -2,7 +2,7 @@ import { ConfigService } from '@nestjs/config';
 import { Env } from './env.schema';
 
 export { Env } from './env.schema';
-export { envSchema } from './env.schema';
+export { envSchema, isSslcommerzSandbox } from './env.schema';
 export { validateEnv } from './validate-env';
 
 /**

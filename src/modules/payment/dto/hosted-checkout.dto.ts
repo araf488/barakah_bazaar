@@ -32,6 +32,13 @@ export class PaymentMethodsDto {
       'Absent when there is no limit, or no online method.',
   })
   onlineAmountRange?: OnlineAmountRangeDto;
+
+  @ApiPropertyOptional({
+    description:
+      "True while the online method runs on the provider's test site, where no real money moves. " +
+      'Absent otherwise.',
+  })
+  testMode?: boolean;
 }
 
 /** Said to a provider's server once its notification was genuine and has been acted on. */

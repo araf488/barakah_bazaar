@@ -10,6 +10,8 @@ export interface PaymentOffer {
   methods: readonly PaymentMethod[];
   /** The orders the online method takes; `null` when it has no limits, or there is none. */
   onlineRange: OnlineAmountRange | null;
+  /** Set while paying online is a test that moves no real money. */
+  testMode?: boolean;
 }
 
 /** What checkout offers when the API cannot say: cash, never a method that may refuse. */
@@ -26,7 +28,11 @@ export const getPaymentOffer = cache(async (): Promise<PaymentOffer> => {
   if (!result.ok || methods.length === 0) {
     return CASH_ONLY;
   }
-  return { methods, onlineRange: result.data.onlineAmountRange ?? null };
+  return {
+    methods,
+    onlineRange: result.data.onlineAmountRange ?? null,
+    ...(result.data.testMode ? { testMode: true } : {}),
+  };
 });
 
 /** What one order may be paid with. */
@@ -34,11 +40,13 @@ export interface OrderPaymentChoice {
   methods: readonly PaymentMethod[];
   /** Set when an online method is on but this order is too small or too large for it. */
   outsideRange: OnlineAmountRange | null;
+  /** Set while paying online is a test that moves no real money. */
+  testMode?: boolean;
 }
 
 /** The offer for an order of this total: cash alone when it is outside what the provider takes. */
 export const paymentChoiceFor = (
-  { methods, onlineRange }: PaymentOffer,
+  { methods, onlineRange, testMode }: PaymentOffer,
   totalPoysha: number,
 ): OrderPaymentChoice => {
   const outside =
@@ -46,5 +54,5 @@ export const paymentChoiceFor = (
     (totalPoysha < onlineRange.minPoysha || totalPoysha > onlineRange.maxPoysha);
   return outside
     ? { methods: CASH_ONLY.methods, outsideRange: onlineRange }
-    : { methods, outsideRange: null };
+    : { methods, outsideRange: null, ...(testMode ? { testMode } : {}) };
 };

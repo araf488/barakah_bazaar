@@ -121,6 +121,11 @@ const baseEnvSchema = z.object({
   PAYMENT_PROVIDER: z.enum(['noop', 'bkash', 'sslcommerz']).default('noop'),
   /** SSLCommerz: the host alone. bKash: the base URL with its version segment. */
   PAYMENT_API_URL: z.url().optional(),
+  /**
+   * Lets production run on the SSLCommerz sandbox, to try paying on the live site before launch.
+   * Off by default, and refused beside SEARCH_LISTING_ENABLED: a launched shop takes real money.
+   */
+  PAYMENT_SANDBOX_ALLOWED: boolFlag('false'),
   /** SSLCommerz store id and store password. Not the merchant panel's sign-in. */
   PAYMENT_STORE_ID: z.string().min(1).optional(),
   PAYMENT_STORE_PASSWORD: z.string().min(1).optional(),
@@ -326,11 +331,33 @@ const addIssue = (ctx: z.RefinementCtx, path: keyof BaseEnv, message: string): v
   ctx.addIssue({ code: 'custom', path: [path], message });
 };
 
-/** Never throws: a value that is no URL still reaches here, beside the issue already raised for it. */
-const isSslcommerzSandbox = (url: string | undefined): boolean =>
+/**
+ * Whether this address is SSLCommerz's test host, where no real money moves. Never throws: a value
+ * that is no URL still reaches here, beside the issue already raised for it.
+ */
+export const isSslcommerzSandbox = (url: string | undefined): boolean =>
   url !== undefined &&
   URL.canParse(url) &&
   new URL(url).hostname === EnvConstants.SslcommerzSandboxHost;
+
+/**
+ * A test card would confirm a real order, and real groceries would leave the hub unpaid. So
+ * production takes the sandbox only when told to, and never once the shop is open to search engines.
+ */
+const enforceSandboxRules = (env: BaseEnv, ctx: z.RefinementCtx): void => {
+  if (env.NODE_ENV !== 'production' || !isSslcommerzSandbox(env.PAYMENT_API_URL)) {
+    return;
+  }
+
+  if (!env.PAYMENT_SANDBOX_ALLOWED) {
+    addIssue(ctx, 'PAYMENT_API_URL', EnvValidationMessages.SslcommerzSandboxInProduction);
+    return;
+  }
+
+  if (env.SEARCH_LISTING_ENABLED) {
+    addIssue(ctx, 'PAYMENT_API_URL', EnvValidationMessages.SslcommerzSandboxAfterLaunch);
+  }
+};
 
 /**
  * Payment rules for a deployed environment with a real provider selected; the noop default
@@ -362,10 +389,7 @@ const enforcePaymentProviderRules = (env: BaseEnv, ctx: z.RefinementCtx): void =
     addIssue(ctx, 'PAYMENT_API_URL', EnvValidationMessages.PaymentApiUrlNotHttps);
   }
 
-  // A test card would confirm a real order, and real groceries would leave the hub unpaid.
-  if (env.NODE_ENV === 'production' && isSslcommerzSandbox(env.PAYMENT_API_URL)) {
-    addIssue(ctx, 'PAYMENT_API_URL', EnvValidationMessages.SslcommerzSandboxInProduction);
-  }
+  enforceSandboxRules(env, ctx);
 };
 
 /**

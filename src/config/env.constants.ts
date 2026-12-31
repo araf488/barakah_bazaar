@@ -45,9 +45,15 @@ export const EnvValidationMessages = {
   PaymentApiUrlNotHttps: 'PAYMENT_API_URL must begin with https:// in a deployed environment',
   /** Raised when a deployed environment selects a real payment provider with no credentials. */
   PaymentProviderNotConfigured: 'PAYMENT_PROVIDER is set but its credentials are not.',
-  /** Raised when production would take test payments as real ones. Staging may use the sandbox. */
+  /**
+   * Raised when production would take test payments as real ones without PAYMENT_SANDBOX_ALLOWED.
+   * Staging may use the sandbox.
+   */
   SslcommerzSandboxInProduction:
     'PAYMENT_API_URL is the SSLCommerz sandbox, which must not be used in production',
+  /** Raised when a shop open to search engines would still take test payments. */
+  SslcommerzSandboxAfterLaunch:
+    'PAYMENT_API_URL is the SSLCommerz sandbox, which must not be used once SEARCH_LISTING_ENABLED is true',
   /** Raised when a deployed environment sets only one of the two Supabase Storage keys. */
   SupabaseHalfConfigured:
     'SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set together, or both left unset',

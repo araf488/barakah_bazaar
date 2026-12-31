@@ -35,6 +35,15 @@ describe('getPaymentOffer', () => {
     });
   });
 
+  it('passes on that paying online is a test for now', async () => {
+    answer(['CASH_ON_DELIVERY', 'SSLCOMMERZ'], { onlineAmountRange: RANGE, testMode: true });
+    await expect(getPaymentOffer()).resolves.toEqual({
+      methods: ['CASH_ON_DELIVERY', 'SSLCOMMERZ'],
+      onlineRange: { minPoysha: 1_000, maxPoysha: 50_000_000 },
+      testMode: true,
+    });
+  });
+
   it('has no range when the online method has no limits', async () => {
     answer(['CASH_ON_DELIVERY', 'BKASH']);
     await expect(getPaymentOffer()).resolves.toEqual({
@@ -87,6 +96,16 @@ describe('paymentChoiceFor', () => {
       methods: ['CASH_ON_DELIVERY'],
       outsideRange: { minPoysha: 1_000, maxPoysha: 50_000_000 },
     });
+  });
+
+  it('keeps the test mark only while online payment is offered for the order', () => {
+    const offer = { ...OFFER, testMode: true };
+    expect(paymentChoiceFor(offer, 256_000)).toEqual({
+      methods: ['CASH_ON_DELIVERY', 'SSLCOMMERZ'],
+      outsideRange: null,
+      testMode: true,
+    });
+    expect(paymentChoiceFor(offer, 999)).not.toHaveProperty('testMode');
   });
 
   it('gives no reason when the shop takes no online payment at all', () => {

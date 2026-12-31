@@ -18,6 +18,13 @@ describe('guestPaymentChoice', () => {
     });
   });
 
+  it('keeps the test mark for a guest, who sees the same choice', () => {
+    expect(guestPaymentChoice({ ...BOTH, testMode: true }, 300_001)).toMatchObject({
+      methods: ['SSLCOMMERZ'],
+      testMode: true,
+    });
+  });
+
   it('offers paying online alone one poysha above it', () => {
     expect(guestPaymentChoice(BOTH, 300_001)).toMatchObject({
       methods: ['SSLCOMMERZ'],

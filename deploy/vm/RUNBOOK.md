@@ -120,6 +120,14 @@ systemctl list-timers barakah-db-backup.timer
 - **Mail to `support@barakahstore.org`** is received by Cloudflare Email Routing (Compute, Email
   Service, Email Routing) and forwarded to the shop's Gmail. Its MX, SPF and DKIM records are
   managed there; Brevo's records only send. Any other address at the domain is refused.
+- **Try online payment before launch:** in `app.env` set `PAYMENT_PROVIDER=sslcommerz`,
+  `PAYMENT_API_URL=https://sandbox.sslcommerz.com`, `PAYMENT_SANDBOX_ALLOWED=true`, the sandbox
+  store's `PAYMENT_STORE_ID` and `PAYMENT_STORE_PASSWORD`, and `PAYMENT_FALLBACK_EMAIL`, then restart
+  the app as above. Anyone can then mark an order paid with a test card, so **do not send out an
+  order paid online while this is on**. Checkout tells shoppers it is a test.
+- **Launch day, end the payment test first:** set the live store's id and password with
+  `PAYMENT_API_URL=https://securepay.sslcommerz.com`, or `PAYMENT_PROVIDER=noop`, and
+  `PAYMENT_SANDBOX_ALLOWED=false`. Otherwise the app refuses to start in the next step.
 - **Launch day, open the shop to search engines:** set `SEARCH_LISTING_ENABLED=true` in `app.env`
   and restart the app as above. Check that `https://barakahstore.org/robots.txt` now ends with a
   `Sitemap:` line, then submit that sitemap in Google Search Console. Until then the shop works
