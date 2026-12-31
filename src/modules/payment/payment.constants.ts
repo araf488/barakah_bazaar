@@ -78,6 +78,8 @@ export const PaymentConstants = {
   ResultPath: 'checkout/payment-result',
   /** Route, under the API prefix, that starts an online payment. `:id` is the order. */
   StartRoute: 'orders/:id/payments',
+  /** The same for an order placed without an account. The body says which, and proves it. */
+  GuestStartRoute: 'guest-orders/payments',
   /** Route, under the API prefix, bKash sends the customer's browser back to. */
   BkashCallbackRoute: 'payments/bkash/callback',
   /** Public route, under the API prefix, listing the payment methods checkout may offer. */

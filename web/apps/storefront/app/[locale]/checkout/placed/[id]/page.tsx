@@ -14,7 +14,6 @@ import { getOrder } from '../../../../../lib/checkout/getOrder';
 import { parsePaymentErrorKey } from '../../../../../lib/payments/errors';
 import { payOfferFor } from '../../../../../lib/payments/payOffer';
 import { isOnlineMethod, owesCash } from '../../../../../lib/payments/rules';
-import { homeFilterHref } from '../../../../../lib/homeFilter';
 import { orderPath, orderPlacedPath, ROUTES } from '../../../../../lib/routes';
 
 export const dynamic = 'force-dynamic';
@@ -130,7 +129,7 @@ export default async function OrderPlacedPage({ params, searchParams }: Props) {
       </section>
       <div className="flex flex-wrap items-center justify-center gap-3">
         <Link
-          href={homeFilterHref({ kind: 'all' })}
+          href={ROUTES.products}
           className="inline-flex min-h-12 items-center rounded-2xl bg-brand px-8 font-semibold text-white shadow-lg shadow-brand/20 transition hover:bg-brand-light active:scale-[0.98]"
         >
           {t('checkout.placed.continue')}

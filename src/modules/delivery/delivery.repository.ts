@@ -122,6 +122,19 @@ export class DeliveryRepository {
     }
   }
 
+  /** The zones that set fees today, in the admin's order; null when they cannot be read. */
+  async findActiveZones(): Promise<DeliveryZone[] | null> {
+    try {
+      return await this.prisma.deliveryZone.findMany({
+        where: { isActive: true },
+        orderBy: [{ sortOrder: 'asc' }, { nameEn: 'asc' }],
+      });
+    } catch (error) {
+      this.logger.error({ err: error }, 'Exception occurred in DeliveryRepository.findActiveZones');
+      return null;
+    }
+  }
+
   /** Creates a zone with its rules and its audit row, all or nothing. */
   async createZone(
     data: ZoneWriteData,

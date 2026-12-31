@@ -6,8 +6,11 @@ import {
   fetchAllProductSlugs,
   fetchTopCategories,
   findCategoryBySlug,
+  findCategoryTrail,
+  flattenCategories,
+  getCategoryBySlug,
   getProductBySlug,
-  listNewestProducts,
+  listProducts,
   searchProducts,
 } from '../catalog';
 
@@ -94,7 +97,7 @@ describe('searchProducts', () => {
   });
 });
 
-describe('listNewestProducts', () => {
+describe('listProducts', () => {
   beforeEach(() => vi.stubEnv('WEB_INTERNAL_API_BASE_URL', 'http://api.internal/api/v1'));
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -109,7 +112,7 @@ describe('listNewestProducts', () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse(page([product()])));
     vi.stubGlobal('fetch', fetchMock);
 
-    const result = await listNewestProducts({ limit: 8 });
+    const result = await listProducts({ limit: 8 });
 
     const url = requested(fetchMock);
     expect(url.origin + url.pathname).toBe('http://api.internal/api/v1/catalog/products');
@@ -122,7 +125,7 @@ describe('listNewestProducts', () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse(page([])));
     vi.stubGlobal('fetch', fetchMock);
 
-    await listNewestProducts({ limit: 8, categorySlug: 'doi', perishableOnly: true });
+    await listProducts({ limit: 8, categorySlug: 'doi', perishableOnly: true });
 
     expect(Object.fromEntries(requested(fetchMock).searchParams)).toEqual({
       sort: 'newest',
@@ -132,11 +135,35 @@ describe('listNewestProducts', () => {
     });
   });
 
+  it('passes the order and the page through, leaving the first page unsaid', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(page([])));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await listProducts({ limit: 24, sort: 'price_asc', page: 1 });
+    await listProducts({ limit: 24, sort: 'price_desc', page: 3 });
+
+    expect(fetchMock.mock.calls.map(([url]: unknown[]) => url)).toEqual([
+      'http://api.internal/api/v1/catalog/products?sort=price_asc&limit=24',
+      'http://api.internal/api/v1/catalog/products?sort=price_desc&limit=24&page=3',
+    ]);
+  });
+
+  it('searches without keeping the answer, since anyone can invent the words', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(page([])));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await listProducts({ limit: 24, sort: 'relevance', search: 'দই & co' });
+
+    expect(requested(fetchMock).searchParams.get('search')).toBe('দই & co');
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ cache: 'no-store' });
+    expect(fetchMock.mock.calls[0]?.[1]).not.toHaveProperty('next');
+  });
+
   it('reports failure as a value, so the page shows its error state', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({}, 500)));
 
-    await expect(listNewestProducts({ limit: 8 })).resolves.toEqual({ ok: false });
+    await expect(listProducts({ limit: 8 })).resolves.toEqual({ ok: false });
     expect(console.error).toHaveBeenCalled();
   });
 });
@@ -206,6 +233,52 @@ describe('findCategoryBySlug', () => {
 
   it('finds nothing for an unknown slug', () => {
     expect(findCategoryBySlug(tree, 'nope')).toBeUndefined();
+  });
+});
+
+describe('category trails', () => {
+  const mishti = category({ id: 'm', slug: 'mishti' });
+  const doi = category({ id: 'b', slug: 'doi', children: [mishti] });
+  const dairy = category({ id: 'a', slug: 'dairy', children: [doi] });
+  const tree = [dairy, category({ id: 'c', slug: 'dates' })];
+
+  it('leads from the top down to the category', () => {
+    expect(findCategoryTrail(tree, 'mishti').map((node) => node.id)).toEqual(['a', 'b', 'm']);
+    expect(findCategoryTrail(tree, 'nope')).toEqual([]);
+  });
+
+  it('lists every category once, each followed by the ones beneath it', () => {
+    expect(flattenCategories(tree).map((node) => node.id)).toEqual(['a', 'b', 'm', 'c']);
+  });
+
+  describe('getCategoryBySlug', () => {
+    beforeEach(() => vi.stubEnv('WEB_INTERNAL_API_BASE_URL', 'http://api.internal/api/v1'));
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+    });
+
+    it('returns the category with the ones above it', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(tree)));
+      await expect(getCategoryBySlug('doi')).resolves.toEqual({
+        ok: true,
+        category: doi,
+        ancestors: [dairy],
+      });
+    });
+
+    it('says a category is not there only when the tree was read', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(tree)));
+      await expect(getCategoryBySlug('nope')).resolves.toEqual({ ok: false, notFound: true });
+    });
+
+    it('does not call an outage a missing page', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({}, 503)));
+      await expect(getCategoryBySlug('doi')).resolves.toEqual({ ok: false, notFound: false });
+      expect(error).toHaveBeenCalledTimes(1);
+    });
   });
 });
 

@@ -57,6 +57,29 @@ describe('addToCartAction as a guest', () => {
     expect(cartApi.add).not.toHaveBeenCalled();
   });
 
+  it('goes on to checkout after "Buy now", with the line in the cart', async () => {
+    await expect(
+      addToCartAction(
+        IDLE,
+        form({ slug: 'ajwa', variantId: 'v1', quantity: '1', next: 'checkout' }),
+      ),
+    ).rejects.toThrow('NEXT_REDIRECT');
+
+    expect(redirect).toHaveBeenCalledWith({ href: '/checkout', locale: 'bn' });
+    expect(guestLines()).toEqual([{ s: 'ajwa', v: 'v1', q: 1 }]);
+  });
+
+  it('stays on the page when "Buy now" could not add the line, or asks for somewhere else', async () => {
+    const refused = { slug: 'ajwa', variantId: 'v1', quantity: '0', next: 'checkout' };
+    await expect(addToCartAction(IDLE, form(refused))).resolves.toMatchObject({ status: 'error' });
+    const elsewhere = { ...refused, quantity: '1', next: 'https://evil.example' };
+    await expect(addToCartAction(IDLE, form(elsewhere))).resolves.toMatchObject({
+      status: 'added',
+    });
+
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
   it('refuses a 21st product with a reason', async () => {
     jar.current = fakeJar({
       bb_device: 'd',

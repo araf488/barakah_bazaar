@@ -2,7 +2,14 @@
 
 import { Eye, EyeOff } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { type InputHTMLAttributes, type ReactNode, useId, useState } from 'react';
+import {
+  type InputHTMLAttributes,
+  type ReactNode,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { useFormStatus } from 'react-dom';
 
 import type { AuthFormState } from '../../lib/auth/actions';
@@ -23,6 +30,22 @@ type InputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'valu
   trailing?: ReactNode;
 };
 
+/**
+ * Takes over what was typed while the page was still waking up. React keeps such text on screen
+ * but does not always hear of it, and then wipes it when the next field is typed in.
+ */
+const useEarlyTyping = (value: string, onValueChange: (value: string) => void) => {
+  const input = useRef<HTMLInputElement>(null);
+  const known = useRef({ value, onValueChange });
+  useLayoutEffect(() => {
+    const typed = input.current?.value ?? '';
+    if (typed !== known.current.value) {
+      known.current.onValueChange(typed);
+    }
+  }, []);
+  return input;
+};
+
 /** A labelled input. Its hint and the form's error are wired up with aria-describedby. */
 export function TextField({
   label,
@@ -32,9 +55,10 @@ export function TextField({
   errorId,
   hint,
   trailing,
-  ...input
+  ...attributes
 }: InputProps) {
   const id = useId();
+  const input = useEarlyTyping(value, onValueChange);
   const hintId = `${id}-hint`;
   const describedBy = [hint ? hintId : null, invalid && errorId ? errorId : null]
     .filter(Boolean)
@@ -47,13 +71,14 @@ export function TextField({
       </label>
       <div className="relative">
         <input
+          ref={input}
           id={id}
           value={value}
           onChange={(event) => onValueChange(event.target.value)}
           aria-invalid={invalid || undefined}
           aria-describedby={describedBy || undefined}
           className={`${INPUT} ${trailing ? 'pr-12' : ''}`}
-          {...input}
+          {...attributes}
         />
         {trailing}
       </div>

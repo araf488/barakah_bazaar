@@ -5,22 +5,15 @@ import { address } from '../../../../test/address';
 import { serverCart } from '../../../../test/cart';
 import { quote, slot } from '../../../../test/checkout';
 
-const REDIRECTED = new Error('NEXT_REDIRECT');
-
 vi.mock('next-intl/server', () => ({
   setRequestLocale: vi.fn(),
   getTranslations: vi.fn(async () => (key: string) => `t:${key}`),
-}));
-vi.mock('../../../../i18n/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../../i18n/navigation')>()),
-  redirect: vi.fn(() => {
-    throw REDIRECTED;
-  }),
 }));
 vi.mock('../../../../lib/auth/session', () => ({ getCurrentUser: vi.fn() }));
 vi.mock('../../../../lib/checkout/getCheckout', () => ({ getCheckout: vi.fn() }));
 vi.mock('../../../../lib/checkout/actions', () => ({}));
 vi.mock('../../../../lib/account/actions', () => ({}));
+vi.mock('../../../../lib/guest/actions', () => ({}));
 vi.mock('../../../../lib/payments/methods', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../../lib/payments/methods')>()),
   getPaymentOffer: vi.fn(),
@@ -29,7 +22,7 @@ vi.mock('../../../../lib/payments/methods', async (importOriginal) => ({
 const { default: CheckoutPage } = await import('../page');
 const { getCurrentUser } = await import('../../../../lib/auth/session');
 const { getCheckout } = await import('../../../../lib/checkout/getCheckout');
-const { redirect } = await import('../../../../i18n/navigation');
+const { GuestCheckout } = await import('../../../../components/checkout/guest/GuestCheckout');
 const { OrderSummary } = await import('../../../../components/checkout/OrderSummary');
 const { AddressChooser } = await import('../../../../components/checkout/AddressChooser');
 const { SlotPicker } = await import('../../../../components/checkout/SlotPicker');
@@ -40,7 +33,13 @@ const { emptyCart, fromServerCart } = await import('../../../../lib/cart/view');
 
 type AnyElement = ReactElement<{ children?: ReactNode; [prop: string]: unknown }>;
 /** The page's own async server pieces, rendered so the test sees what they return. */
-const SERVER_PARTS = new Set(['Step', 'AddressStep', 'DeliveryTimeStep', 'EmptyCheckout']);
+const SERVER_PARTS = new Set([
+  'Step',
+  'AddressStep',
+  'DeliveryTimeStep',
+  'DeliveryNote',
+  'EmptyCheckout',
+]);
 
 const elementsOf = async (node: ReactNode): Promise<AnyElement[]> => {
   if (Array.isArray(node)) return (await Promise.all(node.map(elementsOf))).flat();
@@ -79,13 +78,16 @@ beforeEach(() => {
 });
 
 describe('checkout page', () => {
-  it('sends a visitor who is not signed in to sign in, and back here after', async () => {
+  it.each([
+    [{}, false],
+    [{ edit: 'details' }, true],
+    [{ edit: 'other' }, false],
+  ])('gives somebody who is not signed in the guest checkout (%o)', async (search, editing) => {
     vi.mocked(getCurrentUser).mockResolvedValue(null);
-    await expect(render()).rejects.toBe(REDIRECTED);
-    expect(redirect).toHaveBeenCalledWith({
-      href: { pathname: '/sign-in', query: { next: '/checkout' } },
-      locale: 'en',
-    });
+    const [page] = await render(search);
+    expect(page?.type).toBe(GuestCheckout);
+    expect(page?.props).toEqual({ editing });
+    expect(getCheckout).not.toHaveBeenCalled();
   });
 
   it('loads the checkout for the address in the link', async () => {

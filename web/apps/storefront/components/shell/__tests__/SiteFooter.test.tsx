@@ -34,7 +34,7 @@ describe('SiteFooter', () => {
         .getAllByRole('link')
         .map((a) => [a.textContent, a.getAttribute('href')]),
     ).toEqual([
-      ['Track your order', '/en/account/orders'],
+      ['Track your order', '/en/track-order'],
       ['My account', '/en/account'],
       ['Contact us', '/en/contact'],
     ]);
@@ -80,7 +80,7 @@ describe('SiteFooter', () => {
   });
 
   it('shows only the help links whose pages exist', () => {
-    setLivePages(['orders']);
+    setLivePages(['trackOrder']);
     renderWithIntl(<SiteFooter categories={[]} takesOnline={false} />);
 
     expect(

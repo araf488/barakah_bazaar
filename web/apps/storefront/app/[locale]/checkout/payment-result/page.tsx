@@ -7,6 +7,8 @@ import type { StorefrontLocale } from '../../../../i18n/messages';
 import { Link, redirect } from '../../../../i18n/navigation';
 import { getCurrentUser } from '../../../../lib/auth/session';
 import type { Order } from '../../../../lib/checkout/api';
+import type { GuestOrder } from '../../../../lib/guest/api';
+import { findGuestOrder, lastOrderProof } from '../../../../lib/guest/findOrder';
 import { findOrderByNumber } from '../../../../lib/payments/findOrder';
 import {
   type PaymentOutcome,
@@ -31,6 +33,27 @@ export async function generateMetadata({ params }: Props) {
     robots: { index: false, follow: false },
   };
 }
+
+/** An order of the signed-in shopper, or the one this browser placed without an account. */
+type AnyOrder = Order | GuestOrder;
+
+/** Where the shopper sees this order, or all of theirs when we could not tell which it was. */
+const pageOf = (order: AnyOrder | null): string => {
+  if (!order) {
+    return ROUTES.orders;
+  }
+  return 'id' in order ? orderPath(order.id) : ROUTES.trackOrder;
+};
+
+/** The order just paid for, when it is the one this browser placed without an account. */
+const guestOrderOf = async ({ orderNumber }: PaymentResultParams): Promise<GuestOrder | null> => {
+  const proof = await lastOrderProof();
+  if (!proof || proof.orderNumber !== orderNumber) {
+    return null;
+  }
+  const found = await findGuestOrder(proof);
+  return found.ok ? found.order : null;
+};
 
 /** How the page reads: the outcome, or `late` for money that came once the rider had set out with a cash order. */
 type ResultView = PaymentOutcome | 'late';
@@ -60,7 +83,7 @@ const selfPath = ({ orderNumber, outcome }: PaymentResultParams): string =>
 /** The outcomes that brought no money in. */
 type NothingPaid = Extract<PaymentOutcome, 'failed' | 'cancelled'>;
 
-const isNothingPaid = (outcome: PaymentOutcome): outcome is NothingPaid =>
+const isNothingPaid = (outcome: ResultView): outcome is NothingPaid =>
   outcome === 'failed' || outcome === 'cancelled';
 
 /**
@@ -69,23 +92,26 @@ const isNothingPaid = (outcome: PaymentOutcome): outcome is NothingPaid =>
  */
 const retryOffer = async (
   outcome: PaymentOutcome,
-  order: Order | null,
+  order: AnyOrder | null,
 ): Promise<PayOffer | null> => (order && isNothingPaid(outcome) ? payOfferFor(order) : null);
 
 /**
  * A cash order that nothing was paid for, yet has money going back, was paid too late. "The payment did
  * not go through" would be untrue: the shopper's card was charged.
  */
-const viewOf = (outcome: PaymentOutcome, order: Order | null): ResultView =>
+const viewOf = (outcome: PaymentOutcome, order: AnyOrder | null): ResultView =>
   order && isNothingPaid(outcome) && owesCash(order) && refundOnItsWay(order) ? 'late' : outcome;
 
 /**
  * What to say about it. A paid order whose payment is still being checked does not move on yet, and a
  * cash order nothing was paid for is the cash order it was.
  */
-const bodyOf = (view: ResultView, order: Order | null) => {
-  if (order && (view === 'failed' || view === 'cancelled') && owesCash(order)) {
+const bodyOf = (view: ResultView, order: AnyOrder | null, guest: boolean) => {
+  if (order && isNothingPaid(view) && owesCash(order)) {
     return `${view}.cashBody` as const;
+  }
+  if (guest && isNothingPaid(view)) {
+    return `${view}.guestBody` as const;
   }
   return view === 'paid' && order?.paymentHeld ? 'paid.checking' : (`${view}.body` as const);
 };
@@ -100,7 +126,8 @@ export default async function PaymentResultPage({ params, searchParams }: Props)
   const appLocale = locale as StorefrontLocale;
   setRequestLocale(appLocale);
   const result = parsePaymentResult(await searchParams);
-  if (!(await getCurrentUser())) {
+  const guestOrder = await guestOrderOf(result);
+  if (!guestOrder && !(await getCurrentUser())) {
     redirect({
       href: { pathname: ROUTES.signIn, query: { next: selfPath(result) } },
       locale: appLocale,
@@ -108,7 +135,7 @@ export default async function PaymentResultPage({ params, searchParams }: Props)
     return null;
   }
   const [order, t] = await Promise.all([
-    result.orderNumber ? findOrderByNumber(result.orderNumber) : Promise.resolve(null),
+    guestOrder ?? (result.orderNumber ? findOrderByNumber(result.orderNumber) : null),
     getTranslations('payment.result'),
   ]);
   const offer = await retryOffer(result.outcome, order);
@@ -128,16 +155,20 @@ export default async function PaymentResultPage({ params, searchParams }: Props)
             </span>
           </p>
         ) : null}
-        <p className="text-ink">{t(bodyOf(view, order))}</p>
+        <p className="text-ink">{t(bodyOf(view, order, guestOrder !== null))}</p>
       </div>
       {order ? <RefundNotice refund={refundOnItsWay(order)} /> : null}
       {order ? (
-        <OnlinePayPanel orderId={order.id} totalPoysha={order.totalPoysha} offer={offer} />
+        <OnlinePayPanel
+          orderId={'id' in order ? order.id : null}
+          totalPoysha={order.totalPoysha}
+          offer={offer}
+        />
       ) : (
         <p className="rounded-2xl bg-warm px-4 py-3 text-sm text-ink">{t('noOrder')}</p>
       )}
       <div className="text-center">
-        <Link href={order ? orderPath(order.id) : ROUTES.orders} className={LINK_BUTTON}>
+        <Link href={pageOf(order)} className={LINK_BUTTON}>
           {order ? t('seeOrder') : t('allOrders')}
         </Link>
       </div>

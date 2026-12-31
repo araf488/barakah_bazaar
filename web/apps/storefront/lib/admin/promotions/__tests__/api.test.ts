@@ -39,6 +39,7 @@ const INPUT = {
   usageLimit: null,
   perCustomerLimit: null,
   isActive: true,
+  isPublic: false,
 } as const;
 
 describe('reads', () => {

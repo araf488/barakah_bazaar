@@ -103,4 +103,14 @@ describe('account page', () => {
     const link = tree.find((el) => el.props.href === '/account/reviews');
     expect(link?.props.children).toBe('t:account.reviewsLink');
   });
+
+  it('leads to the saved products', async () => {
+    vi.mocked(getCurrentUser).mockResolvedValue(USER);
+    vi.mocked(getAddressBook).mockResolvedValue({ ok: true, addresses: [] });
+
+    const tree = elementsOf(await AccountPage(params));
+
+    const link = tree.find((el) => el.props.href === '/account/wishlist');
+    expect(link?.props.children).toBe('t:account.wishlistLink');
+  });
 });

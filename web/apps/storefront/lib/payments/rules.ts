@@ -12,6 +12,10 @@ export const isOnlineMethod = (method: PaymentMethod): boolean => ONLINE_METHODS
 export const isKnownMethod = (method: PaymentMethod): boolean =>
   method === CASH_ON_DELIVERY || isOnlineMethod(method);
 
+/** The method chosen before the shopper touches anything: cash wherever it is offered. */
+export const usualMethod = (offered: readonly PaymentMethod[]): PaymentMethod =>
+  offered.includes(CASH_ON_DELIVERY) ? CASH_ON_DELIVERY : (offered[0] ?? CASH_ON_DELIVERY);
+
 /** The payment form's `intent` that moves the order to cash on delivery instead of paying. */
 export const SWITCH_TO_COD_INTENT = 'cod';
 

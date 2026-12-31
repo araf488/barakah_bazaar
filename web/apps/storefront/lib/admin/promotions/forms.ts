@@ -171,6 +171,7 @@ export const parsePromotionForm = (form: FormData): Parsed<PromotionInput> => {
       ...extras.value,
       ...dates.value,
       isActive: form.get('isActive') === 'on',
+      isPublic: form.get('isPublic') === 'on',
     },
   };
 };

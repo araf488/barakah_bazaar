@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Order } from '../../../../../lib/checkout/api';
 import { order } from '../../../../../test/checkout';
+import { guestOrder } from '../../../../../test/guest';
 
 const REDIRECTED = new Error('NEXT_REDIRECT');
 
@@ -18,6 +19,11 @@ vi.mock('../../../../../i18n/navigation', async (importOriginal) => ({
 }));
 vi.mock('../../../../../lib/auth/session', () => ({ getCurrentUser: vi.fn() }));
 vi.mock('../../../../../lib/payments/findOrder', () => ({ findOrderByNumber: vi.fn() }));
+vi.mock('../../../../../lib/guest/findOrder', () => ({
+  findGuestOrder: vi.fn(),
+  lastOrderProof: vi.fn(),
+}));
+vi.mock('../../../../../lib/guest/actions', () => ({}));
 vi.mock('../../../../../lib/payments/actions', () => ({}));
 vi.mock('../../../../../lib/payments/methods', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../../../lib/payments/methods')>()),
@@ -28,6 +34,7 @@ const { default: PaymentResultPage } = await import('../page');
 const { getCurrentUser } = await import('../../../../../lib/auth/session');
 const { getPaymentOffer } = await import('../../../../../lib/payments/methods');
 const { findOrderByNumber } = await import('../../../../../lib/payments/findOrder');
+const { findGuestOrder, lastOrderProof } = await import('../../../../../lib/guest/findOrder');
 const { redirect } = await import('../../../../../i18n/navigation');
 const { OnlinePayPanel } = await import('../../../../../components/payments/OnlinePayPanel');
 
@@ -59,6 +66,7 @@ const panelOf = (tree: AnyElement[]) => tree.find((el) => el.type === OnlinePayP
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(getCurrentUser).mockResolvedValue(USER);
+  vi.mocked(lastOrderProof).mockResolvedValue(null);
   vi.mocked(findOrderByNumber).mockResolvedValue(WAITING);
   vi.mocked(getPaymentOffer).mockResolvedValue({
     methods: ['CASH_ON_DELIVERY', 'SSLCOMMERZ'],
@@ -185,5 +193,47 @@ describe('payment result page', () => {
     tree = await render({ outcome: 'failed' });
     expect(findOrderByNumber).not.toHaveBeenCalled();
     expect(textOf(tree)).toContain('t:noOrder');
+  });
+
+  describe('for an order placed without an account', () => {
+    const PROOF = { orderNumber: 'BB-9', phone: '01712345678' };
+    const UNPAID = guestOrder({ orderNumber: 'BB-9', paymentMethod: 'SSLCOMMERZ' });
+    const linkOf = (tree: AnyElement[]) =>
+      tree.map((el) => el.props.href).find((href) => typeof href === 'string');
+
+    beforeEach(() => {
+      vi.mocked(getCurrentUser).mockResolvedValue(null);
+      vi.mocked(lastOrderProof).mockResolvedValue(PROOF);
+      vi.mocked(findGuestOrder).mockResolvedValue({ ok: true, order: UNPAID, proof: PROOF });
+    });
+
+    it('shows the one this browser remembers, without asking anybody to sign in', async () => {
+      const tree = await render({ order: 'BB-9', outcome: 'paid' });
+
+      expect(redirect).not.toHaveBeenCalled();
+      expect(findGuestOrder).toHaveBeenCalledWith(PROOF);
+      expect(textOf(tree)).toContain('t:paid.heading');
+      expect(linkOf(tree)).toBe('/track-order');
+    });
+
+    it.each(['failed', 'cancelled'] as const)(
+      'offers another try after a %s payment, and never cash, which a guest cannot switch to',
+      async (outcome) => {
+        const tree = await render({ order: 'BB-9', outcome });
+
+        expect(textOf(tree)).toContain(`t:${outcome}.guestBody`);
+        expect(panelOf(tree)).toMatchObject({ orderId: null, offer: 'waiting' });
+      },
+    );
+
+    it('asks to sign in when the payment is for some other order', async () => {
+      await expect(render({ order: 'BB-10', outcome: 'paid' })).rejects.toBe(REDIRECTED);
+      expect(findGuestOrder).not.toHaveBeenCalled();
+    });
+
+    it('asks to sign in when the remembered order cannot be read', async () => {
+      vi.mocked(findGuestOrder).mockResolvedValue({ ok: false, error: 'unavailable' });
+      await expect(render({ order: 'BB-9', outcome: 'paid' })).rejects.toBe(REDIRECTED);
+    });
   });
 });

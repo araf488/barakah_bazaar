@@ -47,6 +47,7 @@ const PROMOTION_INPUT = {
   usageLimit: null,
   perCustomerLimit: null,
   isActive: false,
+  isPublic: false,
 };
 
 beforeEach(() => {

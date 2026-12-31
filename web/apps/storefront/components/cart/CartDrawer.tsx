@@ -9,7 +9,6 @@ import { Link } from '../../i18n/navigation';
 import { OPEN_CART_EVENT } from '../../lib/cartEvents';
 import type { CartView } from '../../lib/cart/view';
 import type { DeliveryContext } from '../../lib/checkout/deliveryContext';
-import { homeFilterHref } from '../../lib/homeFilter';
 import { ROUTES } from '../../lib/routes';
 import { CartLine } from './CartLine';
 
@@ -80,26 +79,28 @@ function CartSummary({ cart, delivery, onNavigate }: SummaryProps) {
         </div>
       </dl>
       <FreeDeliveryNudge delivery={delivery} />
+      <Link
+        href={ROUTES.checkout}
+        onClick={onNavigate}
+        className="flex min-h-12 items-center justify-center rounded-2xl bg-brand px-6 font-semibold text-white transition hover:bg-brand-light active:scale-[0.98]"
+      >
+        {t('checkout')}
+      </Link>
       {cart.mode === 'guest' ? (
-        <>
-          <Link
-            href={{ pathname: ROUTES.signIn, query: { next: ROUTES.checkout } }}
-            onClick={onNavigate}
-            className="flex min-h-12 items-center justify-center rounded-2xl bg-brand px-6 font-semibold text-white transition hover:bg-brand-light active:scale-[0.98]"
-          >
-            {t('guestCheckout')}
-          </Link>
-          <p className="text-center text-xs text-subtle">{t('guestNote')}</p>
-        </>
-      ) : (
-        <Link
-          href={ROUTES.checkout}
-          onClick={onNavigate}
-          className="flex min-h-12 items-center justify-center rounded-2xl bg-brand px-6 font-semibold text-white transition hover:bg-brand-light active:scale-[0.98]"
-        >
-          {t('checkout')}
-        </Link>
-      )}
+        <p className="text-center text-xs leading-relaxed text-subtle">
+          {t.rich('guestNote', {
+            signIn: (chunks) => (
+              <Link
+                href={{ pathname: ROUTES.signIn, query: { next: ROUTES.checkout } }}
+                onClick={onNavigate}
+                className="inline-flex min-h-11 items-center font-semibold text-brand underline underline-offset-4"
+              >
+                {chunks}
+              </Link>
+            ),
+          })}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -121,7 +122,7 @@ function CartBody({ cart, delivery, onNavigate }: SummaryProps) {
         <ShoppingBag aria-hidden="true" size={40} className="text-border" />
         <p className="text-sm text-subtle">{t('empty')}</p>
         <Link
-          href={homeFilterHref({ kind: 'all' })}
+          href={ROUTES.products}
           onClick={onNavigate}
           className="inline-flex min-h-11 items-center rounded-full border-2 border-brand px-6 text-sm font-semibold text-brand transition hover:bg-brand hover:text-white active:scale-95"
         >

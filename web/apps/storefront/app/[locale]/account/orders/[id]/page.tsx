@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 
 import { CancelOrder } from '../../../../../components/orders/CancelOrder';
+import { OrderAgain } from '../../../../../components/orders/OrderAgain';
 import { OrderItems, OrderTotals } from '../../../../../components/orders/OrderContents';
 import { OrderStatusBadge } from '../../../../../components/orders/OrderStatusBadge';
 import { OrderTimeline } from '../../../../../components/orders/OrderTimeline';
@@ -150,6 +151,7 @@ export default async function OrderPage({ params }: Props) {
                 {t('detail.reviewItems')}
               </Link>
             ) : null}
+            <OrderAgain orderId={order.id} lineCount={order.items.length} />
           </section>
           <DeliveryCard order={order} />
           <PaymentCard order={order} />

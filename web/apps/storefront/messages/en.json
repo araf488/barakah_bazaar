@@ -20,6 +20,7 @@
     "cod": "Cash on delivery across our delivery areas"
   },
   "header": {
+    "offers": "Offers",
     "signIn": "Sign in",
     "join": "Join free",
     "categoryNav": "Shop by category",
@@ -27,7 +28,8 @@
     "freshDaily": "Fresh daily",
     "switchLocale": "Switch to Bangla",
     "deliveringTo": "Delivering to {place}",
-    "deliveringToLabel": "Delivering to {place}. Manage addresses"
+    "deliveringToLabel": "Delivering to {place}. Manage addresses",
+    "allProducts": "All products"
   },
   "search": {
     "open": "Search products",
@@ -47,7 +49,8 @@
       "doi": "Mishti doi",
       "rosmalai": "Rosmalai",
       "cashew": "Cashews"
-    }
+    },
+    "seeAll": "{count, plural, one {See the result on its own page} other {See all # results}}"
   },
   "footer": {
     "about": "Bangladesh's halal-first destination for everyday groceries, fresh food, and health and beauty.",
@@ -68,38 +71,36 @@
     "privacy": "Privacy policy"
   },
   "product": {
-    "fromPrice": "from {price}",
+    "fromPrice": "<small>from</small> {price}",
     "rating": "Rated {average} out of 5 from {count, plural, one {# review} other {# reviews}}",
     "storage": {
       "CHILLED": "Chilled",
       "FROZEN": "Frozen",
       "AMBIENT": "Perishable"
-    }
+    },
+    "usualPrice": "Usual price",
+    "saving": "{percent}% off",
+    "savingUpTo": "Up to {percent}% off",
+    "soldOut": "Sold out"
   },
   "home": {
+    "seeAll": "See all <hidden>{name}</hidden>",
     "hero": {
       "eyebrow": "Halal · Wholesome · Home-delivered",
       "title": "Halal groceries,<br></br><accent>delivered</accent> to your door.",
       "body": "Dates and dry fruits, doi and rosmalai, seasonal fruit and everyday groceries, brought to your doorstep.",
-      "search": "Search the bazaar",
+      "action": "See all products",
       "imageAlt": "Vegetables and green bananas piled high at a market stall",
       "cardTitle": "Perishables travel chilled",
       "cardBody": "Cold-chain delivery slots for doi, rosmalai and fruit"
     },
     "categories": {
-      "eyebrow": "Browse by category",
-      "title": "Everything halal,<br></br><accent>all in one place.</accent>"
+      "title": "Shop by category"
     },
     "products": {
-      "eyebrow": "Newest in the bazaar",
       "title": "New arrivals",
-      "filters": "Filter new arrivals",
-      "all": "All",
-      "fresh": "Fresh daily",
-      "loading": "Loading products…",
-      "empty": "Nothing in this category yet.",
+      "listName": "products",
       "emptyAll": "No products are listed yet. Please check back soon.",
-      "showAll": "Show all new arrivals",
       "error": "Products could not be loaded right now. Please refresh the page in a moment."
     },
     "facts": {
@@ -117,12 +118,73 @@
       "doiEyebrow": "Kept chilled",
       "doiTitle": "Doi and<br></br><accent>rosmalai</accent>",
       "doiBody": "Kept cold from our shelf to your door.",
-      "doiAction": "Search doi",
+      "doiAction": "See doi",
       "datesEyebrow": "By the pack or by weight",
       "datesTitle": "Dates, nuts and<br></br><accent>dry fruits</accent>",
       "datesBody": "Ajwa, Medjool and more, for everyday snacking and Ramadan.",
-      "datesAction": "Search dates"
+      "datesAction": "See dates",
+      "doiTerm": "Doi",
+      "datesTerm": "Dates"
     }
+  },
+  "offers": {
+    "title": "Offers",
+    "description": "Products at a reduced price right now, and the promo codes anyone can use at Barakah Bazaar.",
+    "listName": "offers",
+    "codesTitle": "Promo codes",
+    "codesHint": "Copy a code and enter it at checkout.",
+    "percent": "{percent}% off",
+    "percentCapped": "{percent}% off, up to {amount}",
+    "amount": "{amount} off",
+    "freeDelivery": "Free delivery",
+    "minimum": "When your products come to {amount} or more",
+    "ends": "Until {date}",
+    "perCustomer": "{count, plural, one {Once per customer} other {# times per customer}}",
+    "copy": "Copy",
+    "copied": "Copied",
+    "failed": "Could not copy",
+    "copyLabel": "code {code}"
+  },
+  "listing": {
+    "allProducts": "All products",
+    "allShort": "All",
+    "offersShort": "Offers",
+    "allDescription": "Dates, dry fruits, doi, rosmalai, seasonal fruit and everyday halal groceries in one list, with prices and home delivery.",
+    "categoryDescription": "{name} at Barakah Bazaar: see what is in the bazaar, compare prices and order for home delivery.",
+    "pageTitle": "{name}, page {page, number}",
+    "categories": "Categories",
+    "subcategories": "Narrow it down",
+    "controls": "Sort and filter",
+    "sort": "Sort by",
+    "sorts": {
+      "newest": "Newest first",
+      "price_asc": "Price: low to high",
+      "price_desc": "Price: high to low",
+      "relevance": "Best match"
+    },
+    "freshOnly": "Fresh items only",
+    "apply": "Apply",
+    "results": "Products",
+    "range": "Showing {from, number} to {to, number} of {total, plural, one {# product} other {# products}}",
+    "pagesLabel": "Pages",
+    "previous": "Previous",
+    "next": "Next",
+    "pageOf": "Page {page, number} of {total, number}",
+    "pastTheEnd": "There are no more products after the last page.",
+    "firstPage": "Go to the first page",
+    "emptyFresh": "No fresh items here right now.",
+    "showEverything": "Show everything here",
+    "emptyCategory": "Nothing in this category yet.",
+    "seeAll": "See all products",
+    "emptyOffers": "Nothing is reduced right now.",
+    "emptyShop": "No products are listed yet. Please check back soon.",
+    "error": "Products could not be loaded right now. Please try again in a moment.",
+    "retry": "Try again",
+    "searchTitle": "Results for “{term}”",
+    "searchShort": "Search",
+    "searchField": "Search products",
+    "searchAction": "Search",
+    "emptySearch": "No products match “{term}”. Try a shorter word or another spelling."
   },
   "pdp": {
     "breadcrumb": "You are here",
@@ -145,7 +207,26 @@
     "relatedTitle": "More from {category}",
     "relatedFallback": "You might also like",
     "error": "This product could not be loaded right now. Please refresh the page in a moment.",
-    "titleSuffix": "Barakah Bazaar"
+    "titleSuffix": "Barakah Bazaar",
+    "soldOut": "Sold out",
+    "facts": {
+      "title": "Delivery, payment and returns",
+      "delivery": "Delivery {fee}",
+      "deliveryFrom": "Delivery from {fee}",
+      "byArea": "By area",
+      "free": "Free",
+      "freeFrom": "Free from {amount}",
+      "payEither": "Pay the rider in cash, or online when you order.",
+      "payCash": "Pay the rider in cash when it arrives.",
+      "problem": "Damaged, spoiled or wrong? Tell us within 3 days and we replace it or give your money back.",
+      "problemFresh": "Damaged, spoiled or wrong? Tell us within 24 hours and we replace it or give your money back.",
+      "policy": "Returns and refunds"
+    },
+    "share": {
+      "idle": "Share",
+      "copied": "Link copied",
+      "failed": "Could not share"
+    }
   },
   "notFound": {
     "title": "We couldn't find that page",
@@ -268,7 +349,7 @@
     "close": "Close cart",
     "count": "{count, plural, one {# item} other {# items}}",
     "empty": "Your cart is empty.",
-    "emptyAction": "Browse new arrivals",
+    "emptyAction": "Browse products",
     "loadError": "Your cart could not be loaded right now. Please try again in a moment.",
     "decrease": "One fewer {name}",
     "increase": "One more {name}",
@@ -276,15 +357,14 @@
     "quantity": "Quantity",
     "each": "{price} each",
     "priceChanged": "Price changed since you added it",
-    "onlyLeft": "Only {count} left",
+    "onlyLeft": "{count, plural, =0 {Sold out} other {Only # left}}",
     "unavailableLine": "No longer available",
     "priceNotice": "Some prices changed since you added them. You pay the current price.",
     "stockNotice": "Some items have less stock than you asked for. Lower the quantity to check out.",
     "subtotal": "Subtotal",
     "delivery": "Delivery",
     "deliveryAtCheckout": "Calculated at checkout",
-    "guestCheckout": "Sign in to check out",
-    "guestNote": "Your cart moves to your account when you sign in.",
+    "guestNote": "You can order without an account, or <signIn>sign in</signIn> first.",
     "add": "Add to cart",
     "adding": "Adding…",
     "added": "Added to your cart",
@@ -302,12 +382,16 @@
     "checkout": "Check out",
     "freeDeliveryShortfall": "Add {amount} more for free delivery to {place}.",
     "freeDelivery": "Free delivery to {place}.",
-    "free": "Free"
+    "free": "Free",
+    "buyNow": "Buy now",
+    "soldOut": "Sold out.",
+    "soldOutHint": "This size is not available right now."
   },
   "nav": {
     "label": "Main menu",
     "search": "Search",
-    "cart": "Cart"
+    "cart": "Cart",
+    "products": "Products"
   },
   "account": {
     "title": "My account",
@@ -325,7 +409,10 @@
     "securityLink": "Manage security",
     "reviews": "Reviews",
     "reviewsHint": "Review the products from your delivered orders, and see the reviews you have written.",
-    "reviewsLink": "My reviews"
+    "reviewsLink": "My reviews",
+    "wishlist": "Saved products",
+    "wishlistHint": "Products you kept for later.",
+    "wishlistLink": "See the list"
   },
   "security": {
     "title": "Sign-in and security",
@@ -471,6 +558,7 @@
     "delivery": "Delivery",
     "deliveryFree": "Free",
     "deliveryUnknown": "Not available",
+    "deliveryAfterAddress": "Once we have an address",
     "discount": "Promo {code}",
     "discountTotal": "Discount",
     "total": "Total",
@@ -507,7 +595,14 @@
       "unavailable": "We could not reach the shop just now. Please try again in a moment.",
       "failed": "That did not work. Please try again.",
       "onlineUnavailable": "Online payment is not available right now. Choose cash on delivery.",
-      "onlineAmount": "The total of this order cannot be paid online. Choose cash on delivery."
+      "onlineAmount": "The total of this order cannot be paid online. Choose cash on delivery.",
+      "itemGone": "Something in your cart is no longer sold. Remove it and try again.",
+      "tooManyCashOrders": "This number already has 2 cash orders on the way. Pay this one online, or wait until one arrives.",
+      "cashTooLarge": "This order is too large for cash without an account. Sign in to order it, or take something out of your cart.",
+      "totalChanged": "A price or the delivery charge has changed. Look at the new total, then order again.",
+      "noDetails": "Fill in the delivery details first.",
+      "detailsRefused": "Something in the delivery details is not right. Press Change and check the place and the number.",
+      "tooFast": "Too many tries in a short time. Please wait a minute and try again."
     },
     "placed": {
       "title": "Order placed",
@@ -528,7 +623,22 @@
     "online": "Pay online",
     "onlineHint": "Pay now on SSLCommerz's payment page, then come back here. SSLCommerz receives your name, contact details and address for this.",
     "onlineRange": "Online payment is for orders from {min} to {max}.",
-    "agree": "By placing the order you accept our <terms>terms</terms> and <refunds>refund policy</refunds>."
+    "agree": "By placing the order you accept our <terms>terms</terms> and <refunds>refund policy</refunds>.",
+    "guest": {
+      "signInOffer": "Have an account? Sign in to use your saved addresses and promo codes.",
+      "signIn": "Sign in",
+      "intro": "No account needed. Tell us who takes the order and where to bring it.",
+      "email": "Email (optional)",
+      "emailHint": "We send news of your order here.",
+      "emailInvalid": "That email address does not look right. Check it, or leave it empty.",
+      "save": "Continue",
+      "saving": "Saving…",
+      "change": "Change",
+      "promo": "Have a promo code? <signIn>Sign in</signIn> to use it.",
+      "detailsFirst": "Fill in the delivery details first. Then you see the delivery charge and can order.",
+      "weCall": "We will call your number to confirm the order before we pack it.",
+      "cashLimit": "Without an account, cash on delivery is for orders up to {max}."
+    }
   },
   "orders": {
     "title": "My orders",
@@ -618,7 +728,23 @@
       "upcoming": "still to come",
       "stopped": "stopped here"
     },
-    "loading": "Loading your orders"
+    "loading": "Loading your orders",
+    "again": {
+      "action": "Order again",
+      "pending": "Adding to your cart…",
+      "hint": "Puts these products in your cart at today's price. You check out as usual.",
+      "done": "These products are in your cart.",
+      "partly": "The rest is in your cart. This is what we could not add in full:",
+      "nothing": "None of these products can be bought right now.",
+      "none": "{name}: not available now",
+      "fewer": "{name}: {got} of {wanted} in your cart",
+      "openCart": "Open cart",
+      "errors": {
+        "gone": "This order could not be found.",
+        "signedOut": "Sign in again to order these products.",
+        "failed": "That did not work. Please try again."
+      }
+    }
   },
   "payment": {
     "page": {
@@ -633,7 +759,8 @@
       "paying": "Opening the payment page…",
       "switch": "Pay in cash on delivery instead",
       "switching": "Switching…",
-      "switched": "Done. You will pay in cash when the order arrives."
+      "switched": "Done. You will pay in cash when the order arrives.",
+      "guestBody": "We hold your items for about 30 minutes. If the payment does not come through by then, the order is cancelled and you owe nothing."
     },
     "paidOnline": "Paid {total} online.",
     "errors": {
@@ -670,12 +797,14 @@
       "failed": {
         "heading": "The payment did not go through",
         "body": "If any money was taken, we will find it and either count it towards this order or send it back. If your order is still waiting, you can try again or pay in cash on delivery.",
-        "cashBody": "Your order has not changed: it is on its usual way to you, and you pay in cash when it arrives. If any money was taken, we will find it and either count it towards this order or send it back."
+        "cashBody": "Your order has not changed: it is on its usual way to you, and you pay in cash when it arrives. If any money was taken, we will find it and either count it towards this order or send it back.",
+        "guestBody": "If any money was taken, we will find it and either count it towards this order or send it back. If your order is still waiting, you can try again."
       },
       "cancelled": {
         "heading": "You cancelled the payment",
         "body": "Your order is still waiting. You can try again or pay in cash on delivery.",
-        "cashBody": "Your order has not changed: it is on its usual way to you, and you pay in cash when it arrives."
+        "cashBody": "Your order has not changed: it is on its usual way to you, and you pay in cash when it arrives.",
+        "guestBody": "Your order is still waiting for a short while. You can try again."
       },
       "order": "Order",
       "seeOrder": "See your order",
@@ -691,6 +820,11 @@
       "cancelled": "This order is cancelled, so we are sending your money back to the card or account you paid from.",
       "other": "We are sending this money back to the card or account you paid from.",
       "wait": "It can take several days. This message stays here until the money has gone back."
+    },
+    "guestErrors": {
+      "tooManyAttempts": "This order has had too many payment attempts today. Please contact us and we will sort it out.",
+      "onlineUnavailable": "Online payment is not available right now. Please try again soon, or contact us.",
+      "amountNotTaken": "Online payment does not take an order of this amount. Please contact us."
     }
   },
   "reviews": {
@@ -769,6 +903,53 @@
         "tooMany": "Too many attempts. Please wait a minute and try again.",
         "failed": "We could not send your review just now. Please try again in a moment."
       }
+    }
+  },
+  "wishlist": {
+    "save": "Save",
+    "saved": "Saved",
+    "saving": "Saving…",
+    "saveLabel": "{name} for later",
+    "errors": {
+      "gone": "This product is no longer available.",
+      "full": "Your list holds 100 products. Remove one to save another.",
+      "failed": "That did not work. Please try again."
+    },
+    "title": "Saved products",
+    "intro": "Products you kept for later, at today's price.",
+    "back": "Back to account",
+    "empty": "You have not saved anything yet. Press the heart on a product to keep it here.",
+    "loadError": "Your saved products could not be loaded just now.",
+    "retry": "Try again",
+    "browse": "Browse products",
+    "remove": "Remove",
+    "removing": "Removing…",
+    "removeLabel": "{name} from your list"
+  },
+  "track": {
+    "title": "Track your order",
+    "intro": "Enter the order number and the phone number you ordered with.",
+    "number": "Order number",
+    "numberHint": "It starts with BB, for example BB-20261231-000042.",
+    "phone": "Mobile number",
+    "phoneHint": "The number you gave when you ordered.",
+    "submit": "Show my order",
+    "submitting": "Looking…",
+    "haveAccount": "Ordered while signed in?",
+    "myOrders": "See my orders",
+    "placedHeading": "Thank you. Your order is placed.",
+    "keepNumber": "Keep this number. With it and your phone number you can see on this page where your order is, any time.",
+    "weCall": "We will call your number soon to confirm the order. You pay {total} in cash when it arrives.",
+    "changeIt": "Want to change or cancel it?",
+    "contact": "Contact us",
+    "continue": "Continue shopping",
+    "another": "Look up another order",
+    "errors": {
+      "numberInvalid": "Check the order number. It looks like BB-20261231-000042.",
+      "phoneInvalid": "Enter a Bangladeshi mobile number, such as 01712345678.",
+      "notFound": "No order without an account has this number and phone. Check both. If you were signed in when you ordered, look under your orders.",
+      "tooFast": "Too many tries in a short time. Please wait a minute and try again.",
+      "unavailable": "We could not reach the shop just now. Please try again in a moment."
     }
   }
 }

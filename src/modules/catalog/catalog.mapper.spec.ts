@@ -84,20 +84,20 @@ describe('CatalogMapper', () => {
         ],
       });
 
-      const item = CatalogMapper.toProductListItem(product);
+      const item = CatalogMapper.toProductListItem(product, null);
 
       expect(item.fromPricePoysha).toBe(49500);
       expect(Number.isInteger(item.fromPricePoysha)).toBe(true);
     });
 
     it('formats the from-price for display', () => {
-      const item = CatalogMapper.toProductListItem(productFixture());
+      const item = CatalogMapper.toProductListItem(productFixture(), null);
 
       expect(item.fromPriceFormatted).toContain('950.00');
     });
 
     it('falls back to zero when no variant is active', () => {
-      const item = CatalogMapper.toProductListItem(productFixture({ variants: [] }));
+      const item = CatalogMapper.toProductListItem(productFixture({ variants: [] }), null);
 
       expect(item.fromPricePoysha).toBe(0);
     });
@@ -110,14 +110,14 @@ describe('CatalogMapper', () => {
         ],
       });
 
-      expect(CatalogMapper.toProductListItem(product).primaryImage?.url).toBe(
+      expect(CatalogMapper.toProductListItem(product, null).primaryImage?.url).toBe(
         'https://cdn/primary.jpg',
       );
     });
 
     it('reports a null primary image when the product has none', () => {
       expect(
-        CatalogMapper.toProductListItem(productFixture({ images: [] })).primaryImage,
+        CatalogMapper.toProductListItem(productFixture({ images: [] }), null).primaryImage,
       ).toBeNull();
     });
 
@@ -129,7 +129,7 @@ describe('CatalogMapper', () => {
         maxDeliveryDistanceKm: 12,
       });
 
-      expect(CatalogMapper.toProductListItem(product).handling).toEqual({
+      expect(CatalogMapper.toProductListItem(product, null).handling).toEqual({
         isPerishable: true,
         storageType: StorageType.CHILLED,
         shelfLifeHours: 48,
@@ -140,7 +140,7 @@ describe('CatalogMapper', () => {
 
   describe('toProductDetail', () => {
     it('includes the category slug and descriptions', () => {
-      const detail = CatalogMapper.toProductDetail(productFixture());
+      const detail = CatalogMapper.toProductDetail(productFixture(), null);
 
       expect(detail.categorySlug).toBe('dry-fruits');
       expect(detail.descriptionEn).toBe('Hand-picked California almonds.');
@@ -154,6 +154,7 @@ describe('CatalogMapper', () => {
             variantFixture({ id: 'v2', sku: 'ALM-500' }),
           ],
         }),
+        null,
       );
 
       expect(detail.variants.map((variant) => variant.sku)).toEqual(['ALM-250', 'ALM-500']);
@@ -162,6 +163,7 @@ describe('CatalogMapper', () => {
     it('converts every variant price to an integer, never a float', () => {
       const detail = CatalogMapper.toProductDetail(
         productFixture({ variants: [variantFixture({ pricePoysha: 123456789n })] }),
+        null,
       );
 
       expect(detail.variants[0].pricePoysha).toBe(123456789);
@@ -170,6 +172,7 @@ describe('CatalogMapper', () => {
     it('maps a null compare-at price to null rather than zero', () => {
       const detail = CatalogMapper.toProductDetail(
         productFixture({ variants: [variantFixture({ compareAtPricePoysha: null })] }),
+        null,
       );
 
       expect(detail.variants[0].compareAtPricePoysha).toBeNull();
@@ -178,33 +181,96 @@ describe('CatalogMapper', () => {
     it('maps a present compare-at price', () => {
       const detail = CatalogMapper.toProductDetail(
         productFixture({ variants: [variantFixture({ compareAtPricePoysha: 110000n })] }),
+        null,
       );
 
       expect(detail.variants[0].compareAtPricePoysha).toBe(110000);
     });
 
     it('produces a JSON-serializable payload with no BigInt left in it', () => {
-      const detail = CatalogMapper.toProductDetail(productFixture());
+      const detail = CatalogMapper.toProductDetail(productFixture(), null);
 
       expect(() => JSON.stringify(detail)).not.toThrow();
     });
   });
 
-  describe('cheapestVariantPrice', () => {
-    it('returns the lowest price regardless of arrival order', () => {
-      const product = productFixture({
-        variants: [
-          variantFixture({ id: 'a', pricePoysha: 30000n }),
-          variantFixture({ id: 'b', pricePoysha: 10000n }),
-          variantFixture({ id: 'c', pricePoysha: 20000n }),
-        ],
+  describe('discounts', () => {
+    const sizes = (...prices: [price: bigint, usual: bigint | null][]) =>
+      productFixture({
+        variants: prices.map(([pricePoysha, compareAtPricePoysha], index) =>
+          variantFixture({ id: `v${index}`, pricePoysha, compareAtPricePoysha }),
+        ),
       });
 
-      expect(CatalogMapper.cheapestVariantPrice(product)).toBe(10000n);
+    it('shows the usual price of the size the "from" price is of, and what it saves', () => {
+      const item = CatalogMapper.toProductListItem(sizes([95000n, null], [40000n, 50000n]), null);
+
+      expect(item).toMatchObject({
+        fromPricePoysha: 40000,
+        fromCompareAtPricePoysha: 50000,
+        topSavingPercent: 20,
+        sizeCount: 2,
+      });
     });
 
-    it('returns zero when there are no variants', () => {
-      expect(CatalogMapper.cheapestVariantPrice(productFixture({ variants: [] }))).toBe(0n);
+    it('strikes nothing out when only a dearer size is reduced, but still counts its saving', () => {
+      const item = CatalogMapper.toProductListItem(sizes([40000n, null], [75000n, 100000n]), null);
+
+      expect(item.fromCompareAtPricePoysha).toBeNull();
+      expect(item.topSavingPercent).toBe(25);
+    });
+
+    it('rounds a saving down, so a card never promises more than the price gives', () => {
+      expect(
+        CatalogMapper.toProductListItem(sizes([100000n, 120000n]), null).topSavingPercent,
+      ).toBe(16);
+    });
+
+    it.each([
+      ['no usual price', null],
+      ['the same usual price', 95000n],
+      ['a lower usual price', 90000n],
+      ['less than one percent off', 95100n],
+    ])('claims no saving for %s', (_case, usual) => {
+      expect(CatalogMapper.toProductListItem(sizes([95000n, usual]), null)).toMatchObject({
+        fromCompareAtPricePoysha: null,
+        topSavingPercent: null,
+      });
+    });
+
+    it('prices a product with no size on sale at zero rather than breaking the grid', () => {
+      expect(
+        CatalogMapper.toProductListItem(productFixture({ variants: [] }), new Set()),
+      ).toMatchObject({ fromPricePoysha: 0, sizeCount: 0, inStock: false, topSavingPercent: null });
+    });
+  });
+
+  describe('stock', () => {
+    const product = productFixture({
+      variants: [variantFixture({ id: 'small' }), variantFixture({ id: 'large' })],
+    });
+
+    it('is in stock while one size can be bought, and says which', () => {
+      const detail = CatalogMapper.toProductDetail(product, new Set(['large']));
+
+      expect(detail.inStock).toBe(true);
+      expect(detail.variants.map(({ id, inStock }) => [id, inStock])).toEqual([
+        ['small', false],
+        ['large', true],
+      ]);
+    });
+
+    it('is out of stock once no size can be bought', () => {
+      expect(CatalogMapper.toProductListItem(product, new Set()).inStock).toBe(false);
+    });
+
+    it('is offered when stock could not be read: the cart checks again', () => {
+      const detail = CatalogMapper.toProductDetail(product, null);
+      expect([detail.inStock, ...detail.variants.map(({ inStock }) => inStock)]).toEqual([
+        true,
+        true,
+        true,
+      ]);
     });
   });
 });

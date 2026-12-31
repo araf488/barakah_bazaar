@@ -18,6 +18,8 @@ import { DeliveryService } from '../delivery/delivery.service';
 import { PromotionService } from '../promotion/promotion.service';
 import { NotificationService } from '../notification/notification.service';
 import { CheckoutSources } from './checkout-sources';
+import { OrderAnnouncer } from './order-announcer';
+import { OrderPlacement } from './order-placement';
 import { PaymentOptions } from './payment-options';
 import { OrderRepository, StockShortfall } from './order.repository';
 import { OrderService } from './order.service';
@@ -59,7 +61,9 @@ const cart = (items: unknown[] = [cartLine()]) => ({ id: 'cart-1', items });
 
 const order = (overrides = {}) => ({
   id: 'ord-1',
-  userId: 'user-1',
+  userId: 'user-1' as string | null,
+  guestEmail: null,
+  guestLanguage: null,
   orderNumber: 'BB-20260830-000001',
   status: OrderStatus.PLACED,
   paymentMethod: PaymentMethod.CASH_ON_DELIVERY,
@@ -157,18 +161,27 @@ describe('OrderService', () => {
       }),
     };
 
+    const orders = repository as unknown as OrderRepository;
+    const sources = new CheckoutSources(
+      cartRepository as unknown as CartRepository,
+      addressRepository as unknown as AddressRepository,
+      inventoryRepository as unknown as InventoryRepository,
+      paymentOptions as unknown as PaymentOptions,
+    );
+    const announcer = new OrderAnnouncer(notifications as unknown as NotificationService, logger);
     service = new OrderService(
-      repository as unknown as OrderRepository,
-      new CheckoutSources(
-        cartRepository as unknown as CartRepository,
-        addressRepository as unknown as AddressRepository,
-        inventoryRepository as unknown as InventoryRepository,
-        paymentOptions as unknown as PaymentOptions,
-      ),
+      orders,
+      sources,
       authService as unknown as AuthService,
-      notifications as unknown as NotificationService,
-      delivery as unknown as DeliveryService,
-      promotions as unknown as PromotionService,
+      announcer,
+      new OrderPlacement(
+        orders,
+        sources,
+        delivery as unknown as DeliveryService,
+        promotions as unknown as PromotionService,
+        announcer,
+        logger,
+      ),
       logger,
     );
   });
@@ -394,6 +407,81 @@ describe('OrderService', () => {
 
       expect(result.ok).toBe(true);
       expect(repository.transition).toHaveBeenCalledWith('ord-1', from, to, 'user-1', null);
+    });
+
+    describe('confirming a cash order placed without an account', () => {
+      const confirm = { status: OrderStatus.CONFIRMED };
+
+      beforeEach(() => {
+        repository.findById.mockResolvedValue(order({ userId: null }));
+      });
+
+      it.each([undefined, false])(
+        'refuses while staff have not said they called (%s)',
+        async (calledCustomer) => {
+          await expect(
+            service.transitionOrder(staff, 'ord-1', { ...confirm, calledCustomer }),
+          ).resolves.toEqual({
+            ok: false,
+            status: HttpStatus.CONFLICT,
+            message:
+              'This order was placed without an account. Call the customer first, then confirm it.',
+          });
+          expect(repository.transition).not.toHaveBeenCalled();
+        },
+      );
+
+      it.each([
+        [undefined, 'Confirmed with the customer by phone.'],
+        ['Wants it before noon.', 'Confirmed with the customer by phone. Wants it before noon.'],
+      ])('confirms it after a call, and writes that down (note: %s)', async (note, written) => {
+        const result = await service.transitionOrder(staff, 'ord-1', {
+          ...confirm,
+          note,
+          calledCustomer: true,
+        });
+
+        expect(result.ok).toBe(true);
+        expect(repository.transition).toHaveBeenCalledWith(
+          'ord-1',
+          'PLACED',
+          'CONFIRMED',
+          'user-1',
+          written,
+        );
+      });
+
+      it('needs no call to cancel it', async () => {
+        const result = await service.transitionOrder(staff, 'ord-1', {
+          status: OrderStatus.CANCELLED,
+          note: 'Nobody answers.',
+        });
+
+        expect(result.ok).toBe(true);
+        expect(repository.transition.mock.calls[0][4]).toBe('Nobody answers.');
+      });
+
+      it('says nothing about a call on an account’s order', async () => {
+        repository.findById.mockResolvedValue(order());
+
+        await service.transitionOrder(staff, 'ord-1', { ...confirm, calledCustomer: true });
+
+        expect(repository.transition.mock.calls[0][4]).toBeNull();
+      });
+    });
+
+    it('tells staff an order came from a guest, and where to write to them', async () => {
+      repository.findById.mockResolvedValue(
+        order({ userId: null, guestEmail: 'guest@example.com' }),
+      );
+
+      await expect(service.getOrderForStaff('ord-1')).resolves.toMatchObject({
+        data: { isGuest: true, guestEmail: 'guest@example.com' },
+      });
+      repository.findById.mockResolvedValue(order());
+      await expect(service.getOrderForStaff('ord-1')).resolves.toMatchObject({
+        data: { isGuest: false, guestEmail: null },
+      });
     });
 
     describe('confirming an order paid online (M-13)', () => {
@@ -1136,6 +1224,8 @@ describe('OrderService', () => {
 
       expect(notifications.notifyOrderStatus).toHaveBeenCalledWith(OrderStatus.PLACED, {
         userId: 'user-1',
+        guestEmail: null,
+        guestLanguage: null,
         phone: '+8801712345678',
         orderId: 'ord-1',
         orderNumber: 'BB-20260830-000001',

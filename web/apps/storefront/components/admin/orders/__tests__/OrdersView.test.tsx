@@ -149,4 +149,23 @@ describe('OrdersView', () => {
       '/admin/orders?status=PLACED',
     );
   });
+
+  it('marks the orders whose customer has to be called first, and no others', () => {
+    renderWithIntl(
+      <OrdersView
+        query={{ page: 1 }}
+        result={page([
+          staffOrder({ id: 'a', orderNumber: 'BB-A', isGuest: true }),
+          staffOrder({ id: 'b', orderNumber: 'BB-B', isGuest: true, status: 'CONFIRMED' }),
+          staffOrder({ id: 'c', orderNumber: 'BB-C' }),
+        ])}
+      />,
+    );
+    const pills = ['BB-A', 'BB-B', 'BB-C'].map(
+      (number) =>
+        within(screen.getByRole('link', { name: new RegExp(number) })).queryAllByText('Call first')
+          .length,
+    );
+    expect(pills).toEqual([1, 0, 0]);
+  });
 });

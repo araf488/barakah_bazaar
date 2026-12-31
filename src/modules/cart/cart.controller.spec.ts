@@ -34,6 +34,7 @@ describe('CartController', () => {
       addItem: jest.fn().mockResolvedValue({ ok: true, data: emptyCart }),
       updateItem: jest.fn().mockResolvedValue({ ok: true, data: emptyCart }),
       removeItem: jest.fn().mockResolvedValue({ ok: true, data: emptyCart }),
+      reorder: jest.fn().mockResolvedValue({ ok: true, data: { cart: emptyCart, shortfalls: [] } }),
       clear: jest.fn().mockResolvedValue({ ok: true, data: emptyCart }),
     };
     controller = new CartController(cartService as unknown as CartService, createMockLogger());
@@ -47,6 +48,7 @@ describe('CartController', () => {
     it.each([
       ['getCart', () => controller.getCart(undefined)],
       ['clear', () => controller.clear(undefined)],
+      ['reorder', () => controller.reorder(undefined, 'order-1')],
     ])('refuses %s with no verified caller', async (_label, call) => {
       await expect(call()).rejects.toThrow(UnauthorizedException);
     });
@@ -57,6 +59,17 @@ describe('CartController', () => {
       const dto = Object.assign(new AddCartItemDto(), { variantId: 'v1', quantity: 1 });
 
       await expect(controller.addItem(customer, dto)).resolves.toEqual(emptyCart);
+    });
+
+    it('orders again from the caller’s own order', async () => {
+      await expect(controller.reorder(customer, 'order-1')).resolves.toEqual({
+        cart: emptyCart,
+        shortfalls: [],
+      });
+      expect(cartService.reorder).toHaveBeenCalledWith(customer, 'order-1');
+
+      cartService.reorder.mockResolvedValue({ ok: false, status: 404, message: 'Gone.' });
+      await expect(controller.reorder(customer, 'order-2')).rejects.toMatchObject({ status: 404 });
     });
 
     it('surfaces the out-of-stock conflict', async () => {

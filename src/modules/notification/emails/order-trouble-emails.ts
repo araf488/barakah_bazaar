@@ -2,7 +2,7 @@ import { Language, OrderStatus, PaymentStatus } from '../../../infra/prisma/pris
 import { OrderMessages } from '../../order/order.constants';
 import type { OrderForEmail } from '../../order/order.repository';
 import { EmailBlock } from './email-content';
-import { OpeningsByLanguage, isCash, isPaid, seeOrder } from './order-email-parts';
+import { OpeningsByLanguage, isCash, isGuest, isPaid, seeOrder } from './order-email-parts';
 
 /** Who or what ended an order. */
 type CancelReason = 'customer' | 'shop' | 'notPaid' | 'notConfirmed';
@@ -91,6 +91,24 @@ export const CANCELLED: OpeningsByLanguage = {
   }),
 };
 
+/** Only an account can move its own unpaid order to cash. */
+const FAILED_NOTE: Readonly<Record<Language, { guest: string; account: string }>> = {
+  [Language.EN]: {
+    guest:
+      'If any money was taken, we will find it and either count it towards this order or send it back.',
+    account:
+      'If any money was taken, we will find it and either count it towards this order or send it back. If you would rather not pay online, choose cash on delivery on the same page.',
+  },
+  [Language.BN]: {
+    guest: 'টাকা কাটা হয়ে থাকলে আমরা তা খুঁজে বের করে এই অর্ডারে ধরব, নয়তো ফেরত পাঠাব।',
+    account:
+      'টাকা কাটা হয়ে থাকলে আমরা তা খুঁজে বের করে এই অর্ডারে ধরব, নয়তো ফেরত পাঠাব। অনলাইনে পরিশোধ করতে না চাইলে একই পাতায় ক্যাশ অন ডেলিভারি বেছে নিন।',
+  },
+};
+
+const failedNote = (order: OrderForEmail, language: Language): string =>
+  FAILED_NOTE[language][isGuest(order) ? 'guest' : 'account'];
+
 /** One try at paying failed. The order still waits, for as long as its items are held. */
 export const PAYMENT_FAILED: OpeningsByLanguage = {
   [Language.EN]: ({ order, paymentLink }) => ({
@@ -110,7 +128,7 @@ export const PAYMENT_FAILED: OpeningsByLanguage = {
       },
       {
         kind: 'note',
-        text: 'If any money was taken, we will find it and either count it towards this order or send it back. If you would rather not pay online, choose cash on delivery on the same page.',
+        text: failedNote(order, Language.EN),
       },
     ],
   }),
@@ -131,7 +149,7 @@ export const PAYMENT_FAILED: OpeningsByLanguage = {
       },
       {
         kind: 'note',
-        text: 'টাকা কাটা হয়ে থাকলে আমরা তা খুঁজে বের করে এই অর্ডারে ধরব, নয়তো ফেরত পাঠাব। অনলাইনে পরিশোধ করতে না চাইলে একই পাতায় ক্যাশ অন ডেলিভারি বেছে নিন।',
+        text: failedNote(order, Language.BN),
       },
     ],
   }),

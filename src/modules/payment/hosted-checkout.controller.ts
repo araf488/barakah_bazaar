@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   Get,
   HttpStatus,
@@ -12,8 +13,11 @@ import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { ErrorMessages } from '../../common/constants/error-messages.constants';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
+import { RateLimit } from '../../common/decorators/rate-limit.decorator';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { unwrapOrThrow } from '../../common/types/service-response';
+import { ThrottleBuckets } from '../../config/throttler.config';
+import { FindGuestOrderDto } from '../order/dto/guest-order.dto';
 import { CheckoutStartedDto, PaymentMethodsDto } from './dto/hosted-checkout.dto';
 import { HostedCheckoutService } from './hosted-checkout.service';
 import { PaymentConstants } from './payment.constants';
@@ -74,6 +78,29 @@ export class HostedCheckoutController {
       this.logger.error(
         { err: error, orderId: id },
         'Exception occurred in HostedCheckoutController.start',
+      );
+      throw error;
+    }
+  }
+
+  @Public()
+  @Post(PaymentConstants.GuestStartRoute)
+  @RateLimit(ThrottleBuckets.AuthIp, ThrottleBuckets.AuthPhone)
+  @ApiOperation({ summary: 'Start an online payment for an order placed without an account' })
+  @ApiResponse({ status: HttpStatus.CREATED, type: CheckoutStartedDto })
+  @ApiResponse({
+    status: HttpStatus.NOT_FOUND,
+    description: 'The order number and the phone number do not belong together',
+  })
+  @ApiResponse({ status: HttpStatus.CONFLICT, description: 'As for starting one of my orders' })
+  @ApiResponse({ status: HttpStatus.TOO_MANY_REQUESTS, description: 'Rate limit exceeded' })
+  async startForGuest(@Body() dto: FindGuestOrderDto): Promise<CheckoutStartedDto> {
+    try {
+      return unwrapOrThrow(await this.checkout.startForGuest(dto));
+    } catch (error) {
+      this.logger.error(
+        { err: error, orderNumber: dto.orderNumber },
+        'Exception occurred in HostedCheckoutController.startForGuest',
       );
       throw error;
     }

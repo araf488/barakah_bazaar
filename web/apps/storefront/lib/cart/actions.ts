@@ -9,10 +9,11 @@ import type { StorefrontLocale } from '../../i18n/messages';
 import { redirect } from '../../i18n/navigation';
 import { getProductBySlug } from '../api/catalog';
 import { callerFromAction } from '../auth/caller';
-import { productPath } from '../routes';
+import { productPath, ROUTES } from '../routes';
 import { COOKIE_BASE, SESSION_COOKIE } from '../auth/cookies';
 import { getCurrentUser } from '../auth/session';
 import { cartApi } from './api';
+import { BUY_NOW, NEXT_FIELD } from './buyNow';
 import {
   addGuestLine,
   GUEST_CART_COOKIE,
@@ -99,7 +100,10 @@ const addLine = async (
   return { status: 'added', at: Date.now() };
 };
 
-/** The product page's "Add to cart": the size and quantity the shopper chose. */
+/**
+ * The product page's "Add to cart": the size and quantity the shopper chose. "Buy now" is the
+ * same, then checkout, with an account or without one.
+ */
 export async function addToCartAction(
   _prev: AddToCartState,
   form: FormData,
@@ -110,7 +114,11 @@ export async function addToCartAction(
   if (!slug || !variantId || !quantity) {
     return { status: 'error', error: 'quantity' };
   }
-  return addLine(slug, variantId, quantity);
+  const state = await addLine(slug, variantId, quantity);
+  if (state.status === 'added' && form.get(NEXT_FIELD) === BUY_NOW) {
+    return redirect({ href: ROUTES.checkout, locale: (await getLocale()) as StorefrontLocale });
+  }
+  return state;
 }
 
 /**

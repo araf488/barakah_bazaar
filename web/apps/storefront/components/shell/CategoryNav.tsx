@@ -6,11 +6,12 @@ import { categoryPath, LIVE_PAGES, ROUTES } from '../../lib/routes';
 import { NavLink } from './NavLink';
 
 /**
- * The header's second row: Home, the admin's top-level categories, then the perishables
- * listing. Figma's "Flash Deals", "Account" and "Admin Portal" entries are gone: the API has no
+ * The header's second row: Home, all products, offers, the admin's top-level categories, then the
+ * perishables listing. Left out on phones, where the bottom bar opens the same lists and a
+ * second sticky row would take room from the products. Figma's "Flash Deals", "Account" and "Admin Portal" entries are gone: the API has no
  * flash deals, the account lives in the header's top row, and staff sign in at /admin.
  *
- * Category and Fresh links appear only once those pages exist (`LIVE_PAGES`); a row holding
+ * Product list and Fresh links appear only once those pages exist (`LIVE_PAGES`); a row holding
  * nothing but Home is not rendered at all.
  */
 export function CategoryNav({ categories }: { categories: CategoryNode[] }) {
@@ -18,16 +19,26 @@ export function CategoryNav({ categories }: { categories: CategoryNode[] }) {
   const locale = useLocale();
   const shownCategories = LIVE_PAGES.category ? categories : [];
 
-  if (shownCategories.length === 0 && !LIVE_PAGES.fresh) {
+  if (!LIVE_PAGES.category && !LIVE_PAGES.fresh) {
     return null;
   }
 
   return (
-    <nav aria-label={t('categoryNav')} className="border-t border-border">
-      <ul className="flex gap-1 overflow-x-auto py-1">
+    <nav aria-label={t('categoryNav')} className="hidden border-t border-border md:block">
+      <ul className="scroll-row flex gap-1 py-1">
         <li>
           <NavLink href={ROUTES.home}>{t('home')}</NavLink>
         </li>
+        {LIVE_PAGES.category ? (
+          <li>
+            <NavLink href={ROUTES.products}>{t('allProducts')}</NavLink>
+          </li>
+        ) : null}
+        {LIVE_PAGES.offers ? (
+          <li>
+            <NavLink href={ROUTES.offers}>{t('offers')}</NavLink>
+          </li>
+        ) : null}
         {shownCategories.map((category) => (
           <li key={category.id}>
             <NavLink href={categoryPath(category.slug)}>

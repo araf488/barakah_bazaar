@@ -8,7 +8,9 @@ const MAX_FILTER_LENGTH = 120;
 
 /** Filters for the public product list. */
 export class ProductQueryDto extends PaginationQueryDto {
-  @ApiPropertyOptional({ description: 'Restrict to one category, by slug' })
+  @ApiPropertyOptional({
+    description: 'Restrict to one category and everything beneath it, by slug',
+  })
   @IsOptional()
   @IsString()
   @MaxLength(MAX_FILTER_LENGTH)
@@ -25,6 +27,12 @@ export class ProductQueryDto extends PaginationQueryDto {
   @Transform(({ value }) => value === true || value === 'true')
   @IsBoolean()
   perishableOnly?: boolean;
+
+  @ApiPropertyOptional({ description: 'Only products with a size priced below its usual price' })
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true')
+  @IsBoolean()
+  onOffer?: boolean;
 
   @ApiPropertyOptional({
     enum: Object.values(ProductSortOption),

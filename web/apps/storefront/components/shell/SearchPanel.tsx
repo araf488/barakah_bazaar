@@ -4,6 +4,8 @@ import { Search, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import type { RefObject } from 'react';
 
+import { Link, useRouter } from '../../i18n/navigation';
+import { MAX_TERM_LENGTH, MIN_TERM_LENGTH, searchHref } from '../../lib/listing';
 import { SearchResults } from './SearchResults';
 import { type SearchState, useProductSearch } from './useProductSearch';
 
@@ -82,7 +84,18 @@ function SearchBody({
       );
     case 'done':
       return state.items.length > 0 ? (
-        <SearchResults items={state.items} onNavigate={onNavigate} />
+        <>
+          <SearchResults items={state.items} onNavigate={onNavigate} />
+          <p className="border-t border-border p-3">
+            <Link
+              href={searchHref(query)}
+              onClick={onNavigate}
+              className="flex min-h-11 items-center justify-center rounded-xl font-semibold text-brand transition-colors hover:bg-warm"
+            >
+              {t('seeAll', { count: state.total })}
+            </Link>
+          </p>
+        </>
       ) : (
         <p className="p-8 text-center text-sm font-medium text-subtle">
           {t('noResults', { query: query.trim() })}
@@ -91,18 +104,34 @@ function SearchBody({
   }
 }
 
-/** Search input, a live result count for screen readers, and the state-dependent body. */
+/**
+ * Search input, a live result count for screen readers, and the state-dependent body. Enter, and
+ * the link under the first matches, open the page that lists every one.
+ */
 export function SearchPanel({ query, onQueryChange, onClose, inputRef }: SearchPanelProps) {
   const t = useTranslations('search');
+  const router = useRouter();
   const state = useProductSearch(query);
 
   return (
     <div className="overflow-hidden rounded-2xl bg-white shadow-2xl">
-      <div className="flex items-center gap-3 border-b-2 border-border px-5 py-3 transition-colors focus-within:border-brand">
+      <form
+        role="search"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (query.trim().length >= MIN_TERM_LENGTH) {
+            router.push(searchHref(query));
+            onClose();
+          }
+        }}
+        className="flex items-center gap-3 border-b-2 border-border px-5 py-3 transition-colors focus-within:border-brand"
+      >
         <Search aria-hidden="true" size={20} className="shrink-0 text-subtle" />
         <input
           ref={inputRef}
           type="search"
+          enterKeyHint="search"
+          maxLength={MAX_TERM_LENGTH}
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
           onKeyDown={(event) => {
@@ -134,9 +163,9 @@ export function SearchPanel({ query, onQueryChange, onClose, inputRef }: SearchP
         >
           <X aria-hidden="true" size={16} />
         </button>
-      </div>
+      </form>
       <p role="status" className="sr-only">
-        {state.status === 'done' ? t('resultCount', { count: state.items.length }) : ''}
+        {state.status === 'done' ? t('resultCount', { count: state.total }) : ''}
       </p>
       <SearchBody state={state} query={query} onPick={onQueryChange} onNavigate={onClose} />
     </div>

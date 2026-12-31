@@ -49,6 +49,9 @@ const order = {
   totalPoysha: 100n,
 };
 
+const account = { userId: 'user-1', guestEmail: null, guestLanguage: null };
+const guest = { userId: null, guestEmail: 'guest@example.com', guestLanguage: Language.BN };
+
 /** A cancelled order with the one refund an email is about. */
 const refunded = {
   ...order,
@@ -131,7 +134,7 @@ describe('OrderEmailService', () => {
 
   describe('announce', () => {
     it('records the email first, then sends it and marks it sent', async () => {
-      await service.announce(OrderStatus.PLACED, 'ord-1', 'user-1');
+      await service.announce(OrderStatus.PLACED, 'ord-1', account);
       await flush();
 
       expect(repository.record).toHaveBeenCalledWith({
@@ -158,7 +161,7 @@ describe('OrderEmailService', () => {
       repository.findEmailReader.mockResolvedValue(reader({ preferredLanguage: Language.BN }));
       orders.findForEmail.mockResolvedValue({ ...order, status: OrderStatus.CONFIRMED });
 
-      await service.announce(OrderStatus.CONFIRMED, 'ord-1', 'user-1');
+      await service.announce(OrderStatus.CONFIRMED, 'ord-1', account);
       await flush();
 
       const sent = email.send.mock.calls[0][0];
@@ -169,7 +172,7 @@ describe('OrderEmailService', () => {
     it('sends an unpaid online order the link to its payment page', async () => {
       orders.findForEmail.mockResolvedValue({ ...order, paymentMethod: 'SSLCOMMERZ' });
 
-      await service.announce(OrderStatus.PLACED, 'ord-1', 'user-1');
+      await service.announce(OrderStatus.PLACED, 'ord-1', account);
       await flush();
 
       expect(email.send.mock.calls[0][0].body).toContain(
@@ -183,7 +186,7 @@ describe('OrderEmailService', () => {
         service = build('sslcommerz');
         orders.findForEmail.mockResolvedValue({ ...order, status, totalPoysha: 1_000n });
 
-        await service.announce(status, 'ord-1', 'user-1');
+        await service.announce(status, 'ord-1', account);
         await flush();
 
         expect(email.send.mock.calls[0][0].body).toContain(
@@ -199,7 +202,7 @@ describe('OrderEmailService', () => {
       service = build(provider);
       orders.findForEmail.mockResolvedValue({ ...order, totalPoysha });
 
-      await service.announce(OrderStatus.PLACED, 'ord-1', 'user-1');
+      await service.announce(OrderStatus.PLACED, 'ord-1', account);
       await flush();
 
       expect(email.send.mock.calls[0][0].body).not.toContain('/checkout/pay/');
@@ -212,7 +215,7 @@ describe('OrderEmailService', () => {
         deliveredAt: new Date('2026-12-31T08:00:00.000Z'),
       });
 
-      await service.announce(OrderStatus.DELIVERED, 'ord-1', 'user-1');
+      await service.announce(OrderStatus.DELIVERED, 'ord-1', account);
       await flush();
 
       const sent = email.send.mock.calls[0][0];
@@ -228,7 +231,7 @@ describe('OrderEmailService', () => {
         }),
       );
 
-      await service.announce(OrderStatus.PLACED, 'ord-1', 'user-1');
+      await service.announce(OrderStatus.PLACED, 'ord-1', account);
       await flush();
 
       expect(email.send).toHaveBeenCalledTimes(1);
@@ -246,7 +249,7 @@ describe('OrderEmailService', () => {
     ])('sends and records nothing for %s', async (_who, answer) => {
       repository.findEmailReader.mockResolvedValue(answer);
 
-      await service.announce(OrderStatus.PLACED, 'ord-1', 'user-1');
+      await service.announce(OrderStatus.PLACED, 'ord-1', account);
       await flush();
 
       expect(repository.record).not.toHaveBeenCalled();
@@ -256,7 +259,7 @@ describe('OrderEmailService', () => {
     it.each([OrderStatus.PICKING, OrderStatus.REFUNDED])(
       'has no email for %s yet, and reads nothing to find out',
       async (status) => {
-        await service.announce(status, 'ord-1', 'user-1');
+        await service.announce(status, 'ord-1', account);
 
         expect(repository.findEmailReader).not.toHaveBeenCalled();
       },
@@ -265,7 +268,7 @@ describe('OrderEmailService', () => {
     it('does not send what it could not record', async () => {
       repository.record.mockResolvedValue(null);
 
-      await service.announce(OrderStatus.PLACED, 'ord-1', 'user-1');
+      await service.announce(OrderStatus.PLACED, 'ord-1', account);
       await flush();
 
       expect(email.send).not.toHaveBeenCalled();
@@ -277,7 +280,7 @@ describe('OrderEmailService', () => {
     ])('marks it failed, for the sweep, when the mail server %s', async (_how, answer) => {
       email.send.mockImplementation(answer);
 
-      await service.announce(OrderStatus.PLACED, 'ord-1', 'user-1');
+      await service.announce(OrderStatus.PLACED, 'ord-1', account);
       await flush();
 
       expect(repository.markFailed).toHaveBeenCalledWith(
@@ -291,19 +294,58 @@ describe('OrderEmailService', () => {
     it('leaves the row as it is when the order cannot be read, so the sweep tries again', async () => {
       orders.findForEmail.mockResolvedValue(null);
 
-      await service.announce(OrderStatus.PLACED, 'ord-1', 'user-1');
+      await service.announce(OrderStatus.PLACED, 'ord-1', account);
       await flush();
 
       expect(email.send).not.toHaveBeenCalled();
       expect(repository.markFailed).not.toHaveBeenCalled();
     });
 
+    it('writes to the address a guest left, naming nobody and no home', async () => {
+      orders.findForEmail.mockResolvedValue({ ...order, ...guest });
+
+      await service.announce(OrderStatus.PLACED, 'ord-1', guest);
+      await flush();
+
+      expect(repository.findEmailReader).not.toHaveBeenCalled();
+      expect(repository.record).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: null, language: 'BN', recipient: 'guest@example.com' }),
+      );
+      const sent = email.send.mock.calls[0][0];
+      expect(sent.to).toBe('guest@example.com');
+      expect(sent.body).toContain('\nhttps://shop.example.com/bn/track-order?order=BB-1\n');
+      expect(sent.body).not.toContain('/account/');
+      expect(sent.body).not.toContain('Rahim');
+      expect(sent.body).not.toContain('House 12');
+    });
+
+    it('sends a guest who still has to pay to the same page', async () => {
+      const unpaid = {
+        ...order,
+        ...guest,
+        guestLanguage: Language.EN,
+        paymentMethod: 'SSLCOMMERZ',
+      };
+      orders.findForEmail.mockResolvedValue(unpaid);
+
+      await service.announce(OrderStatus.PLACED, 'ord-1', unpaid);
+      await flush();
+
+      expect(email.send.mock.calls[0][0].body).toContain(
+        '\nPay for this order here:\nhttps://shop.example.com/en/track-order?order=BB-1\n',
+      );
+    });
+
+    it('sends nothing for a guest who left no address', async () => {
+      await service.announce(OrderStatus.PLACED, 'ord-1', { ...guest, guestEmail: null });
+
+      expect(repository.record).not.toHaveBeenCalled();
+    });
+
     it('never throws, whatever breaks', async () => {
       repository.findEmailReader.mockRejectedValue(new Error('boom'));
 
-      await expect(
-        service.announce(OrderStatus.PLACED, 'ord-1', 'user-1'),
-      ).resolves.toBeUndefined();
+      await expect(service.announce(OrderStatus.PLACED, 'ord-1', account)).resolves.toBeUndefined();
       expect(logger.error).toHaveBeenCalled();
     });
   });

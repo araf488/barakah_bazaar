@@ -29,7 +29,13 @@ describe('transitionOrderAction', () => {
     await expect(
       transitionOrderAction(IDLE, form({ orderId: 'o1', status: 'PICKING', note: ' Packed ' })),
     ).resolves.toMatchObject({ status: 'done' });
-    expect(staffOrdersApi.transition).toHaveBeenCalledWith(CALLER, 'o1', 'PICKING', 'Packed');
+    expect(staffOrdersApi.transition).toHaveBeenCalledWith(
+      CALLER,
+      'o1',
+      'PICKING',
+      'Packed',
+      false,
+    );
     expect(refresh).toHaveBeenCalled();
   });
 
@@ -38,7 +44,18 @@ describe('transitionOrderAction', () => {
 
     await transitionOrderAction(IDLE, form({ orderId: 'o1', status: 'CONFIRMED', note: '  ' }));
 
-    expect(staffOrdersApi.transition).toHaveBeenCalledWith(CALLER, 'o1', 'CONFIRMED', null);
+    expect(staffOrdersApi.transition).toHaveBeenCalledWith(CALLER, 'o1', 'CONFIRMED', null, false);
+  });
+
+  it.each([
+    ['CONFIRMED', true],
+    ['CANCELLED', false],
+  ])('moving to %s with the call ticked says the customer was called: %s', async (status, says) => {
+    vi.mocked(staffOrdersApi.transition).mockResolvedValue({ ok: true, data: {} as never });
+
+    await transitionOrderAction(IDLE, form({ orderId: 'o1', status, calledCustomer: 'on' }));
+
+    expect(staffOrdersApi.transition).toHaveBeenCalledWith(CALLER, 'o1', status, null, says);
   });
 
   it.each([

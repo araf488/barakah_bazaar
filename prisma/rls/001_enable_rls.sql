@@ -55,6 +55,7 @@ ALTER TABLE public.auth_settings          ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.mfa_recovery_codes     ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.email_verifications    ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.password_resets        ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.wishlist_items         ENABLE ROW LEVEL SECURITY;
 
 -- Force RLS even for the table owner, so a mistaken owner-role connection from
 -- a client cannot read past the policies.
@@ -88,6 +89,9 @@ ALTER TABLE public.stock_reservations FORCE ROW LEVEL SECURITY;
 -- are checked on every change.
 ALTER TABLE public.carts      FORCE ROW LEVEL SECURITY;
 ALTER TABLE public.cart_items FORCE ROW LEVEL SECURITY;
+
+-- What a customer saved for later is theirs alone. No policy: it is read through this API.
+ALTER TABLE public.wishlist_items FORCE ROW LEVEL SECURITY;
 
 -- Orders are money. Forced, and a customer may read only their own — never another's, and
 -- never the event ledger, which records which staff member touched what.
@@ -195,8 +199,9 @@ CREATE POLICY reviews_read_published
 -- there — the API withholds it either way.
 
 -- promotions gets no policy. A readable table hands every customer the whole code list,
--- including unlaunched campaigns and codes meant for one segment. Codes are checked one at a
--- time through the preview endpoint, which is also what enforces the per-customer limit.
+-- including unlaunched campaigns and codes meant for one segment. This API lists the codes staff
+-- chose to announce; any other is checked one at a time through the preview endpoint, which is also
+-- what enforces the per-customer limit.
 --
 -- promotion_redemptions gets no policy either, and this one is load-bearing rather than
 -- merely private: the row count IS the usage limit, so a client that could insert here could
@@ -209,9 +214,8 @@ CREATE POLICY reviews_read_published
 -- computes what is actually left.
 
 -- delivery_zones and delivery_zone_rules get no policy either. Pricing is readable through
--- the quote endpoint, which resolves ONE fee for ONE address; exposing the table would let a
--- client read the whole fee schedule, and a writable one would let it set its own delivery
--- charge to zero.
+-- this API: the fee for one address, and the price of each active zone for the product page. A
+-- writable table would let a client set its own delivery charge to zero.
 
 -- staff_invitations deliberately gets NO policy. Every row is a pending permission grant,
 -- and token_hash is the stored half of a live credential: a client that could read this table

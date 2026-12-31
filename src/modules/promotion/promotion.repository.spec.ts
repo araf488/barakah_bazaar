@@ -30,6 +30,7 @@ const writeData = {
   usageLimit: null,
   perCustomerLimit: null,
   isActive: true,
+  isPublic: false,
 };
 
 describe('PromotionRepository', () => {
@@ -148,6 +149,35 @@ describe('PromotionRepository', () => {
       await expect(
         repository.updateAudited('promo-1', { value: 30n }, () => auditRow()),
       ).resolves.toBeNull();
+    });
+  });
+
+  describe('findAnnounced', () => {
+    const now = new Date('2026-12-20T00:00:00.000Z');
+
+    it('reads only codes that are on, shown to everyone and running now, soonest to end first', async () => {
+      prisma.promotion.findMany.mockResolvedValue([{ id: 'promo-1' }]);
+
+      await expect(repository.findAnnounced(now)).resolves.toEqual([{ id: 'promo-1' }]);
+
+      expect(prisma.promotion.findMany).toHaveBeenCalledWith({
+        where: {
+          isActive: true,
+          isPublic: true,
+          startsAt: { lte: now },
+          OR: [{ endsAt: null }, { endsAt: { gt: now } }],
+        },
+        include: { _count: { select: { redemptions: true } } },
+        orderBy: [{ endsAt: { sort: 'asc', nulls: 'last' } }, { createdAt: 'desc' }],
+        take: 12,
+      });
+    });
+
+    it('returns null when the codes cannot be read', async () => {
+      prisma.promotion.findMany.mockRejectedValue(new Error('connection reset'));
+
+      await expect(repository.findAnnounced(now)).resolves.toBeNull();
+      expect(logger.error).toHaveBeenCalledTimes(1);
     });
   });
 

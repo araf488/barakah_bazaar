@@ -35,6 +35,7 @@ const order = (overrides: Record<string, unknown> = {}): OrderForEmail =>
     paymentMethod: PaymentMethod.CASH_ON_DELIVERY,
     paymentStatus: PaymentStatus.PENDING,
     paymentHeldAt: null,
+    userId: 'user-1',
     placedAt: new Date('2026-12-30T08:00:00.000Z'),
     deliveredAt: null,
     cancelledAt: null,
@@ -454,6 +455,66 @@ describe('order emails', () => {
       expect(bangla({ ...PAID, ...cancelled(BY_CUSTOMER) }).body).toContain(
         'আপনার টাকা ফেরত পাঠাচ্ছি',
       );
+    });
+  });
+
+  describe('to a guest', () => {
+    /** As the service sends them: no name, and one page for everything. */
+    const sendToGuest = (
+      templateId: OrderEmailTemplateId,
+      overrides: Record<string, unknown> = {},
+      language: Language = Language.EN,
+    ) =>
+      renderEmail(
+        { to: 'guest@example.com', language, fullName: '' },
+        ORDER_EMAILS[templateId](
+          {
+            order: order({ userId: null, ...overrides }),
+            orderLink: 'https://shop.example.com/en/track-order?order=BB-1',
+            paymentLink: 'https://shop.example.com/en/track-order?order=BB-1',
+            reviewLink: null,
+            payableOnline: false,
+          },
+          language,
+        ),
+      );
+
+    it('says that we call before we pack', () => {
+      expect(sendToGuest('order.placed').body).toContain(
+        'We will call you on the phone number you gave us, and start packing once you have confirmed the order.',
+      );
+      expect(sendToGuest('order.placed', {}, Language.BN).body).toContain(
+        'আপনার দেওয়া ফোন নম্বরে আমরা কল করব। কলে অর্ডারটি নিশ্চিত করলেই প্যাকিং শুরু হবে।',
+      );
+    });
+
+    it.each(Object.keys(ORDER_EMAILS) as OrderEmailTemplateId[])(
+      'never gives a home away in %s',
+      (templateId) => {
+        const { body } = sendToGuest(templateId, { payments: [REFUND] });
+
+        expect(body).not.toContain('Rahim');
+        expect(body).not.toContain('House 12');
+        expect(body).not.toContain('Dhanmondi');
+      },
+    );
+
+    it.each(['order.placed', 'order.payment_failed'] as const)(
+      'does not offer cash on delivery in %s, which takes an account',
+      (templateId) => {
+        expect(send(templateId, ONLINE).body).toContain('choose cash on delivery');
+        expect(sendToGuest(templateId, ONLINE).body).not.toContain('choose cash on delivery');
+      },
+    );
+
+    it('links a delivered order to its page instead of asking for a review', () => {
+      const { body } = sendToGuest('order.delivered', {
+        status: OrderStatus.DELIVERED,
+        deliveredAt: new Date('2026-12-31T08:00:00.000Z'),
+      });
+
+      expect(body).toContain('/track-order?order=BB-1');
+      expect(body).not.toContain('review');
     });
   });
 

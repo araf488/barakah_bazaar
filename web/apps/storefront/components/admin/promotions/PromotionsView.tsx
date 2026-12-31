@@ -37,6 +37,7 @@ function PromotionRow({ promotion, now }: { promotion: AdminPromotion; now: Date
           <span className="block font-medium text-ink">{describeDiscount(promotion)}</span>
           <span className="block">{describeWindow(promotion)}</span>
           {limits ? <span className="block">{limits}</span> : null}
+          {promotion.isPublic ? <span className="block">{PROMOTIONS_COPY.shown}</span> : null}
         </span>
         <span className="col-start-2 row-start-1 justify-self-end md:col-start-auto md:row-start-auto">
           <PromotionStatePill state={promotionState(promotion, now)} />

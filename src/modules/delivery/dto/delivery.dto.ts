@@ -128,6 +128,18 @@ export class DeliveryZoneDto {
   @ApiProperty({ type: [ZoneRuleDto] }) rules!: ZoneRuleDto[];
 }
 
+/** What delivery costs in one zone, for a shopper who has not given an address yet. */
+export class DeliveryRateDto {
+  @ApiProperty() nameEn!: string;
+  @ApiPropertyOptional({ nullable: true }) nameBn!: string | null;
+  @ApiProperty() feePoysha!: number;
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'Subtotal in poysha from which delivery is free here. Null means never.',
+  })
+  freeAbovePoysha!: number | null;
+}
+
 /** What delivering one basket to one address costs, and why. */
 export class DeliveryQuoteDto {
   @ApiProperty() feePoysha!: number;

@@ -16,6 +16,13 @@ export type CheckoutErrorKey =
   | 'noAddress'
   | 'onlineUnavailable'
   | 'onlineAmount'
+  | 'itemGone'
+  | 'tooManyCashOrders'
+  | 'cashTooLarge'
+  | 'totalChanged'
+  | 'noDetails'
+  | 'detailsRefused'
+  | 'tooFast'
   | 'signedOut'
   | 'unavailable'
   | 'failed';
@@ -43,9 +50,13 @@ const MESSAGE_FRAGMENTS: ReadonlyArray<readonly [string, CheckoutErrorKey]> = [
   ['does not reduce this order', 'promoNoDiscount'],
   ['payment method is not available', 'onlineUnavailable'],
   ['Online payment takes orders from', 'onlineAmount'],
+  ['no longer sold', 'itemGone'],
+  ['cash orders on the way', 'tooManyCashOrders'],
+  ['cash orders can be up to', 'cashTooLarge'],
 ];
 
 const UNAUTHORIZED = 401;
+const TOO_MANY_REQUESTS = 429;
 const SERVICE_UNAVAILABLE = 503;
 const UNREACHABLE = 0;
 
@@ -58,6 +69,7 @@ export const checkoutErrorFor = (status: number, message: string | null): Checko
     return known[1];
   }
   if (status === UNAUTHORIZED) return 'signedOut';
+  if (status === TOO_MANY_REQUESTS) return 'tooFast';
   if (status === SERVICE_UNAVAILABLE || status === UNREACHABLE) return 'unavailable';
   return 'failed';
 };

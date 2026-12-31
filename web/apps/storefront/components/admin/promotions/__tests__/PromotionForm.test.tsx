@@ -146,6 +146,18 @@ describe('PromotionForm, existing code', () => {
     expect(screen.getByLabelText('Total uses (optional)')).toHaveValue('');
   });
 
+  it('keeps a new code off the shop until staff tick the box', () => {
+    render(<PromotionForm />);
+
+    expect(screen.getByLabelText('Show to everyone')).not.toBeChecked();
+  });
+
+  it('shows a code that is on the shop as ticked', () => {
+    render(<PromotionForm promotion={promotion({ isPublic: true })} />);
+
+    expect(screen.getByLabelText('Show to everyone')).toBeChecked();
+  });
+
   it('shows a switched-off code unchecked', () => {
     render(<PromotionForm promotion={promotion({ isActive: false })} />);
 

@@ -31,6 +31,16 @@ export interface Cart {
   hasStockIssues: boolean;
 }
 
+/** Something an order held that the cart could not be given as much of. */
+export interface ReorderShortfall {
+  productNameEn: string;
+  productNameBn: string;
+  variantNameEn: string;
+  orderedQuantity: number;
+  /** How many the cart holds now; 0 when it could not be added. */
+  basketQuantity: number;
+}
+
 const CART_PATH = '/cart';
 const ITEMS_PATH = '/cart/items';
 
@@ -38,6 +48,12 @@ export const cartApi = {
   get: (caller: CallerContext) => callApi<Cart>('GET', CART_PATH, caller),
   add: (caller: CallerContext, variantId: string, quantity: number) =>
     callApi<Cart>('POST', ITEMS_PATH, caller, { variantId, quantity }),
+  reorder: (caller: CallerContext, orderId: string) =>
+    callApi<{ cart: Cart; shortfalls: ReorderShortfall[] }>(
+      'POST',
+      `${CART_PATH}/orders/${encodeURIComponent(orderId)}`,
+      caller,
+    ),
   update: (caller: CallerContext, itemId: string, quantity: number) =>
     callApi<Cart>('PATCH', `${ITEMS_PATH}/${encodeURIComponent(itemId)}`, caller, { quantity }),
   remove: (caller: CallerContext, itemId: string) =>

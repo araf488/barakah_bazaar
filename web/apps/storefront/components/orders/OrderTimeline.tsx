@@ -1,9 +1,13 @@
 import { Check, X } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
-import type { Order } from '../../lib/checkout/api';
 import { formatOrderMoment } from '../../lib/orders/format';
-import { buildTimeline, type StepState, type TimelineStep } from '../../lib/orders/timeline';
+import {
+  buildTimeline,
+  type StepState,
+  type TimelineStep,
+  type TrackedOrder,
+} from '../../lib/orders/timeline';
 
 const MARKER: Record<StepState, string> = {
   done: 'border-brand bg-brand text-white',
@@ -63,7 +67,7 @@ function Step({ step, last }: { step: TimelineStep; last: boolean }) {
 }
 
 /** Where the order has been and where it is now, step by step, from its recorded history. */
-export function OrderTimeline({ order }: { order: Order }) {
+export function OrderTimeline({ order }: { order: TrackedOrder }) {
   const steps = buildTimeline(order);
   return (
     <ol className="mt-2">

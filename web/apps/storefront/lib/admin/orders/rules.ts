@@ -65,6 +65,18 @@ export const moveBlock = (
   return confirmsUnpaidOnline ? 'unpaidOnline' : null;
 };
 
+/**
+ * Whether staff have to call the customer before they confirm this order: a cash order placed
+ * without an account. Nobody has shown that its phone number is theirs, or that they want it.
+ */
+export const needsCustomerCall = (
+  order: Pick<Order, 'status' | 'paymentMethod' | 'paymentStatus' | 'isGuest'>,
+): boolean =>
+  order.isGuest &&
+  order.status === 'PLACED' &&
+  order.paymentMethod === 'CASH_ON_DELIVERY' &&
+  order.paymentStatus !== 'PAID';
+
 /** Whether the rider's cash can be recorded against this order now. */
 export const canCollectCash = (
   order: { status: OrderStatus; paymentMethod: PaymentMethod; paymentStatus: PaymentStatus },

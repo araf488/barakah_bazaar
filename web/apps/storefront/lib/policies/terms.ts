@@ -7,7 +7,7 @@ import type { Policy } from './types';
  */
 export const TERMS: Policy = {
   path: ROUTES.terms,
-  updatedOn: '2026-12-30',
+  updatedOn: '2026-12-31',
   text: {
     en: {
       title: 'Terms and conditions',
@@ -50,6 +50,7 @@ export const TERMS: Policy = {
           blocks: [
             [
               'You can pay in cash when the order arrives, or online through SSLCommerz whenever the checkout offers it.',
+              'Without an account you can order for up to 3,000 taka in cash, with no more than 2 such orders on the way to one phone number. We call that number before we pack the order, and may cancel it if we cannot reach you.',
               'If you choose to pay online, we hold the order for about 30 minutes while you pay. If the payment does not come through, the order is cancelled and you owe nothing.',
               'The payment company sometimes marks a payment as risky. We check those before we send the order, and may contact you.',
             ],
@@ -170,6 +171,7 @@ export const TERMS: Policy = {
           blocks: [
             [
               'অর্ডার হাতে পেয়ে নগদে দিতে পারেন। চেকআউটে অনলাইন পেমেন্ট চালু থাকলে SSLCommerz-এর মাধ্যমে অনলাইনেও দিতে পারেন।',
+              'অ্যাকাউন্ট ছাড়া ক্যাশ অন ডেলিভারিতে সর্বোচ্চ ৩,০০০ টাকার অর্ডার করা যায়, আর এক ফোন নম্বরে একসাথে এমন ২টির বেশি অর্ডার চলতে পারে না। প্যাক করার আগে ওই নম্বরে ফোন করি। ফোনে না পেলে অর্ডারটি বাতিল হতে পারে।',
               'অনলাইনে দিতে চাইলে প্রায় ৩০ মিনিট আমরা অর্ডারটি ধরে রাখি। এর মধ্যে টাকা না এলে অর্ডার বাতিল হয়ে যায়, আপনার কোনো দেনা থাকে না।',
               'পেমেন্ট প্রতিষ্ঠান কখনো কোনো পেমেন্টকে ঝুঁকিপূর্ণ বলে জানায়। সেগুলো যাচাই করে তবেই অর্ডার পাঠাই, দরকার হলে আপনার সাথে যোগাযোগ করি।',
             ],

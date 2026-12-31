@@ -9,7 +9,6 @@ import { PaginatedResponseDto } from '../../common/dto/pagination.dto';
 import { Money } from '../../common/money/money';
 import { BangladeshPhone } from '../../common/phone/bangladesh-phone';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
-import { calendarDay } from '../../common/time/dhaka-clock';
 import { ServiceResponse, serviceFail, serviceOk } from '../../common/types/service-response';
 import {
   Address,
@@ -17,11 +16,9 @@ import {
   PaymentMethod,
   PaymentStatus,
   Prisma,
-  Warehouse,
 } from '../../infra/prisma/prisma-client';
 import { AuthService } from '../auth/auth.service';
-import { SellableStock, stockKey } from '../inventory/sellable-stock';
-import { CartLine, CartWithItems } from '../cart/cart.repository';
+import { CartWithItems } from '../cart/cart.repository';
 import {
   AdminOrderQueryDto,
   CancelOrderDto,
@@ -36,30 +33,19 @@ import {
   OrderConstants,
   OrderMessages,
 } from './order.constants';
-import { reachWithin } from '../delivery/delivery-reach';
 import { SlotOccurrence } from '../delivery/slot-availability';
-import { DeliveryService } from '../delivery/delivery.service';
-import { AppliedDiscount, DiscountBasis, PromotionService } from '../promotion/promotion.service';
-import { NotificationService } from '../notification/notification.service';
 import { CheckoutSources } from './checkout-sources';
-import { announcementOf } from './order-announcement';
+import { OrderAnnouncer } from './order-announcer';
+import { OrderMapper, isPaymentHeld } from './order.mapper';
+import { OrderPlacement, refuseShortfall } from './order-placement';
 import {
   OrderRepository,
   OrderWithDetail,
-  HOLDABLE_STATUSES,
   MOVES_A_HOLD_STOPS,
   PAYMENT_HELD,
-  PlaceOrderData,
   StockShortfall,
   TRANSITION_STALE,
 } from './order.repository';
-
-/** Only the address fields the delivery-reach rules read. */
-interface DeliveryDestinationAddress {
-  readonly district: string;
-  readonly latitude: number | null;
-  readonly longitude: number | null;
-}
 
 /**
  * Placing and moving orders.
@@ -80,9 +66,8 @@ export class OrderService {
     private readonly repository: OrderRepository,
     private readonly sources: CheckoutSources,
     private readonly authService: AuthService,
-    private readonly notifications: NotificationService,
-    private readonly delivery: DeliveryService,
-    private readonly promotions: PromotionService,
+    private readonly announcer: OrderAnnouncer,
+    private readonly placement: OrderPlacement,
     @InjectPinoLogger(OrderService.name) private readonly logger: PinoLogger,
   ) {}
 
@@ -109,82 +94,28 @@ export class OrderService {
       if (!found.ok) {
         return found;
       }
-      const address = found.data;
 
       const priced = OrderService.assertPricesAccepted(cart, dto.acceptPriceChanges === true);
       if (!priced.ok) {
         return priced;
       }
 
-      const warehouse = await this.resolveWarehouse(cart, address);
-      if (!warehouse.ok) {
-        return warehouse;
-      }
-
-      // Resolved server-side, never taken from the request: a delivery charge the customer
-      // can choose is a delivery charge the customer will choose to be zero.
-      const delivery = await this.delivery.resolveFee(
-        { division: address.division, district: address.district, unit: address.upazila },
-        OrderService.subtotalOf(cart),
-      );
-
-      if (!delivery.ok) {
-        return delivery;
-      }
-
-      // Priced after delivery, because FREE_DELIVERY discounts the fee that was just
-      // resolved. Server-side for the same reason the fee is: a discount the client can
-      // name is a discount the client will name as the whole basket.
-      const discount = await this.resolveDiscount(dto, {
-        subtotalPoysha: OrderService.subtotalOf(cart),
-        deliveryFeePoysha: delivery.data.feePoysha,
+      const placement = await this.placement.prepare({
         userId: owner.data,
+        cartId: cart.id,
+        guest: null,
+        lines: cart.items,
+        address: found.data,
+        promotionCode: dto.promotionCode ?? null,
+        choices: dto,
       });
-
-      if (!discount.ok) {
-        return discount;
+      if (!placement.ok) {
+        return placement;
       }
 
-      // Re-checked against the hub that will actually pack it. Availability was computed
-      // when the customer opened the page; the cutoff can pass and the last place can go
-      // between then and pressing pay.
-      const slot = await this.resolveSlot(dto, warehouse.data, cart);
+      const order = await this.placement.commit(placement.data);
 
-      if (!slot.ok) {
-        return slot;
-      }
-
-      const placement = OrderService.toPlaceData(owner.data, cart, address, warehouse.data, dto, {
-        deliveryFee: delivery.data.feePoysha,
-        discount: discount.data,
-        slot: slot.data,
-      });
-
-      // Last, because what an online method takes depends on the final total.
-      const unpayable = this.sources.payments.refusalFor(
-        placement.paymentMethod,
-        placement.totalPoysha,
-      );
-      if (unpayable) {
-        return unpayable;
-      }
-
-      const order = await this.repository.place(placement);
-
-      if (order === null) {
-        return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, ErrorMessages.ServiceUnavailable);
-      }
-
-      if (order instanceof StockShortfall) {
-        return OrderService.refuseShortfall(OrderMessages.InsufficientStockTemplate, order);
-      }
-
-      // Outside the transaction, and deliberately not awaited for its result: the order is
-      // already committed, and a gateway that is slow or down must not hold the customer at
-      // the checkout screen or undo a sale.
-      await this.announce(order);
-
-      return serviceOk(OrderService.toDto(order, true));
+      return order.ok ? serviceOk(OrderMapper.toDto(order.data, true)) : order;
     } catch (error) {
       this.logger.error({ err: error }, 'Exception occurred in OrderService.placeOrder');
       return serviceFail(HttpStatus.INTERNAL_SERVER_ERROR, ErrorMessages.UnexpectedError);
@@ -230,7 +161,7 @@ export class OrderService {
         return serviceFail(HttpStatus.CONFLICT, OrderMessages.CannotSwitchToCod);
       }
 
-      return serviceOk(OrderService.toDto(switched, true));
+      return serviceOk(OrderMapper.toDto(switched, true));
     } catch (error) {
       this.logger.error(
         { err: error, orderId: id },
@@ -426,12 +357,12 @@ export class OrderService {
         return OrderService.single(order, false);
       }
 
-      const refusal = OrderService.staffMoveRefusal(order, dto.status);
+      const refusal = OrderService.staffMoveRefusal(order, dto);
       if (refusal) {
         return refusal;
       }
 
-      return await this.move(order, dto.status, actor.data, dto.note ?? null);
+      return await this.move(order, dto.status, actor.data, OrderService.staffNote(order, dto));
     } catch (error) {
       this.logger.error(
         { err: error, orderId: id },
@@ -445,32 +376,42 @@ export class OrderService {
 
   /**
    * A move staff may not make although the state machine allows it: confirming an online
-   * order that is not paid (M-13), which its payment does itself, in the capture; and picking or
-   * sending out an order whose payment is held. Every other move is unaffected, cancelling a held
-   * order included.
+   * order that is not paid (M-13), which its payment does itself, in the capture; confirming a
+   * guest's cash order nobody has called about; and picking or sending out an order whose payment
+   * is held. Every other move is unaffected, cancelling a held order included.
    */
   private static staffMoveRefusal(
     order: OrderWithDetail,
-    to: OrderStatus,
+    { status: to, calledCustomer }: TransitionOrderDto,
   ): ServiceResponse<never> | null {
-    const confirmsUnpaidOnline =
+    const confirmsUnpaid =
       order.status === OrderStatus.PLACED &&
       to === OrderStatus.CONFIRMED &&
-      order.paymentMethod !== PaymentMethod.CASH_ON_DELIVERY &&
       order.paymentStatus !== PaymentStatus.PAID;
 
-    if (confirmsUnpaidOnline) {
+    if (confirmsUnpaid && order.paymentMethod !== PaymentMethod.CASH_ON_DELIVERY) {
       return serviceFail(HttpStatus.CONFLICT, OrderMessages.UnpaidOnlineOrderCannotBeConfirmed);
     }
 
-    return MOVES_A_HOLD_STOPS.includes(to) && OrderService.isPaymentHeld(order)
+    if (confirmsUnpaid && order.userId === null && calledCustomer !== true) {
+      return serviceFail(HttpStatus.CONFLICT, OrderMessages.GuestNeedsCall);
+    }
+
+    return MOVES_A_HOLD_STOPS.includes(to) && isPaymentHeld(order)
       ? serviceFail(HttpStatus.CONFLICT, OrderMessages.PaymentNeedsApproval)
       : null;
   }
 
-  /** The same orders as {@link PAYMENT_HELD}, on one already read. */
-  private static isPaymentHeld(order: OrderWithDetail): boolean {
-    return HOLDABLE_STATUSES.includes(order.status) && order.paymentHeldAt !== null;
+  /** The staff note of a move, saying first that a guest was called when that is what let it happen. */
+  private static staffNote(
+    order: OrderWithDetail,
+    { status, note, calledCustomer }: TransitionOrderDto,
+  ): string | null {
+    const wasCalled =
+      order.userId === null && status === OrderStatus.CONFIRMED && calledCustomer === true;
+    const said = [wasCalled ? OrderConstants.GuestCalledNote : null, note].filter(Boolean);
+
+    return said.length > 0 ? said.join(' ') : null;
   }
 
   private async move(
@@ -499,41 +440,12 @@ export class OrderService {
     }
 
     if (moved instanceof StockShortfall) {
-      return OrderService.refuseShortfall(OrderMessages.NotEnoughInDateTemplate, moved);
+      return refuseShortfall(OrderMessages.NotEnoughInDateTemplate, moved);
     }
 
-    await this.announce(moved);
+    await this.announcer.announce(moved);
 
-    return serviceOk(OrderService.toDto(moved, true));
-  }
-
-  private static refuseShortfall(
-    template: string,
-    { units, itemName }: StockShortfall,
-  ): ServiceResponse<never> {
-    return serviceFail(HttpStatus.CONFLICT, formatMessage(template, String(units), itemName));
-  }
-
-  /**
-   * Tells the customer where their order got to.
-   *
-   * Never throws and never reports failure upward: the status change has already committed,
-   * and an order that moved but could not be announced is a message to retry, not a
-   * transition to undo. NotificationService records the attempt and its sweep retries it.
-   */
-  private async announce(order: OrderWithDetail): Promise<void> {
-    try {
-      await this.notifications.notifyOrderStatus(order.status, announcementOf(order));
-    } catch (error) {
-      // The catch that makes the guarantee real. NotificationService already swallows its own
-      // failures, but this method is called from inside placeOrder's try block: without this,
-      // anything thrown here would be caught there and turned into a 500 for an order that
-      // has already committed and taken the customer's stock.
-      this.logger.error(
-        { err: error, orderId: order.id, status: order.status },
-        'Order committed but could not be announced',
-      );
-    }
+    return serviceOk(OrderMapper.toDto(moved, true));
   }
 
   private async page(
@@ -548,7 +460,7 @@ export class OrderService {
 
     return serviceOk(
       PaginatedResponseDto.of(
-        page.items.map((order) => OrderService.toDto(order, false)),
+        page.items.map((order) => OrderMapper.toDto(order, false)),
         page.total,
         query.page,
         query.limit,
@@ -582,166 +494,6 @@ export class OrderService {
   }
 
   /**
-   * Picks the hub that can fulfil the WHOLE basket.
-   *
-   * Splitting an order across hubs means two deliveries and two pick lists, which the
-   * delivery module does not model yet — so a basket no single hub can satisfy is refused
-   * rather than half-shipped.
-   */
-  private async resolveWarehouse(
-    cart: CartWithItems,
-    destination: DeliveryDestinationAddress,
-  ): Promise<ServiceResponse<string>> {
-    const [warehouses, stock] = await Promise.all([
-      this.sources.inventory.listWarehouses(false),
-      this.sources.inventory.findSellable(cart.items.map((item) => item.variantId)),
-    ]);
-
-    if (warehouses === null || stock === null) {
-      return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, ErrorMessages.ServiceUnavailable);
-    }
-
-    // Told apart from an address nobody reaches: another address will not bring the item back.
-    const soldOut = OrderService.findSoldOut(cart, stock);
-
-    if (soldOut) {
-      return OrderService.refuseShortfall(OrderMessages.InsufficientStockTemplate, soldOut);
-    }
-
-    const unitsAt = new Map(
-      stock.map((line) => [stockKey(line.warehouseId, line.variantId), line.units]),
-    );
-
-    // Remembered so the refusal can name the item that blocked every hub, rather than saying
-    // only "we cannot deliver there" and leaving the customer to guess which line is at fault.
-    let blockedBy: string | null = null;
-
-    for (const warehouse of warehouses) {
-      const coversBasket = cart.items.every(
-        (item) => (unitsAt.get(stockKey(warehouse.id, item.variantId)) ?? 0) >= item.quantity,
-      );
-
-      if (!coversBasket || !OrderService.servesAddress(warehouse, destination)) {
-        continue;
-      }
-
-      const blocked = OrderService.firstColdChainBlock(warehouse, cart, destination);
-
-      if (blocked === null) {
-        return serviceOk(warehouse.id);
-      }
-
-      blockedBy ??= blocked;
-    }
-
-    return blockedBy
-      ? serviceFail(
-          HttpStatus.CONFLICT,
-          formatMessage(OrderMessages.PerishableOutOfRangeTemplate, blockedBy),
-        )
-      : serviceFail(HttpStatus.CONFLICT, OrderMessages.NoWarehouse);
-  }
-
-  /**
-   * Whether the hub's own commercial radius covers this address.
-   *
-   * Unmeasurable distance passes. `serviceRadiusKm` is a business boundary rather than a
-   * safety one, and coordinates are optional on addresses — refusing what cannot be measured
-   * would start rejecting orders that succeed today, which is a regression dressed as a rule.
-   */
-  private static servesAddress(
-    warehouse: Warehouse,
-    destination: DeliveryDestinationAddress,
-  ): boolean {
-    return reachWithin(warehouse, destination, warehouse.serviceRadiusKm) !== 'too-far';
-  }
-
-  /**
-   * The first perishable this hub cannot get to in time, or null when it can serve them all.
-   *
-   * Unlike the hub radius above, an unmeasurable distance here does NOT pass. A perishable's
-   * `maxDeliveryDistanceKm` is a cold-chain limit, and since most addresses carry no
-   * coordinates, treating "unknown" as "fine" would leave the limit decorative — which is
-   * exactly the state this replaces. The district match is the coarsest honest proxy for
-   * "close enough to arrive cold", and it is the only one that needs no coordinates.
-   */
-  private static firstColdChainBlock(
-    warehouse: Warehouse,
-    cart: CartWithItems,
-    destination: DeliveryDestinationAddress,
-  ): string | null {
-    const blocked = cart.items.find((item) =>
-      OrderService.isOutOfColdChainRange(warehouse, item, destination),
-    );
-
-    return blocked ? blocked.variant.product.nameEn : null;
-  }
-
-  /** Whether one line's cold-chain limit rules this hub out. */
-  private static isOutOfColdChainRange(
-    warehouse: Warehouse,
-    item: CartLine,
-    destination: DeliveryDestinationAddress,
-  ): boolean {
-    const { isPerishable, maxDeliveryDistanceKm, storageType } = item.variant.product;
-
-    // A hub that cannot hold the condition cannot ship it, whatever the distance. Receipt
-    // refuses to put it there in the first place; this is the second line of defence, for
-    // stock that predates the rule or a hub whose capability was narrowed afterwards.
-    if (!warehouse.storageTypes.includes(storageType)) {
-      return true;
-    }
-
-    if (!isPerishable || maxDeliveryDistanceKm === null) {
-      return false;
-    }
-
-    const reach = reachWithin(warehouse, destination, maxDeliveryDistanceKm);
-
-    if (reach === 'unknown') {
-      // No coordinates on either side. Same district is the coarsest honest proxy for "close
-      // enough to arrive cold", and it is the only one that works without them.
-      return destination.district !== warehouse.district;
-    }
-
-    return reach === 'too-far';
-  }
-
-  /** The first line all the hubs together have too little of, with what they do have. */
-  private static findSoldOut(
-    cart: CartWithItems,
-    stock: readonly SellableStock[],
-  ): StockShortfall | undefined {
-    const unitsOf = (variantId: string): number =>
-      stock
-        .filter((line) => line.variantId === variantId)
-        .reduce((total, line) => total + line.units, 0);
-    const short = cart.items.find((item) => unitsOf(item.variantId) < item.quantity);
-
-    return short && new StockShortfall(short.variant.product.nameEn, unitsOf(short.variantId));
-  }
-
-  /**
-   * The promo code, if one was given.
-   *
-   * A bad code fails the checkout rather than being ignored: silently dropping it charges the
-   * customer full price for an order they believed was discounted, which they discover on the
-   * receipt.
-   */
-  private async resolveDiscount(
-    dto: PlaceOrderDto,
-    basis: DiscountBasis,
-  ): Promise<ServiceResponse<AppliedDiscount | null>> {
-    if (!dto.promotionCode) {
-      return serviceOk<AppliedDiscount | null>(null);
-    }
-
-    const applied = await this.promotions.apply(dto.promotionCode, basis);
-
-    return applied.ok ? serviceOk<AppliedDiscount | null>(applied.data) : applied;
-  }
-
-  /**
    * Delivery windows this customer can choose for their current basket and address.
    *
    * Deliberately on the ORDER service rather than the delivery one: answering it needs the
@@ -772,21 +524,8 @@ export class OrderService {
       if (!found.ok) {
         return found;
       }
-      const address = found.data;
 
-      const warehouse = await this.resolveWarehouse(cart, address);
-
-      if (!warehouse.ok) {
-        // No hub can serve this basket to this address, so no window can either. The
-        // refusal already explains why — an empty list would not.
-        return warehouse;
-      }
-
-      return await this.delivery.listSlots(
-        warehouse.data,
-        OrderService.basketNeedsCold(cart),
-        days,
-      );
+      return await this.placement.listSlots(cart.items, found.data, days);
     } catch (error) {
       this.logger.error(
         { err: error, addressId },
@@ -815,131 +554,6 @@ export class OrderService {
       : serviceOk(address);
   }
 
-  /**
-   * The chosen delivery window, re-validated, or null when none was chosen.
-   *
-   * A slot is optional: an order with no window is delivered whenever the hub gets to it,
-   * which is how dry goods have always worked. Sending a date without a slot, or a slot
-   * without a date, is a client bug rather than a choice, and is refused.
-   */
-  private async resolveSlot(
-    dto: PlaceOrderDto,
-    warehouseId: string,
-    cart: CartWithItems,
-  ): Promise<ServiceResponse<{ slotId: string; date: Date } | null>> {
-    if (!dto.deliverySlotId && !dto.deliveryDate) {
-      return serviceOk<{ slotId: string; date: Date } | null>(null);
-    }
-
-    if (!dto.deliverySlotId || !dto.deliveryDate) {
-      return serviceFail(HttpStatus.BAD_REQUEST, OrderMessages.SlotNeedsDate);
-    }
-
-    const date = calendarDay(dto.deliveryDate);
-
-    const bookable = await this.delivery.assertSlotBookable(
-      dto.deliverySlotId,
-      date,
-      warehouseId,
-      OrderService.basketNeedsCold(cart),
-    );
-
-    return bookable.ok
-      ? serviceOk<{ slotId: string; date: Date } | null>({ slotId: dto.deliverySlotId, date })
-      : bookable;
-  }
-
-  /** Whether anything in the basket has to stay cold on the van. */
-  private static basketNeedsCold(cart: CartWithItems): boolean {
-    return cart.items.some((item) => item.variant.product.isPerishable);
-  }
-
-  /** What the customer actually owes, never below zero. */
-  private static chargeable(subtotal: bigint, deliveryFee: bigint, discount: bigint): bigint {
-    const total = subtotal + deliveryFee - discount;
-    return total > 0n ? total : 0n;
-  }
-
-  /** The basket's value at live prices. One definition, used for the fee and for the order. */
-  private static subtotalOf(cart: CartWithItems): bigint {
-    return cart.items.reduce(
-      (total, item) => total + item.variant.pricePoysha * BigInt(item.quantity),
-      0n,
-    );
-  }
-
-  private static toPlaceData(
-    userId: string,
-    cart: CartWithItems,
-    address: {
-      recipientName: string;
-      phone: string;
-      division: string;
-      district: string;
-      upazila: string;
-      area: string | null;
-      addressLine: string;
-      postCode: string | null;
-      latitude: number | null;
-      longitude: number | null;
-    },
-    warehouseId: string,
-    dto: PlaceOrderDto,
-    money: {
-      deliveryFee: bigint;
-      discount: AppliedDiscount | null;
-      slot: { slotId: string; date: Date } | null;
-    },
-  ): PlaceOrderData {
-    const items = cart.items.map((item) => ({
-      variantId: item.variantId,
-      sku: item.variant.sku,
-      productNameEn: item.variant.product.nameEn,
-      productNameBn: item.variant.product.nameBn,
-      variantNameEn: item.variant.nameEn,
-      quantity: item.quantity,
-      unitPricePoysha: item.variant.pricePoysha,
-      lineTotalPoysha: item.variant.pricePoysha * BigInt(item.quantity),
-    }));
-
-    const subtotal = items.reduce((total, item) => total + item.lineTotalPoysha, 0n);
-
-    return {
-      userId,
-      warehouseId,
-      paymentMethod: dto.paymentMethod ?? PaymentMethod.CASH_ON_DELIVERY,
-      address: {
-        recipientName: address.recipientName,
-        phone: address.phone,
-        division: address.division,
-        district: address.district,
-        upazila: address.upazila,
-        area: address.area,
-        addressLine: address.addressLine,
-        postCode: address.postCode,
-        latitude: address.latitude,
-        longitude: address.longitude,
-      },
-      customerNote: dto.customerNote ?? null,
-      subtotalPoysha: subtotal,
-      deliveryFeePoysha: money.deliveryFee,
-      discountPoysha: money.discount?.discountPoysha ?? 0n,
-      // Floored at zero. A discount larger than the bill would be money owed to the customer,
-      // which no promo code is allowed to create.
-      totalPoysha: OrderService.chargeable(
-        subtotal,
-        money.deliveryFee,
-        money.discount?.discountPoysha ?? 0n,
-      ),
-      promotion: money.discount
-        ? { id: money.discount.promotion.id, discountPoysha: money.discount.discountPoysha }
-        : null,
-      delivery: money.slot,
-      items,
-      cartId: cart.id,
-    };
-  }
-
   private static single(
     order: OrderWithDetail | null | undefined,
     withEvents: boolean,
@@ -955,55 +569,6 @@ export class OrderService {
       );
     }
 
-    return serviceOk(OrderService.toDto(order, withEvents));
-  }
-
-  private static toDto(order: OrderWithDetail, withEvents: boolean): OrderDto {
-    return {
-      id: order.id,
-      orderNumber: order.orderNumber,
-      status: order.status,
-      paymentMethod: order.paymentMethod,
-      paymentStatus: order.paymentStatus,
-      paymentHeld: OrderService.isPaymentHeld(order),
-      recipientName: order.recipientName,
-      phone: order.phone,
-      division: order.division,
-      district: order.district,
-      unit: order.upazila,
-      area: order.area,
-      addressLine: order.addressLine,
-      postCode: order.postCode,
-      subtotalPoysha: Money.toJsonNumber(order.subtotalPoysha),
-      deliveryFeePoysha: Money.toJsonNumber(order.deliveryFeePoysha),
-      discountPoysha: Money.toJsonNumber(order.discountPoysha),
-      totalPoysha: Money.toJsonNumber(order.totalPoysha),
-      totalFormatted: Money.format(order.totalPoysha),
-      customerNote: order.customerNote,
-      placedAt: order.placedAt,
-      deliveredAt: order.deliveredAt,
-      items: order.items.map((item) => ({
-        id: item.id,
-        sku: item.sku,
-        productNameEn: item.productNameEn,
-        productNameBn: item.productNameBn,
-        variantNameEn: item.variantNameEn,
-        quantity: item.quantity,
-        unitPricePoysha: Money.toJsonNumber(item.unitPricePoysha),
-        lineTotalPoysha: Money.toJsonNumber(item.lineTotalPoysha),
-        lineTotalFormatted: Money.format(item.lineTotalPoysha),
-      })),
-      ...(withEvents
-        ? {
-            events: order.events.map((event) => ({
-              fromStatus: event.fromStatus,
-              toStatus: event.toStatus,
-              note: event.note,
-              createdAt: event.createdAt,
-            })),
-          }
-        : {}),
-      canCancel: CUSTOMER_CANCELLABLE.includes(order.status),
-    };
+    return serviceOk(OrderMapper.toDto(order, withEvents));
   }
 }

@@ -1,6 +1,6 @@
 import { cache } from 'react';
 
-import { accountCaller } from '../account/caller';
+import { visitorCaller } from '../guest/caller';
 import { type OnlineAmountRange, paymentsApi } from './api';
 import { CASH_ON_DELIVERY, isKnownMethod } from './rules';
 import type { PaymentMethod } from '../checkout/api';
@@ -16,16 +16,12 @@ export interface PaymentOffer {
 const CASH_ONLY: PaymentOffer = { methods: [CASH_ON_DELIVERY], onlineRange: null };
 
 /**
- * The payment methods checkout may offer, once per request. Without a session or an answer it
+ * The payment methods checkout may offer, once per request. Without an answer it
  * falls back to cash on delivery alone: offering an online method when its provider is off would
  * place an order nobody can pay. A method these pages do not know yet is left out.
  */
 export const getPaymentOffer = cache(async (): Promise<PaymentOffer> => {
-  const caller = await accountCaller();
-  if (!caller) {
-    return CASH_ONLY;
-  }
-  const result = await paymentsApi.methods(caller);
+  const result = await paymentsApi.methods(await visitorCaller());
   const methods = result.ok ? result.data.methods.filter(isKnownMethod) : [];
   if (!result.ok || methods.length === 0) {
     return CASH_ONLY;

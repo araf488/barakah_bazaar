@@ -99,6 +99,9 @@ is; `null` means the status is told by SMS only. The rest are planned in
 - The payment received email goes out when a cash order that was already confirmed is paid online: its reader was
   told to keep cash ready. It has no SMS. An order paid while still `PLACED` gets the confirmed email instead.
 - A promo code the order used is named on the discount line.
+- An order without an account goes to the email given with it, in the language it was placed in. Nobody has
+  confirmed that address, so the email carries no name, phone or street, and links to `/track-order`, which asks
+  for the phone. No email given means SMS only.
 - The delivered email links to the customer's reviews page, `/account/reviews`.
 - The cancelled email says who ended the order (the customer, the shop, or the sweep when time ran out)
   and where the money is. It never repeats what staff or the customer typed. The sweep's own

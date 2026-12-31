@@ -57,7 +57,7 @@ describe('BuyBox', () => {
     );
 
     expect(screen.getByText('Was ৳1,200.00')).toBeInTheDocument();
-    expect(screen.getByText('Save 17%')).toBeInTheDocument();
+    expect(screen.getByText('Save 16%')).toBeInTheDocument();
   });
 
   it('shows no saving without a higher compare-at price', () => {
@@ -85,5 +85,15 @@ describe('BuyBox', () => {
     expect(screen.getByRole('button', { name: 'Add to cart' })).toBeInTheDocument();
     expect(container.querySelector('input[name="variantId"]')).toHaveValue('v-250');
     expect(container.querySelector('input[name="slug"]')).toHaveValue('ajwa-dates');
+  });
+
+  it('opens on a size that can be bought, and marks the one that cannot', () => {
+    const [small, usual] = VARIANTS;
+    renderWithIntl(<BuyBox slug="ajwa-dates" variants={[small!, { ...usual!, inStock: false }]} />);
+
+    expect(screen.getByRole('radio', { name: /250g/ })).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: /500g.*Sold out/ }));
+    expect(screen.queryByRole('button', { name: 'Add to cart' })).not.toBeInTheDocument();
+    expect(screen.getByText('This size is not available right now.')).toBeInTheDocument();
   });
 });

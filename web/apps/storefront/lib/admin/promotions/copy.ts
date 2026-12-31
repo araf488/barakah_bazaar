@@ -49,6 +49,7 @@ export const PROMOTIONS_COPY = {
   openEnded: 'From {start}, no end date',
   limits: 'Limited to {total} uses',
   perCustomer: '{count} per customer',
+  shown: 'Shown on the shop',
 } as const;
 
 export const PROMOTION_COPY = {
@@ -81,6 +82,9 @@ export const PROMOTION_COPY = {
   limitHint: 'Leave empty for no limit.',
   isActive: 'Switched on',
   isActiveHint: 'A switched-off code is refused at checkout, whatever its dates.',
+  isPublic: 'Show to everyone',
+  isPublicHint:
+    'Lists the code on the home and offers pages while it runs. Leave it off for a code meant for some customers only.',
   create: 'Create promo code',
   creating: 'Creating…',
   save: 'Save changes',

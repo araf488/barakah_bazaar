@@ -28,6 +28,7 @@ const row = (overrides = {}) => ({
   usageLimit: null,
   perCustomerLimit: null,
   isActive: true,
+  isPublic: false,
   createdAt: new Date('2026-08-31T00:00:00.000Z'),
   updatedAt: new Date('2026-08-31T00:00:00.000Z'),
   ...overrides,
@@ -72,6 +73,22 @@ describe('AdminPromotionService', () => {
       authService as unknown as AuthService,
       logger,
     );
+  });
+
+  describe('showing a code to everyone', () => {
+    it('keeps a code to itself unless staff say otherwise', async () => {
+      await service.create(staff, dto());
+      expect(repository.createAudited.mock.calls[0][0].isPublic).toBe(false);
+    });
+
+    it('stores the choice and reports it back', async () => {
+      repository.updateAudited.mockResolvedValue(row({ isPublic: true }));
+
+      const result = await service.update(staff, 'promo-1', dto({ isPublic: true }));
+
+      expect(repository.updateAudited.mock.calls[0][1].isPublic).toBe(true);
+      expect(result).toMatchObject({ ok: true, data: { isPublic: true } });
+    });
   });
 
   describe('coherence', () => {

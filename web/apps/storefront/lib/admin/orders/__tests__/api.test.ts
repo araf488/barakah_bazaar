@@ -69,7 +69,9 @@ describe('staffOrdersApi.transition', () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ message }, 409));
     vi.stubGlobal('fetch', fetchMock);
 
-    await expect(staffOrdersApi.transition(CALLER, 'o1', 'PICKING', 'Packed')).resolves.toEqual({
+    await expect(
+      staffOrdersApi.transition(CALLER, 'o1', 'PICKING', 'Packed', false),
+    ).resolves.toEqual({
       ok: false,
       status: 409,
       message,
@@ -86,10 +88,21 @@ describe('staffOrdersApi.transition', () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ id: 'o1' }));
     vi.stubGlobal('fetch', fetchMock);
 
-    await staffOrdersApi.transition(CALLER, 'o1', 'CONFIRMED', null);
+    await staffOrdersApi.transition(CALLER, 'o1', 'CONFIRMED', null, false);
 
     expect((fetchMock.mock.calls[0]![1] as RequestInit).body).toBe(
       JSON.stringify({ status: 'CONFIRMED' }),
+    );
+  });
+
+  it('says that the customer was called, when they were', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ id: 'o1' }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await staffOrdersApi.transition(CALLER, 'o1', 'CONFIRMED', null, true);
+
+    expect((fetchMock.mock.calls[0]![1] as RequestInit).body).toBe(
+      JSON.stringify({ status: 'CONFIRMED', calledCustomer: true }),
     );
   });
 });

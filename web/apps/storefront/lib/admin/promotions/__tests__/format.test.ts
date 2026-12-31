@@ -17,6 +17,7 @@ const promo = (over: Partial<AdminPromotion> = {}): AdminPromotion => ({
   usageLimit: null,
   perCustomerLimit: null,
   isActive: true,
+  isPublic: false,
   ...over,
 });
 

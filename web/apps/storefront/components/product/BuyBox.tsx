@@ -41,7 +41,8 @@ function Price({ variant }: { variant: ProductVariant }) {
 
 /**
  * Size choice and the price it sets. Sizes are native radio inputs, so arrow keys, focus and
- * screen readers behave as for any radio group. Add-to-cart sends the selected size.
+ * screen readers behave as for any radio group. Add-to-cart sends the selected size. A sold-out
+ * size can still be looked at, but not added.
  */
 export function BuyBox({ slug, variants }: { slug: string; variants: ProductVariant[] }) {
   const t = useTranslations('pdp');
@@ -75,7 +76,7 @@ export function BuyBox({ slug, variants }: { slug: string; variants: ProductVari
                 />
                 <span>{variant.unitLabel}</span>
                 <span className="mt-0.5 text-[11px] font-normal opacity-80">
-                  {formatPoysha(variant.pricePoysha, locale)}
+                  {variant.inStock ? formatPoysha(variant.pricePoysha, locale) : t('soldOut')}
                 </span>
                 <span className="sr-only">
                   <LocalizedName entity={variant} locale={locale} />
@@ -89,6 +90,7 @@ export function BuyBox({ slug, variants }: { slug: string; variants: ProductVari
         slug={slug}
         variantId={selected.id}
         priceLabel={formatPoysha(selected.pricePoysha, locale)}
+        inStock={selected.inStock}
       />
     </div>
   );

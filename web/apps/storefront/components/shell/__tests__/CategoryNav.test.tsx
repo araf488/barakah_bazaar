@@ -19,13 +19,15 @@ describe('CategoryNav', () => {
     restoreLivePages();
   });
 
-  it('lists Home, the categories in the order given, then Fresh daily', () => {
+  it('lists Home, all products, the categories in the order given, then Fresh daily', () => {
     renderWithIntl(<CategoryNav categories={CATEGORIES} />);
     const nav = screen.getByRole('navigation', { name: 'Shop by category' });
 
     const links = within(nav).getAllByRole('link');
     expect(links.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
       ['Home', '/en'],
+      ['All products', '/en/products'],
+      ['Offers', '/en/offers'],
       ['Dates', '/en/c/dates'],
       ['Doi', '/en/c/doi'],
       ['Fresh daily', '/en/fresh'],
@@ -54,10 +56,15 @@ describe('CategoryNav', () => {
     expect(screen.getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current');
   });
 
-  it('still offers Home and Fresh daily when the categories could not be loaded', () => {
+  it('still offers every product when the categories could not be loaded', () => {
     renderWithIntl(<CategoryNav categories={[]} />);
 
-    expect(screen.getAllByRole('link').map((a) => a.textContent)).toEqual(['Home', 'Fresh daily']);
+    expect(screen.getAllByRole('link').map((a) => a.textContent)).toEqual([
+      'Home',
+      'All products',
+      'Offers',
+      'Fresh daily',
+    ]);
   });
 
   it('links no category until category pages exist', () => {
@@ -65,6 +72,11 @@ describe('CategoryNav', () => {
     renderWithIntl(<CategoryNav categories={CATEGORIES} />);
 
     expect(screen.getAllByRole('link').map((a) => a.textContent)).toEqual(['Home', 'Fresh daily']);
+  });
+
+  it('is left out on phones, where the bottom bar leads to the same lists', () => {
+    renderWithIntl(<CategoryNav categories={CATEGORIES} />);
+    expect(screen.getByRole('navigation')).toHaveClass('hidden', 'md:block');
   });
 
   it('renders no category row while it would hold nothing but Home', () => {

@@ -24,7 +24,7 @@ interface FooterLink {
 
 /** Help destinations, each shown once its page exists. */
 const HELP_LINKS = [
-  { page: 'orders', href: ROUTES.orders, label: 'trackOrder' },
+  { page: 'trackOrder', href: ROUTES.trackOrder, label: 'trackOrder' },
   { page: 'account', href: ROUTES.account, label: 'account' },
   { page: 'contact', href: ROUTES.contact, label: 'contact' },
 ] as const satisfies readonly FooterLink[];

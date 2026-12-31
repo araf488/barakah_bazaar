@@ -37,6 +37,8 @@ export const staffOrder = (overrides: Partial<Order> = {}): Order => ({
   events: [
     { fromStatus: null, toStatus: 'PLACED', note: null, createdAt: '2026-12-08T04:00:00.000Z' },
   ],
+  isGuest: false,
+  guestEmail: null,
   canCancel: true,
   ...overrides,
 });

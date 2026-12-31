@@ -20,7 +20,7 @@ describe('AddToCart', () => {
 
   it('starts at one and steps between 1 and 99', () => {
     const { container } = renderWithIntl(
-      <AddToCart slug="ajwa" variantId="v1" priceLabel="৳1,250.00" />,
+      <AddToCart slug="ajwa" variantId="v1" priceLabel="৳1,250.00" inStock />,
     );
     const quantity = () => container.querySelector('input[name="quantity"]');
 
@@ -35,7 +35,7 @@ describe('AddToCart', () => {
     const listener = vi.fn();
     window.addEventListener(OPEN_CART_EVENT, listener);
     const { container } = renderWithIntl(
-      <AddToCart slug="ajwa" variantId="v1" priceLabel="৳1,250.00" />,
+      <AddToCart slug="ajwa" variantId="v1" priceLabel="৳1,250.00" inStock />,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Increase quantity' }));
 
@@ -49,10 +49,10 @@ describe('AddToCart', () => {
 
   it('explains a refusal', async () => {
     vi.mocked(addToCartAction).mockResolvedValue({ status: 'error', error: 'stock' });
-    renderWithIntl(<AddToCart slug="ajwa" variantId="v1" priceLabel="৳1,250.00" />, 'bn');
+    renderWithIntl(<AddToCart slug="ajwa" variantId="v1" priceLabel="৳1,250.00" inStock />, 'bn');
 
     await act(async () => {
-      fireEvent.submit(screen.getByRole('button', { name: 'কার্টে যোগ করুন' }).closest('form')!);
+      fireEvent.submit(screen.getByRole('button', { name: 'কার্টে রাখুন' }).closest('form')!);
     });
 
     expect(screen.getByRole('alert')).toHaveTextContent('এই পরিমাণের জন্য যথেষ্ট স্টক নেই।');
@@ -71,7 +71,7 @@ describe('AddToCart', () => {
       },
     );
     const { container } = renderWithIntl(
-      <AddToCart slug="ajwa" variantId="v1" priceLabel="৳1,250.00" />,
+      <AddToCart slug="ajwa" variantId="v1" priceLabel="৳1,250.00" inStock />,
     );
     expect(screen.queryByText('৳1,250.00')).not.toBeInTheDocument();
 
@@ -85,5 +85,45 @@ describe('AddToCart', () => {
     act(() => notify([{ isIntersecting: true }]));
     expect(screen.queryByText('৳1,250.00')).not.toBeInTheDocument();
     vi.unstubAllGlobals();
+  });
+
+  it('counts the main buttons as out of sight while the phone’s bottom bar covers them', () => {
+    const observe = vi.fn();
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(_: unknown, options: unknown) {
+          observe(options);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    renderWithIntl(<AddToCart slug="ajwa" variantId="v1" priceLabel="৳1,250.00" inStock />);
+
+    expect(observe).toHaveBeenCalledWith({ rootMargin: '0px 0px -72px 0px' });
+    vi.unstubAllGlobals();
+  });
+
+  it('sends "Buy now" on to checkout, and plain adding nowhere', async () => {
+    vi.mocked(addToCartAction).mockResolvedValue({ status: 'idle' });
+    renderWithIntl(<AddToCart slug="ajwa" variantId="v1" priceLabel="৳1,250.00" inStock />);
+    const press = async (name: string) => {
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name }));
+      });
+      const form = vi.mocked(addToCartAction).mock.lastCall?.[1] as FormData;
+      return [form.get('variantId'), form.get('next')];
+    };
+
+    await expect(press('Buy now')).resolves.toEqual(['v1', 'checkout']);
+    await expect(press('Add to cart')).resolves.toEqual(['v1', null]);
+  });
+
+  it('offers no button for a size that is sold out', () => {
+    renderWithIntl(<AddToCart slug="ajwa" variantId="v1" priceLabel="৳1,250.00" inStock={false} />);
+
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.getByText('Sold out.')).toBeInTheDocument();
   });
 });

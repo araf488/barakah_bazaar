@@ -26,6 +26,9 @@ export interface NewCustomerRow {
 
 const PLACED_AT = Prisma.sql`o.placed_at`;
 
+/** Who ordered: the account, or for a guest the phone number, which every one of their orders has. */
+const BUYER = Prisma.sql`COALESCE(o.user_id::text, o.phone)`;
+
 /** Customers as numbers. Read-only; `null` when the database could not be read. */
 @Injectable()
 export class CustomerReportRepository {
@@ -60,12 +63,12 @@ export class CustomerReportRepository {
     try {
       const [row] = await this.prisma.$queryRaw<OrderingCustomersRow[]>(Prisma.sql`
         SELECT COUNT(*)::int AS ordering,
-          (COUNT(*) FILTER (WHERE EXISTS (
-            SELECT 1 FROM orders o
-            WHERE o.user_id = c.user_id AND ${PLACED_AT} < ${from} AND ${countedOrder()}
+          (COUNT(*) FILTER (WHERE c.buyer IN (
+            SELECT ${BUYER} FROM orders o
+            WHERE ${PLACED_AT} < ${from} AND ${countedOrder()}
           )))::int AS "returning"
         FROM (
-          SELECT DISTINCT o.user_id
+          SELECT DISTINCT ${BUYER} AS buyer
           FROM orders o
           WHERE ${within(PLACED_AT, from, to)} AND ${countedOrder()}
         ) c`);

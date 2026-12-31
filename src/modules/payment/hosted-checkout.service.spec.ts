@@ -105,7 +105,12 @@ describe('HostedCheckoutService', () => {
   };
   /** Refund claims held, by `gateway_reference`: the unique index the repository relies on. */
   let claims: Map<string, PaymentTransaction>;
-  let orders: { findForUser: jest.Mock; findById: jest.Mock; holdActive: jest.Mock };
+  let orders: {
+    findForUser: jest.Mock;
+    findForGuest: jest.Mock;
+    findById: jest.Mock;
+    holdActive: jest.Mock;
+  };
   let gateway: jest.Mocked<PaymentGateway>;
   let notifications: {
     notifyOrderStatus: jest.Mock;
@@ -180,6 +185,9 @@ describe('HostedCheckoutService', () => {
     claims = new Map();
     orders = {
       findForUser: jest.fn().mockResolvedValue(order()),
+      findForGuest: jest
+        .fn()
+        .mockResolvedValue({ ...order(), userId: null, guestEmail: 'guest@example.com' }),
       findById: jest.fn().mockResolvedValue(order()),
       holdActive: jest.fn().mockResolvedValue(true),
     };
@@ -704,6 +712,62 @@ describe('HostedCheckoutService', () => {
         expect.objectContaining({ orderId: 'ord-1' }),
         'Exception occurred in HostedCheckoutService.start',
       );
+    });
+  });
+
+  describe('startForGuest', () => {
+    const wanted = { orderNumber: 'BB-20261017-000042', phone: '01712345678' };
+
+    it('starts the payment of the order that has both numbers', async () => {
+      await expect(service.startForGuest(wanted)).resolves.toMatchObject({
+        ok: true,
+        data: { expiresInSeconds: 900 },
+      });
+      expect(orders.findForGuest).toHaveBeenCalledWith(
+        { orderNumber: 'BB-20261017-000042' },
+        '+8801712345678',
+      );
+      expect(authService.resolveActiveUserId).not.toHaveBeenCalled();
+      expect(gateway.createCheckout.mock.calls[0][0].customer.email).toBe('guest@example.com');
+    });
+
+    it.each([
+      [undefined, 404, 'No order matches that order number and phone number.'],
+      [null, 503, undefined],
+    ])('asks the provider nothing when the lookup answers %s', async (found, status, message) => {
+      orders.findForGuest.mockResolvedValue(found);
+
+      const result = await service.startForGuest(wanted);
+
+      expect(result).toMatchObject({ ok: false, status, ...(message ? { message } : {}) });
+      expect(gateway.createCheckout).not.toHaveBeenCalled();
+    });
+
+    it('keeps the rules of any other payment: not twice, and not after the hold', async () => {
+      const guestOrder = await orders.findForGuest();
+      orders.findForGuest.mockResolvedValue({ ...guestOrder, paymentStatus: 'PAID' });
+      await expect(service.startForGuest(wanted)).resolves.toMatchObject({
+        ok: false,
+        status: 409,
+      });
+
+      orders.findForGuest.mockResolvedValue(guestOrder);
+      orders.holdActive.mockResolvedValue(false);
+      await expect(service.startForGuest(wanted)).resolves.toMatchObject({
+        ok: false,
+        status: 409,
+      });
+      expect(gateway.createCheckout).not.toHaveBeenCalled();
+    });
+
+    it('answers 500 and logs when something breaks', async () => {
+      orders.findForGuest.mockRejectedValue(new Error('boom'));
+
+      await expect(service.startForGuest(wanted)).resolves.toMatchObject({
+        ok: false,
+        status: 500,
+      });
+      expect(logger.error).toHaveBeenCalled();
     });
   });
 

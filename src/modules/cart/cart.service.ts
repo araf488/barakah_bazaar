@@ -11,8 +11,16 @@ import { ServiceResponse, serviceFail, serviceOk } from '../../common/types/serv
 import { AuthService } from '../auth/auth.service';
 import { AdminCatalogRepository } from '../admin/admin-catalog.repository';
 import { CartConstants, CartMessages } from './cart.constants';
-import { CartLine, CartRepository, CartWithItems } from './cart.repository';
-import { AddCartItemDto, CartDto, CartItemDto, UpdateCartItemDto } from './dto/cart.dto';
+import { CartLine, CartRepository, CartWithItems, OrderedLine } from './cart.repository';
+import {
+  AddCartItemDto,
+  CartDto,
+  CartItemDto,
+  ReorderDto,
+  ReorderShortfallDto,
+  UpdateCartItemDto,
+} from './dto/cart.dto';
+import { planReorder } from './reorder';
 
 /**
  * The customer's basket.
@@ -97,6 +105,35 @@ export class CartService {
       return await this.loadCart(owner.data);
     } catch (error) {
       this.logger.error({ err: error }, 'Exception occurred in CartService.addItem');
+      return serviceFail(HttpStatus.INTERNAL_SERVER_ERROR, ErrorMessages.UnexpectedError);
+    }
+  }
+
+  /** Fills the basket up to what one of the customer's orders held, as far as stock allows. */
+  async reorder(user: AuthenticatedUser, orderId: string): Promise<ServiceResponse<ReorderDto>> {
+    try {
+      const owner = await this.authService.resolveActiveUserId(user);
+      if (!owner.ok) {
+        return owner;
+      }
+
+      const lines = await this.repository.findOrderedLines(owner.data, orderId);
+      if (lines === undefined) {
+        return serviceFail(
+          HttpStatus.NOT_FOUND,
+          formatMessage(ErrorMessageTemplates.NotFound, CartConstants.OrderResourceName),
+        );
+      }
+
+      const shortfalls = lines && (await this.topUp(owner.data, lines));
+      if (!shortfalls) {
+        return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, ErrorMessages.ServiceUnavailable);
+      }
+
+      const cart = await this.loadCart(owner.data);
+      return cart.ok ? serviceOk({ cart: cart.data, shortfalls }) : cart;
+    } catch (error) {
+      this.logger.error({ err: error, orderId }, 'Exception occurred in CartService.reorder');
       return serviceFail(HttpStatus.INTERNAL_SERVER_ERROR, ErrorMessages.UnexpectedError);
     }
   }
@@ -196,6 +233,26 @@ export class CartService {
   }
 
   // ── Loading ───────────────────────────────────────────────────────────────
+
+  /** Adds what the basket lacks of these lines; null when the database could not be used. */
+  private async topUp(
+    userId: string,
+    lines: readonly OrderedLine[],
+  ): Promise<ReorderShortfallDto[] | null> {
+    const [cart, available] = await Promise.all([
+      this.repository.findOrCreate(userId),
+      this.repository.availableByVariant(lines.map((line) => line.variantId)),
+    ]);
+    if (!cart || !available) {
+      return null;
+    }
+
+    const held = new Map(cart.items.map((item) => [item.variantId, item.quantity]));
+    const plan = planReorder(lines, { held, available, now: new Date() });
+    const added =
+      plan.additions.length === 0 || (await this.repository.addItems(cart.id, plan.additions));
+    return added ? plan.shortfalls : null;
+  }
 
   private async loadCart(userId: string): Promise<ServiceResponse<CartDto>> {
     const cart = await this.repository.findOrCreate(userId);

@@ -1,20 +1,15 @@
-import { Search } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
+import { Link } from '../../i18n/navigation';
+import { searchHref } from '../../lib/listing';
 import { Eyebrow } from '../Eyebrow';
 import { headingTags } from '../richText';
-import { SearchButton } from '../SearchButton';
 
 /** Rendered size of the panel photographs, for the browser to reserve space. */
 const PANEL_IMAGE = { width: 800, height: 500 } as const;
 
-/**
- * What each panel searches for. English, because product names are English-led and the API's
- * Bangla search is still weak (see SearchPanel's suggestions).
- */
-export const PROMO_QUERIES = { doi: 'Doi', dates: 'Dates' } as const;
-
-type PanelKey = keyof typeof PROMO_QUERIES;
+type PanelKey = 'doi' | 'dates';
 
 const PANELS: ReadonlyArray<{ key: PanelKey; image: string; background: string; action: string }> =
   [
@@ -33,20 +28,20 @@ const PANELS: ReadonlyArray<{ key: PanelKey; image: string; background: string; 
   ];
 
 /**
- * Two editorial panels for the lines the Figma leads with. Each action opens the search with
- * that line typed in, since there is no promotion or landing page behind them. The photographs
- * are texture at low opacity, so they carry an empty alt; a dark scrim keeps the text legible
- * over their brightest pixels.
+ * Two editorial panels for the lines the shop leads with. Each opens what the shop has of that
+ * line, found by its name in the reader's language: which category holds it is the admin's to
+ * change. The photographs are texture at low opacity, so they carry an empty alt; a dark scrim
+ * keeps the text legible over their brightest pixels.
  */
 export function PromoPanels() {
   const t = useTranslations('home.promo');
 
   return (
-    <section className="mx-auto grid max-w-7xl grid-cols-1 gap-5 px-4 py-16 sm:px-6 lg:grid-cols-2 lg:px-8">
+    <section className="mx-auto grid max-w-7xl grid-cols-1 gap-4 px-4 py-6 sm:px-6 sm:py-10 md:grid-cols-2 lg:gap-5 lg:px-8">
       {PANELS.map(({ key, image, background, action }) => (
         <article
           key={key}
-          className={`relative flex min-h-[260px] items-end overflow-hidden rounded-3xl p-8 ${background}`}
+          className={`relative flex min-h-[220px] items-end overflow-hidden rounded-3xl p-6 sm:min-h-[260px] sm:p-8 ${background}`}
         >
           <img
             src={image}
@@ -66,13 +61,13 @@ export function PromoPanels() {
               {t.rich(`${key}Title`, headingTags('text-white'))}
             </h2>
             <p className="mb-5 max-w-xs text-sm text-white/80">{t(`${key}Body`)}</p>
-            <SearchButton
-              query={PROMO_QUERIES[key]}
+            <Link
+              href={searchHref(t(`${key}Term`))}
               className={`inline-flex min-h-11 items-center gap-2 rounded-full px-6 text-sm font-semibold transition active:scale-95 ${action}`}
             >
-              <Search aria-hidden="true" size={16} />
               {t(`${key}Action`)}
-            </SearchButton>
+              <ArrowRight aria-hidden="true" size={16} />
+            </Link>
           </div>
         </article>
       ))}

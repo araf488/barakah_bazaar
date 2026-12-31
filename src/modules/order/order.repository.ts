@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import {
+  Language,
   Order,
   OrderStatus,
   PaymentDirection,
@@ -14,7 +15,7 @@ import { PrismaService } from '../../infra/prisma/prisma.service';
 import { consumeFefo } from '../inventory/batch-consumption';
 import { lockStockLevels, sellableUnits, StockLevels } from '../inventory/sellable-stock';
 import { comingBackQuery } from '../payment/owed.sql';
-import { OrderConstants } from './order.constants';
+import { OrderConstants, RUNNING_STATUSES } from './order.constants';
 
 export type OrderResult = Order | null | undefined;
 
@@ -73,6 +74,12 @@ export type OrderForEmail = Prisma.OrderGetPayload<{ include: ReturnType<typeof 
 /** What `transition` returns when the order was no longer in the status the caller expected. */
 export const TRANSITION_STALE = 'stale' as const;
 
+/** What `place` returns when a guest's phone number has as many cash orders running as it may. */
+export const CASH_ORDER_LIMIT = 'cash-order-limit' as const;
+
+/** How a guest names their order: the number they were given, or the key their checkout page made. */
+export type GuestOrderName = { orderNumber: string } | { guestKey: string };
+
 /** An item the hub no longer has enough of. Nothing was written. */
 export class StockShortfall {
   constructor(
@@ -98,7 +105,9 @@ export interface OrderPage {
 
 /** Everything needed to write one order, already validated and priced. */
 export interface PlaceOrderData {
-  userId: string;
+  /** The account that buys, or null for a guest, whose details are in `guest`. */
+  userId: string | null;
+  guest: { email: string | null; language: Language; key: string } | null;
   warehouseId: string;
   paymentMethod: Prisma.OrderCreateInput['paymentMethod'];
   address: {
@@ -132,7 +141,8 @@ export interface PlaceOrderData {
     unitPricePoysha: bigint;
     lineTotalPoysha: bigint;
   }[];
-  cartId: string;
+  /** The saved basket to empty, if there is one. */
+  cartId: string | null;
 }
 
 /**
@@ -154,9 +164,15 @@ export class OrderRepository {
    * Writes the order, or answers a {@link StockShortfall} when an item sold out or expired after
    * checkout looked. The stock is locked first, so two customers cannot both get the last unit.
    */
-  async place(data: PlaceOrderData): Promise<OrderWithDetail | StockShortfall | null> {
+  async place(
+    data: PlaceOrderData,
+  ): Promise<OrderWithDetail | StockShortfall | typeof CASH_ORDER_LIMIT | null> {
     try {
       return await this.prisma.$transaction(async (tx) => {
+        if (await OrderRepository.isOverCashLimit(tx, data)) {
+          return CASH_ORDER_LIMIT;
+        }
+
         const shortfall = await OrderRepository.findShortfall(
           tx,
           data.warehouseId,
@@ -174,7 +190,7 @@ export class OrderRepository {
         const order = await tx.order.create({
           data: {
             orderNumber,
-            user: { connect: { id: data.userId } },
+            ...OrderRepository.buyerOf(data),
             warehouse: { connect: { id: data.warehouseId } },
             paymentMethod: data.paymentMethod,
             ...data.address,
@@ -240,7 +256,7 @@ export class OrderRepository {
           });
         }
 
-        if (data.promotion) {
+        if (data.promotion && data.userId !== null) {
           // In the order transaction on purpose. A redemption row is what enforces the usage
           // limit, so one written separately could be lost while the discount was still
           // granted — or counted against a customer whose order then failed to write.
@@ -254,7 +270,9 @@ export class OrderRepository {
           });
         }
 
-        await tx.cartItem.deleteMany({ where: { cartId: data.cartId } });
+        if (data.cartId !== null) {
+          await tx.cartItem.deleteMany({ where: { cartId: data.cartId } });
+        }
 
         return order;
       });
@@ -265,6 +283,41 @@ export class OrderRepository {
       );
       return null;
     }
+  }
+
+  /** Who an order belongs to: an account, or a guest and what they left us. */
+  private static buyerOf({ userId, guest }: PlaceOrderData): Partial<Prisma.OrderCreateInput> {
+    return {
+      ...(userId === null ? {} : { user: { connect: { id: userId } } }),
+      ...(guest === null
+        ? {}
+        : { guestEmail: guest.email, guestLanguage: guest.language, guestKey: guest.key }),
+    };
+  }
+
+  /**
+   * Whether a guest's cash order is one too many for its phone number. Every running cash order to
+   * that number counts, whoever placed it. The number is locked first, so two orders placed at once
+   * cannot both be the last one allowed.
+   */
+  private static async isOverCashLimit(
+    tx: Prisma.TransactionClient,
+    { guest, paymentMethod, address }: PlaceOrderData,
+  ): Promise<boolean> {
+    if (guest === null || paymentMethod !== PaymentMethod.CASH_ON_DELIVERY) {
+      return false;
+    }
+
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${address.phone}, 0))`;
+    const running = await tx.order.count({
+      where: {
+        phone: address.phone,
+        paymentMethod: PaymentMethod.CASH_ON_DELIVERY,
+        status: { in: [...RUNNING_STATUSES] },
+      },
+    });
+
+    return running >= OrderConstants.GuestMaxRunningCashOrders;
   }
 
   /**
@@ -372,6 +425,30 @@ export class OrderRepository {
       this.logger.error(
         { err: error, userId, orderId: id },
         'Exception occurred in OrderRepository.findForUser',
+      );
+      return null;
+    }
+  }
+
+  /**
+   * A guest's order, by its name and the phone number on it. One placed with an account is never
+   * found here: its owner signs in to see it.
+   */
+  async findForGuest(
+    name: GuestOrderName,
+    phone: string,
+  ): Promise<OrderWithDetail | null | undefined> {
+    try {
+      return (
+        (await this.prisma.order.findFirst({
+          where: { ...name, phone, userId: null },
+          include: orderInclude,
+        })) ?? undefined
+      );
+    } catch (error) {
+      this.logger.error(
+        { err: error, ...name },
+        'Exception occurred in OrderRepository.findForGuest',
       );
       return null;
     }

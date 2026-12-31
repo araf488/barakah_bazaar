@@ -4,7 +4,9 @@ import { ErrorMessages } from '../../common/constants/error-messages.constants';
 import { ServiceResponse, serviceFail, serviceOk } from '../../common/types/service-response';
 import { Promotion, PromotionType } from '../../infra/prisma/prisma-client';
 import { PromotionConstants, PromotionMessages } from './promotion.constants';
+import { PromotionMapper } from './promotion.mapper';
 import { PromotionRepository } from './promotion.repository';
+import { AnnouncedPromotionDto } from './dto/promotion.dto';
 
 /** What a basket looks like to a promotion. */
 export interface DiscountBasis {
@@ -69,6 +71,25 @@ export class PromotionService {
       return serviceOk({ promotion: promotion as Promotion, discountPoysha });
     } catch (error) {
       this.logger.error({ err: error }, 'Exception occurred in PromotionService.apply');
+      return serviceFail(HttpStatus.INTERNAL_SERVER_ERROR, ErrorMessages.UnexpectedError);
+    }
+  }
+
+  /** Codes to show every visitor: running now, and not yet used up. */
+  async listAnnounced(): Promise<ServiceResponse<AnnouncedPromotionDto[]>> {
+    try {
+      const rows = await this.repository.findAnnounced(new Date());
+      if (rows === null) {
+        return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, PromotionMessages.ListUnavailable);
+      }
+
+      return serviceOk(
+        rows
+          .filter((row) => row.usageLimit === null || row._count.redemptions < row.usageLimit)
+          .map((row) => PromotionMapper.toAnnounced(row)),
+      );
+    } catch (error) {
+      this.logger.error({ err: error }, 'Exception occurred in PromotionService.listAnnounced');
       return serviceFail(HttpStatus.INTERNAL_SERVER_ERROR, ErrorMessages.UnexpectedError);
     }
   }

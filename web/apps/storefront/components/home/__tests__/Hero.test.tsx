@@ -1,7 +1,6 @@
-import { fireEvent, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
 
-import { OPEN_SEARCH_EVENT } from '../../../lib/searchEvents';
 import { renderWithIntl } from '../../../test/intl';
 import { Hero } from '../Hero';
 
@@ -18,15 +17,13 @@ describe('Hero', () => {
     );
   });
 
-  it('opens the search from its one call to action', () => {
-    const listener = vi.fn();
-    window.addEventListener(OPEN_SEARCH_EVENT, listener);
-    renderWithIntl(<Hero />);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Search the bazaar' }));
-
-    expect(listener).toHaveBeenCalledTimes(1);
-    window.removeEventListener(OPEN_SEARCH_EVENT, listener);
+  it.each([
+    ['en' as const, 'See all products', '/en/products'],
+    ['bn' as const, 'সব পণ্য দেখুন', '/bn/products'],
+  ])('leads to the products from its one call to action (%s)', (locale, name, href) => {
+    renderWithIntl(<Hero />, locale);
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+    expect(screen.getByRole('link', { name })).toHaveAttribute('href', href);
   });
 
   it('loads its photograph first and describes what it shows', () => {

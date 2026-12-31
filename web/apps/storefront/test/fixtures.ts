@@ -1,4 +1,5 @@
 import type { CategoryNode, Paginated, ProductListItem } from '../lib/api/catalog';
+import type { AnnouncedPromotion } from '../lib/promotions/announced';
 
 export const category = (overrides: Partial<CategoryNode> = {}): CategoryNode => ({
   id: 'c-dates',
@@ -20,6 +21,10 @@ export const product = (overrides: Partial<ProductListItem> = {}): ProductListIt
   pricingMode: 'UNIT',
   fromPricePoysha: 125000,
   fromPriceFormatted: '৳1,250.00',
+  fromCompareAtPricePoysha: null,
+  topSavingPercent: null,
+  sizeCount: 1,
+  inStock: true,
   primaryImage: { url: 'https://cdn.example.test/ajwa.jpg', altText: null, isPrimary: true },
   handling: { isPerishable: false, storageType: 'AMBIENT' },
   rating: { average: null, count: 0 },
@@ -37,3 +42,17 @@ export const jsonResponse = (body: unknown, status = 200): Response =>
     status,
     headers: { 'Content-Type': 'application/json' },
   });
+
+/** A promo code anyone may use, without any condition unless given. */
+export const announcedPromotion = (over: Partial<AnnouncedPromotion> = {}): AnnouncedPromotion => ({
+  code: 'EID25',
+  nameEn: 'Eid sale',
+  nameBn: 'ঈদ অফার',
+  type: 'PERCENTAGE',
+  value: 25,
+  minSubtotalPoysha: 0,
+  maxDiscountPoysha: null,
+  endsAt: null,
+  perCustomerLimit: null,
+  ...over,
+});

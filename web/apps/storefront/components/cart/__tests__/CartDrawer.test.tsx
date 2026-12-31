@@ -42,9 +42,9 @@ describe('CartDrawer', () => {
     openViaPill();
 
     expect(screen.getByText('Your cart is empty.')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Browse new arrivals', hidden: true })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Browse products', hidden: true })).toHaveAttribute(
       'href',
-      '/en#new-arrivals',
+      '/en/products',
     );
   });
 
@@ -67,17 +67,20 @@ describe('CartDrawer', () => {
     expect(drawer.queryByText(/৳80|free delivery/i)).not.toBeInTheDocument();
   });
 
-  it('asks a guest to sign in to check out, returning to checkout', () => {
+  it('sends a guest to checkout too, with signing in as a choice that leads back there', () => {
     navigationState.pathname = '/en/p/ajwa-dates';
     renderWithIntl(<CartDrawer cart={GUEST_WITH_LINE} />);
     openViaPill();
 
-    expect(
-      screen.getByRole('link', { name: 'Sign in to check out', hidden: true }),
-    ).toHaveAttribute('href', '/en/sign-in?next=%2Fcheckout');
-    expect(
-      screen.getByText('Your cart moves to your account when you sign in.'),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Check out', hidden: true })).toHaveAttribute(
+      'href',
+      '/en/checkout',
+    );
+    expect(screen.getByRole('link', { name: 'sign in', hidden: true })).toHaveAttribute(
+      'href',
+      '/en/sign-in?next=%2Fcheckout',
+    );
+    expect(screen.getByText(/You can order without an account/)).toBeInTheDocument();
   });
 
   it('sends a signed-in customer to checkout', () => {

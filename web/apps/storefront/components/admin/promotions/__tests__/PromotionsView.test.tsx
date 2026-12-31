@@ -48,10 +48,13 @@ describe('PromotionsView', () => {
       promotionPage([
         promotion({ id: 'a', code: 'SOON', startsAt: '2026-12-25T00:00:00.000Z' }),
         promotion({ id: 'b', code: 'OLD', endsAt: '2026-12-10T00:00:00.000Z' }),
-        promotion({ id: 'c', code: 'PAUSED', isActive: false }),
+        promotion({ id: 'c', code: 'PAUSED', isActive: false, isPublic: true }),
       ]),
     );
 
+    const paused = within(screen.getByRole('link', { name: /PAUSED/ }));
+    expect(paused.getByText('Shown on the shop')).toBeVisible();
+    expect(screen.getAllByText('Shown on the shop')).toHaveLength(1);
     expect(within(screen.getByRole('link', { name: /SOON/ })).getByText('Scheduled')).toBeVisible();
     expect(within(screen.getByRole('link', { name: /OLD/ })).getByText('Ended')).toBeVisible();
     expect(

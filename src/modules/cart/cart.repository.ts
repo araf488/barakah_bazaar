@@ -2,41 +2,61 @@ import { Injectable } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { Cart, CartItem, Prisma } from '../../infra/prisma/prisma-client';
 import { PrismaService } from '../../infra/prisma/prisma.service';
+import { publishedProductWhere } from '../catalog/catalog.repository';
 import { readSellableStock } from '../inventory/sellable-stock';
 
 /** `undefined` = no such row for this owner; `null` = the query failed. */
 export type CartItemResult = CartItem | null | undefined;
 
-const cartInclude = {
-  items: {
-    include: {
-      variant: {
-        include: {
-          product: {
-            select: {
-              slug: true,
-              nameEn: true,
-              nameBn: true,
-              isActive: true,
-              publishedAt: true,
-              // Cold-chain handling. Checkout refuses a hub that cannot reach the address
-              // within a perishable's limit, so these have to travel with the basket rather
-              // than be fetched again per line.
-              isPerishable: true,
-              maxDeliveryDistanceKm: true,
-              storageType: true,
-              images: { where: { isPrimary: true }, select: { url: true }, take: 1 },
-            },
-          },
-        },
-      },
+const variantInclude = {
+  product: {
+    select: {
+      slug: true,
+      nameEn: true,
+      nameBn: true,
+      isActive: true,
+      publishedAt: true,
+      // Cold-chain handling. Checkout refuses a hub that cannot reach the address
+      // within a perishable's limit, so these have to travel with the basket rather
+      // than be fetched again per line.
+      isPerishable: true,
+      maxDeliveryDistanceKm: true,
+      storageType: true,
+      images: { where: { isPrimary: true }, select: { url: true }, take: 1 },
     },
-    orderBy: { addedAt: 'asc' },
   },
+} satisfies Prisma.ProductVariantInclude;
+
+const cartInclude = {
+  items: { include: { variant: { include: variantInclude } }, orderBy: { addedAt: 'asc' } },
 } satisfies Prisma.CartInclude;
 
 export type CartWithItems = Prisma.CartGetPayload<{ include: typeof cartInclude }>;
 export type CartLine = CartWithItems['items'][number];
+
+const orderedLineSelect = {
+  variantId: true,
+  quantity: true,
+  productNameEn: true,
+  productNameBn: true,
+  variantNameEn: true,
+  variant: {
+    select: {
+      isActive: true,
+      pricePoysha: true,
+      product: { select: { isActive: true, publishedAt: true } },
+    },
+  },
+} satisfies Prisma.OrderItemSelect;
+
+/** A line of a past order, with what decides whether it can still be bought. */
+export type OrderedLine = Prisma.OrderItemGetPayload<{ select: typeof orderedLineSelect }>;
+
+export interface CartAddition {
+  variantId: string;
+  quantity: number;
+  unitPricePoysha: bigint;
+}
 
 /**
  * Basket persistence.
@@ -104,6 +124,64 @@ export class CartRepository {
         { err: error, cartId, variantId },
         'Exception occurred in CartRepository.addItem',
       );
+      return null;
+    }
+  }
+
+  /** Adds several lines, or none of them. */
+  async addItems(cartId: string, additions: readonly CartAddition[]): Promise<boolean> {
+    try {
+      await this.prisma.$transaction(
+        additions.map(({ variantId, quantity, unitPricePoysha }) =>
+          this.prisma.cartItem.upsert({
+            where: { cartId_variantId: { cartId, variantId } },
+            create: { cartId, variantId, quantity, unitPricePoyshaAtAdd: unitPricePoysha },
+            update: { quantity: { increment: quantity } },
+          }),
+        ),
+      );
+      return true;
+    } catch (error) {
+      this.logger.error(
+        { err: error, cartId, lines: additions.length },
+        'Exception occurred in CartRepository.addItems',
+      );
+      return false;
+    }
+  }
+
+  /** What one of this customer's orders held; `undefined` when it is not theirs or not there. */
+  async findOrderedLines(
+    userId: string,
+    orderId: string,
+  ): Promise<OrderedLine[] | null | undefined> {
+    try {
+      const order = await this.prisma.order.findFirst({
+        where: { id: orderId, userId },
+        select: { items: { select: orderedLineSelect } },
+      });
+      return order?.items;
+    } catch (error) {
+      this.logger.error(
+        { err: error, orderId },
+        'Exception occurred in CartRepository.findOrderedLines',
+      );
+      return null;
+    }
+  }
+
+  /**
+   * The sizes on sale among these, each as a basket line carries it, for a basket that was never
+   * saved. One that is off sale or unknown is left out, so the caller can tell.
+   */
+  async findOnSale(variantIds: readonly string[]): Promise<CartLine['variant'][] | null> {
+    try {
+      return await this.prisma.productVariant.findMany({
+        where: { id: { in: [...variantIds] }, isActive: true, product: publishedProductWhere() },
+        include: variantInclude,
+      });
+    } catch (error) {
+      this.logger.error({ err: error }, 'Exception occurred in CartRepository.findOnSale');
       return null;
     }
   }

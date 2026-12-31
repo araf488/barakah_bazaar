@@ -2,7 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { Category, Prisma } from '../../infra/prisma/prisma-client';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { PrismaService } from '../../infra/prisma/prisma.service';
+import { readSellableStock } from '../inventory/sellable-stock';
 import { CatalogConstants, ProductSort, ProductSortOption } from './catalog.constants';
+import { categoryFamilyIds, inIdOrder } from './catalog.order';
 import { ProductQueryDto } from './dto/product-query.dto';
 
 /** Relations every product projection needs. */
@@ -22,28 +24,49 @@ export interface ProductPage {
   total: number;
 }
 
+/** Ids of the variants at least one active hub can still sell. */
+export type BuyableVariants = ReadonlySet<string>;
+
 /**
  * Only published, active products are ever visible to the public catalog.
  * `publishedAt <= now` is evaluated per call, so a scheduled product goes live
  * without a restart.
  */
-const publishedProductWhere = (): Prisma.ProductWhereInput => ({
+export const publishedProductWhere = (): Prisma.ProductWhereInput => ({
   isActive: true,
   publishedAt: { not: null, lte: new Date() },
 });
 
-const SORT_ORDER_BY: Record<ProductSort, Prisma.ProductOrderByWithRelationInput[]> = {
-  [ProductSortOption.Newest]: [{ publishedAt: 'desc' }],
-  [ProductSortOption.NameAscending]: [{ nameEn: 'asc' }],
-  // Sorting by a related variant's price needs an aggregate Prisma cannot
-  // express in orderBy, so the cheapest variant is already ordered first by
-  // `productInclude` and the list is ordered by name for a stable page.
-  [ProductSortOption.PriceAscending]: [{ nameEn: 'asc' }],
-  [ProductSortOption.PriceDescending]: [{ nameEn: 'desc' }],
+/** Lists leave out a product with no size on sale: it has no price to show or sort by. */
+const listedProductWhere = (): Prisma.ProductWhereInput => ({
+  ...publishedProductWhere(),
+  variants: { some: { isActive: true } },
+});
+
+type PriceSort = typeof ProductSortOption.PriceAscending | typeof ProductSortOption.PriceDescending;
+
+const PRICE_DIRECTION: Record<PriceSort, Prisma.SortOrder> = {
+  [ProductSortOption.PriceAscending]: 'asc',
+  [ProductSortOption.PriceDescending]: 'desc',
+};
+
+const isPriceSort = (sort: ProductSort): sort is PriceSort => sort in PRICE_DIRECTION;
+
+/**
+ * Every order ends on the id. Products published together (an import, the seed) tie on the
+ * first key, and Postgres may break a tie differently per query, which would repeat one product
+ * on page two and never show another.
+ */
+const SORT_ORDER_BY: Record<
+  Exclude<ProductSort, PriceSort>,
+  Prisma.ProductOrderByWithRelationInput[]
+> = {
+  [ProductSortOption.Newest]: [{ publishedAt: 'desc' }, { id: 'asc' }],
+  [ProductSortOption.NameAscending]: [{ nameEn: 'asc' }, { id: 'asc' }],
   // Relevance never reaches Prisma's orderBy: a ranked search resolves its own id order in
   // SQL and this list is re-sorted to match. Mapped to name so the type stays total and a
   // relevance sort with no search term still produces a stable page.
-  [ProductSortOption.Relevance]: [{ nameEn: 'asc' }],
+  [ProductSortOption.Relevance]: [{ nameEn: 'asc' }, { id: 'asc' }],
 };
 
 /**
@@ -77,7 +100,11 @@ export class CatalogRepository {
 
   async findPublishedProducts(query: ProductQueryDto): Promise<ProductPage | null> {
     try {
-      const where = CatalogRepository.buildProductWhere(query);
+      const where = await this.buildProductWhere(query);
+
+      if (isPriceSort(query.sort)) {
+        return await this.findPageByPrice(where, query, PRICE_DIRECTION[query.sort]);
+      }
 
       const [items, total] = await this.prisma.$transaction([
         this.prisma.product.findMany({
@@ -101,6 +128,70 @@ export class CatalogRepository {
   }
 
   /**
+   * One page of the products a search found, with the list's own filters applied to them.
+   *
+   * `rankedIds` is {@link searchProductIds}' answer, best match first. Its order is kept unless
+   * the shopper asked for a price order. The rows are filtered before the page is cut, so the
+   * total is what can be paged through and no page comes up short.
+   */
+  async findRankedProducts(
+    rankedIds: string[],
+    query: ProductQueryDto,
+  ): Promise<ProductPage | null> {
+    try {
+      const where = { ...(await this.buildProductWhere(query)), id: { in: rankedIds } };
+
+      if (isPriceSort(query.sort)) {
+        return await this.findPageByPrice(where, query, PRICE_DIRECTION[query.sort]);
+      }
+
+      const found = await this.prisma.product.findMany({ where, select: { id: true } });
+      const matches = inIdOrder(rankedIds, found).map((row) => row.id);
+      const ids = matches.slice(query.skip, query.skip + query.limit);
+      const products = await this.prisma.product.findMany({
+        where: { id: { in: ids } },
+        include: productInclude,
+      });
+      return { items: inIdOrder(ids, products), total: matches.length };
+    } catch (error) {
+      this.logger.error(
+        { err: error, categorySlug: query.categorySlug, page: query.page },
+        'Exception occurred in CatalogRepository.findRankedProducts',
+      );
+      return null;
+    }
+  }
+
+  /**
+   * One page ordered by each product's cheapest size on sale, the price its card shows.
+   *
+   * Prisma cannot order products by an aggregate of their variants, so the variants are grouped
+   * by product and the page is cut from those groups. Read in one transaction with the count.
+   */
+  private async findPageByPrice(
+    where: Prisma.ProductWhereInput,
+    query: ProductQueryDto,
+    direction: Prisma.SortOrder,
+  ): Promise<ProductPage> {
+    const [cheapest, total] = await this.prisma.$transaction([
+      this.prisma.productVariant.groupBy({
+        by: ['productId'],
+        where: { isActive: true, product: where },
+        orderBy: [{ _min: { pricePoysha: direction } }, { productId: 'asc' }],
+        skip: query.skip,
+        take: query.limit,
+      }),
+      this.prisma.product.count({ where }),
+    ]);
+    const ids = cheapest.map((group) => group.productId);
+    const products = await this.prisma.product.findMany({
+      where: { id: { in: ids } },
+      include: productInclude,
+    });
+    return { items: inIdOrder(ids, products), total };
+  }
+
+  /**
    * Returns the product, or null for both "not found" and "query failed" —
    * the service distinguishes them by first checking database availability.
    */
@@ -119,24 +210,65 @@ export class CatalogRepository {
     }
   }
 
-  private static buildProductWhere(query: ProductQueryDto): Prisma.ProductWhereInput {
-    const where: Prisma.ProductWhereInput = publishedProductWhere();
+  /** These products in the order given; one that is no longer on sale is left out. */
+  async findListedProductsByIds(ids: string[]): Promise<ProductWithRelations[] | null> {
+    try {
+      const products = await this.prisma.product.findMany({
+        where: { ...listedProductWhere(), id: { in: ids } },
+        include: productInclude,
+      });
+      return inIdOrder(ids, products);
+    } catch (error) {
+      this.logger.error(
+        { err: error, products: ids.length },
+        'Exception occurred in CatalogRepository.findListedProductsByIds',
+      );
+      return null;
+    }
+  }
+
+  /**
+   * Which of these products' sizes can still be bought, by the same rule the cart applies.
+   * Null when stock could not be read.
+   */
+  async findBuyableVariants(
+    products: readonly ProductWithRelations[],
+  ): Promise<BuyableVariants | null> {
+    try {
+      const variantIds = products.flatMap(({ variants }) => variants.map(({ id }) => id));
+      const stock = await readSellableStock(this.prisma, variantIds, new Date());
+      return new Set(stock.filter(({ units }) => units > 0).map(({ variantId }) => variantId));
+    } catch (error) {
+      this.logger.error(
+        { err: error, products: products.length },
+        'Exception occurred in CatalogRepository.findBuyableVariants',
+      );
+      return null;
+    }
+  }
+
+  private async buildProductWhere(query: ProductQueryDto): Promise<Prisma.ProductWhereInput> {
+    const where: Prisma.ProductWhereInput = listedProductWhere();
 
     if (query.categorySlug) {
-      where.category = { slug: query.categorySlug };
+      const categories = await this.prisma.category.findMany({
+        where: { isActive: true },
+        select: { id: true, slug: true, parentId: true },
+      });
+      where.categoryId = { in: categoryFamilyIds(categories, query.categorySlug) };
     }
 
     if (query.perishableOnly) {
       where.isPerishable = true;
     }
 
-    const term = query.search?.trim();
-    if (term && term.length >= CatalogConstants.MinSearchTermLength) {
-      where.OR = [
-        { nameEn: { contains: term, mode: 'insensitive' } },
-        { nameBn: { contains: term } },
-        { brand: { contains: term, mode: 'insensitive' } },
-      ];
+    if (query.onOffer) {
+      where.variants = {
+        some: {
+          isActive: true,
+          compareAtPricePoysha: { gt: this.prisma.productVariant.fields.pricePoysha },
+        },
+      };
     }
 
     return where;
@@ -150,6 +282,10 @@ export class CatalogRepository {
    * rather than one, because they fail in opposite directions — full-text handles word forms
    * and multi-word queries but not misspellings, and trigrams handle misspellings but rank a
    * long description poorly.
+   *
+   * A part of a name matches too, for a word still being typed: "খেজ" is not a word full-text
+   * knows, and trigrams only look at the English name. `position` rather than `LIKE`, so a `%`
+   * somebody types is only a percent sign.
    *
    * Bengali is indexed with the `simple` configuration. Postgres ships no Bengali stemmer, and
    * `english` would mangle Bengali tokens; `simple` just lowercases and splits, which is
@@ -170,6 +306,8 @@ export class CatalogRepository {
             p.search_vector @@ websearch_to_tsquery('simple', ${term})
             OR similarity(p.name_en, ${term}) >= ${CatalogConstants.TrigramThreshold}
             OR similarity(coalesce(p.brand, ''), ${term}) >= ${CatalogConstants.TrigramThreshold}
+            OR position(lower(${term}) in lower(p.name_en)) > 0
+            OR position(${term} in p.name_bn) > 0
           )
         ORDER BY
           -- Exact full-text rank first, then fuzzy closeness. A product whose NAME matches
@@ -180,33 +318,14 @@ export class CatalogRepository {
             similarity(p.name_en, ${term}),
             similarity(coalesce(p.brand, ''), ${term})
           ) DESC,
-          p.published_at DESC
+          p.published_at DESC,
+          p.id
         LIMIT ${CatalogConstants.MaxSearchCandidates}
       `;
 
       return rows.map((row) => row.id);
     } catch (error) {
       this.logger.error({ err: error }, 'Exception occurred in CatalogRepository.searchProductIds');
-      return null;
-    }
-  }
-
-  /** Published products by id, in whatever order Prisma returns them. */
-  async findPublishedByIds(ids: string[]): Promise<ProductWithRelations[] | null> {
-    if (ids.length === 0) {
-      return [];
-    }
-
-    try {
-      return await this.prisma.product.findMany({
-        where: { ...publishedProductWhere(), id: { in: ids } },
-        include: productInclude,
-      });
-    } catch (error) {
-      this.logger.error(
-        { err: error },
-        'Exception occurred in CatalogRepository.findPublishedByIds',
-      );
       return null;
     }
   }

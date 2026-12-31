@@ -15,10 +15,11 @@ describe('BottomNav', () => {
     navigationState.pathname = '/en';
   });
 
-  it('offers Home, Search, Cart and Sign in to a guest', () => {
+  it('offers Home, Products, Search, Cart and Sign in to a guest', () => {
     renderWithIntl(<BottomNav cartCount={0} signedIn={false} />);
 
     expect(nav().getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/en');
+    expect(nav().getByRole('link', { name: 'Products' })).toHaveAttribute('href', '/en/products');
     expect(nav().getByRole('button', { name: 'Search' })).toBeInTheDocument();
     expect(nav().getByRole('button', { name: 'Open cart, empty' })).toBeInTheDocument();
     expect(nav().getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/en/sign-in');
@@ -28,6 +29,18 @@ describe('BottomNav', () => {
     navigationState.pathname = '/en';
     renderWithIntl(<BottomNav cartCount={0} signedIn={false} />);
     expect(nav().getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it.each([
+    ['/en/products', true],
+    ['/en/offers', true],
+    ['/en/c/dates', true],
+    ['/en/contact', false],
+  ])('on %s, marks Products as current: %s', (pathname, current) => {
+    navigationState.pathname = pathname;
+    renderWithIntl(<BottomNav cartCount={0} signedIn={false} />);
+    const link = nav().getByRole('link', { name: 'Products' });
+    expect(link.getAttribute('aria-current')).toBe(current ? 'page' : null);
   });
 
   it('opens the search and the cart', () => {

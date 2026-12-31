@@ -148,6 +148,30 @@ describe('DeliveryRepository', () => {
   const GULSHAN = { division: 'Dhaka', district: 'Dhaka', unit: 'Gulshan' };
   const allow = () => null;
 
+  describe('findActiveZones', () => {
+    it('reads the zones that are on, in the admin’s order', async () => {
+      const rows = [zone('zone-1')];
+      prisma.deliveryZone.findMany.mockResolvedValue(rows);
+
+      await expect(repository.findActiveZones()).resolves.toBe(rows);
+      expect(prisma.deliveryZone.findMany).toHaveBeenCalledWith({
+        where: { isActive: true },
+        orderBy: [{ sortOrder: 'asc' }, { nameEn: 'asc' }],
+      });
+    });
+
+    it('returns null and logs when they cannot be read', async () => {
+      const failure = new Error('connection lost');
+      prisma.deliveryZone.findMany.mockRejectedValue(failure);
+
+      await expect(repository.findActiveZones()).resolves.toBeNull();
+      expect(logger.error).toHaveBeenCalledWith(
+        { err: failure },
+        'Exception occurred in DeliveryRepository.findActiveZones',
+      );
+    });
+  });
+
   describe('createZone', () => {
     const data = (overrides = {}) => ({
       nameEn: 'Inside Dhaka',

@@ -1,21 +1,25 @@
 import type { ProductVariant } from './api/catalog';
 
-/** The variant selected on arrival: the admin's default, else the first listed. */
+/** The variant selected on arrival: the admin's default, or the first in stock when it sold out. */
 export const defaultVariant = (variants: ProductVariant[]): ProductVariant | undefined =>
-  variants.find((variant) => variant.isDefault) ?? variants[0];
+  variants.find((variant) => variant.isDefault && variant.inStock) ??
+  variants.find((variant) => variant.inStock) ??
+  variants.find((variant) => variant.isDefault) ??
+  variants[0];
 
 const PERCENT = 100;
 
 /**
  * Whole-percent saving against the compare-at price, for display only (the server prices the
- * order). `null` when there is no compare-at price or it is not higher than the price.
+ * order). Rounded down, as the API does for a card, so neither promises more than the price
+ * gives. `null` when there is nothing to claim.
  */
 export const savingPercent = (variant: ProductVariant): number | null => {
   const compareAt = variant.compareAtPricePoysha;
   if (!compareAt || compareAt <= variant.pricePoysha) {
     return null;
   }
-  return Math.round(((compareAt - variant.pricePoysha) / compareAt) * PERCENT);
+  return Math.floor(((compareAt - variant.pricePoysha) * PERCENT) / compareAt) || null;
 };
 
 /** Hours of shelf life at which the page switches from hours to days. */

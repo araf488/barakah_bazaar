@@ -8,6 +8,7 @@ const LIMITS = {
   AUTH_RATE_LIMIT: 10,
   AUTH_ACCOUNT_RATE_LIMIT: 20,
   AUTH_PHONE_RATE_LIMIT: 5,
+  ORDER_LOOKUP_RATE_LIMIT: 15,
   WRITE_RATE_LIMIT: 60,
   PAYMENT_CALLBACK_RATE_LIMIT: 60,
 };
@@ -26,6 +27,9 @@ class Routes {
 
   @RateLimit('auth-phone')
   phoneSignIn(): void {}
+
+  @RateLimit('order-lookup')
+  trackOrder(): void {}
 
   @RateLimit('geocoding')
   search(): void {}
@@ -88,6 +92,15 @@ describe('buildThrottlerOptions', () => {
       );
     });
 
+    it('configures a bucket named "order-lookup" from ORDER_LOOKUP_RATE_LIMIT', () => {
+      expect(bucket('order-lookup')).toEqual(
+        expect.objectContaining({ name: 'order-lookup', ttl: 60_000, limit: 15 }),
+      );
+      expect(bucketsOf({ ...LIMITS, ORDER_LOOKUP_RATE_LIMIT: 4 })).toContainEqual(
+        expect.objectContaining({ name: 'order-lookup', limit: 4 }),
+      );
+    });
+
     it('keeps the existing geocoding bucket alongside them', () => {
       expect(bucket('geocoding')).toEqual(
         expect.objectContaining({ name: 'geocoding', ttl: 60_000, limit: 30 }),
@@ -111,7 +124,7 @@ describe('buildThrottlerOptions', () => {
 
     it('gives every bucket the same one-minute window', () => {
       expect(bucketsOf().map((option) => option.ttl)).toEqual([
-        60_000, 60_000, 60_000, 60_000, 60_000, 60_000,
+        60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000,
       ]);
     });
 
@@ -121,6 +134,7 @@ describe('buildThrottlerOptions', () => {
         ThrottleBuckets.AuthIp,
         ThrottleBuckets.AuthAccount,
         ThrottleBuckets.AuthPhone,
+        ThrottleBuckets.OrderLookup,
         ThrottleBuckets.PaymentCallback,
         ThrottleBuckets.Writes,
       ]);
@@ -409,5 +423,17 @@ describe('the auth-phone bucket', () => {
     expect(tracker({ body: { phone: '01712345678' } })).toBe(
       tracker({ body: { phone: '+8801712345678' } }),
     );
+  });
+});
+
+describe('the order-lookup bucket', () => {
+  const lookup = { orderNumber: 'BB-1', phone: '01712345678' };
+
+  it('counts look-ups by phone number, apart from phone sign-ins', () => {
+    expect(applies('order-lookup', Routes.prototype.trackOrder, 'POST', lookup)).toBe(true);
+    expect(applies('auth-phone', Routes.prototype.trackOrder, 'POST', lookup)).toBe(false);
+    expect(applies('order-lookup', Routes.prototype.phoneSignIn, 'POST', lookup)).toBe(false);
+    const tracker = bucket('order-lookup')?.getTracker as (req: unknown) => string;
+    expect(tracker({ body: lookup })).toBe('+8801712345678');
   });
 });

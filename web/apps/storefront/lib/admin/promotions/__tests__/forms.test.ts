@@ -35,6 +35,7 @@ describe('parsePromotionForm, success', () => {
         usageLimit: null,
         perCustomerLimit: null,
         isActive: false,
+        isPublic: false,
       },
     });
   });
@@ -50,6 +51,7 @@ describe('parsePromotionForm, success', () => {
         usageLimit: '500',
         perCustomerLimit: '1',
         isActive: 'on',
+        isPublic: 'on',
       }),
     ).toEqual({
       ok: true,
@@ -66,6 +68,7 @@ describe('parsePromotionForm, success', () => {
         usageLimit: 500,
         perCustomerLimit: 1,
         isActive: true,
+        isPublic: true,
       },
     });
   });
@@ -98,6 +101,11 @@ describe('parsePromotionForm, success', () => {
   it('takes isActive only from the checkbox value on', () => {
     expect(parse({ isActive: 'on' })).toMatchObject({ input: { isActive: true } });
     expect(parse({ isActive: 'yes' })).toMatchObject({ input: { isActive: false } });
+  });
+
+  it('shows a code to everyone only when that box is ticked', () => {
+    expect(parse({ isPublic: 'on' })).toMatchObject({ input: { isPublic: true } });
+    expect(parse({ isActive: 'on' })).toMatchObject({ input: { isPublic: false } });
   });
 });
 

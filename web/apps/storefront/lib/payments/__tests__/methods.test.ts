@@ -4,18 +4,18 @@ vi.mock('react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('react')>()),
   cache: <T>(fn: T) => fn,
 }));
-vi.mock('../../account/caller', () => ({ accountCaller: vi.fn() }));
+vi.mock('../../guest/caller', () => ({ visitorCaller: vi.fn() }));
 vi.mock('../api', () => ({ paymentsApi: { methods: vi.fn() } }));
 
 const { getPaymentOffer, paymentChoiceFor } = await import('../methods');
-const { accountCaller } = await import('../../account/caller');
+const { visitorCaller } = await import('../../guest/caller');
 const { paymentsApi } = await import('../api');
 
-const CALLER = { deviceId: 'd', accessToken: 'at' };
+const CALLER = { deviceId: 'd', userAgent: null };
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(accountCaller).mockResolvedValue(CALLER);
+  vi.mocked(visitorCaller).mockResolvedValue(CALLER);
 });
 
 const RANGE = { minPoysha: 1_000, maxPoysha: 50_000_000 };
@@ -59,10 +59,10 @@ describe('getPaymentOffer', () => {
     await expect(getPaymentOffer()).resolves.toEqual(CASH_ONLY);
   });
 
-  it('offers cash alone without a session, without calling the API', async () => {
-    vi.mocked(accountCaller).mockResolvedValue(null);
-    await expect(getPaymentOffer()).resolves.toEqual(CASH_ONLY);
-    expect(paymentsApi.methods).not.toHaveBeenCalled();
+  it('asks for whoever is on the page, signed in or not', async () => {
+    answer(['CASH_ON_DELIVERY']);
+    await getPaymentOffer();
+    expect(paymentsApi.methods).toHaveBeenCalledWith(CALLER);
   });
 });
 

@@ -177,6 +177,11 @@ const baseEnvSchema = z.object({
    * bounds code guessing and SMS spend against one number from many IPs.
    */
   AUTH_PHONE_RATE_LIMIT: z.coerce.number().int().positive().default(5),
+  /**
+   * Look-ups per minute, per submitted phone number, of an order placed without an account: room
+   * to reload the tracking page, too slow to try order numbers against somebody's phone number.
+   */
+  ORDER_LOOKUP_RATE_LIMIT: z.coerce.number().int().positive().default(15),
   /** Seconds a number must wait before another code (verification or sign-in) may be sent to it. */
   PHONE_CODE_RESEND_COOLDOWN_SECONDS: z.coerce.number().int().positive().default(60),
   /**

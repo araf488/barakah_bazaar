@@ -17,14 +17,45 @@ const staff: AuthenticatedUser = {
 };
 
 describe('DeliveryController', () => {
-  let delivery: { quote: jest.Mock };
+  let delivery: { quote: jest.Mock; listRates: jest.Mock };
   let logger: jest.Mocked<PinoLogger>;
   let controller: DeliveryController;
 
   beforeEach(() => {
-    delivery = { quote: jest.fn() };
+    delivery = { quote: jest.fn(), listRates: jest.fn() };
     logger = createMockLogger();
     controller = new DeliveryController(delivery as unknown as DeliveryService, logger);
+  });
+
+  it('lists the rates to anyone, signed in or not', async () => {
+    const rates = [
+      { nameEn: 'Dhaka city', nameBn: 'ঢাকা শহর', feePoysha: 6000, freeAbovePoysha: 150000 },
+    ];
+    delivery.listRates.mockResolvedValue({ ok: true, data: rates });
+
+    await expect(controller.listRates()).resolves.toEqual(rates);
+    expect(
+      new Reflector().get<boolean>(MetadataKeys.IsPublic, DeliveryController.prototype.listRates),
+    ).toBe(true);
+    expect(
+      new Reflector().get<boolean>(MetadataKeys.IsPublic, DeliveryController.prototype.quote),
+    ).toBeUndefined();
+  });
+
+  it('passes unreadable rates through as 503, and logs it', async () => {
+    delivery.listRates.mockResolvedValue({
+      ok: false,
+      status: HttpStatus.SERVICE_UNAVAILABLE,
+      message: 'Could not load delivery pricing. Please try again.',
+    });
+
+    await expect(controller.listRates()).rejects.toMatchObject({
+      status: HttpStatus.SERVICE_UNAVAILABLE,
+    });
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ err: expect.any(HttpException) }),
+      'Exception occurred in DeliveryController.listRates',
+    );
   });
 
   it('quotes for the destination and basket value given', async () => {

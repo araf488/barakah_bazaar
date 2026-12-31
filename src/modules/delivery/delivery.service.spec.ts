@@ -42,6 +42,7 @@ describe('DeliveryService', () => {
   beforeEach(() => {
     repository = {
       findCandidates: jest.fn(),
+      findActiveZones: jest.fn(),
       findSlotsForWarehouse: jest.fn(),
       countBookings: jest.fn(),
       findSlotById: jest.fn(),
@@ -193,6 +194,44 @@ describe('DeliveryService', () => {
       const result = await service.resolveFee(dhaka, 100000n);
 
       expect(result.ok === false && result.status).toBe(HttpStatus.SERVICE_UNAVAILABLE);
+    });
+  });
+
+  describe('listRates', () => {
+    it('gives each zone’s fee and free-delivery level, and nothing internal', async () => {
+      repository.findActiveZones.mockResolvedValue([
+        zone('Dhaka city', 6000n, 150000n),
+        zone('Elsewhere', 12000n),
+      ]);
+
+      await expect(service.listRates()).resolves.toEqual({
+        ok: true,
+        data: [
+          { nameEn: 'Dhaka city', nameBn: null, feePoysha: 6000, freeAbovePoysha: 150000 },
+          { nameEn: 'Elsewhere', nameBn: null, feePoysha: 12000, freeAbovePoysha: null },
+        ],
+      });
+    });
+
+    it('reports 503 when the zones cannot be read', async () => {
+      repository.findActiveZones.mockResolvedValue(null);
+
+      await expect(service.listRates()).resolves.toEqual({
+        ok: false,
+        status: HttpStatus.SERVICE_UNAVAILABLE,
+        message: 'Could not load delivery pricing. Please try again.',
+      });
+    });
+
+    it('answers 500 and logs when the repository throws outright', async () => {
+      const failure = new Error('unexpected');
+      repository.findActiveZones.mockRejectedValue(failure);
+
+      await expect(service.listRates()).resolves.toMatchObject({ ok: false, status: 500 });
+      expect(logger.error).toHaveBeenCalledWith(
+        { err: failure },
+        'Exception occurred in DeliveryService.listRates',
+      );
     });
   });
 

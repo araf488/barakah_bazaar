@@ -13,6 +13,7 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { Public } from '../../common/decorators/public.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { unwrapOrThrow } from '../../common/types/service-response';
@@ -23,6 +24,7 @@ import { PromotionConstants } from './promotion.constants';
 import { PromotionMapper } from './promotion.mapper';
 import { PromotionService } from './promotion.service';
 import {
+  AnnouncedPromotionDto,
   PreviewPromotionDto,
   PromotionDto,
   PromotionListDto,
@@ -31,13 +33,13 @@ import {
 } from './dto/promotion.dto';
 
 /**
- * Checking a promo code before checkout.
+ * The promo codes shown to everyone, and checking one before checkout.
  *
- * Advisory only: checkout re-applies the code server-side against the real basket. This
+ * The check is advisory only: checkout re-applies the code server-side against the real basket. This
  * exists so the storefront can show a saving before the customer commits, not so the client
  * can tell the server what to deduct.
  *
- * It is authenticated because the per-customer limit is part of the answer — an anonymous
+ * The check is authenticated because the per-customer limit is part of the answer — an anonymous
  * preview could not say whether *this* customer has already used the code.
  */
 @ApiTags('Promotions')
@@ -49,6 +51,19 @@ export class PromotionController {
     private readonly authService: AuthService,
     @InjectPinoLogger(PromotionController.name) private readonly logger: PinoLogger,
   ) {}
+
+  @Public()
+  @Get()
+  @ApiOperation({ summary: 'Promo codes anyone may use now, the soonest to end first' })
+  @ApiResponse({ status: HttpStatus.OK, type: [AnnouncedPromotionDto] })
+  async listAnnounced(): Promise<AnnouncedPromotionDto[]> {
+    try {
+      return unwrapOrThrow(await this.promotions.listAnnounced());
+    } catch (error) {
+      this.logger.error({ err: error }, 'Exception occurred in PromotionController.listAnnounced');
+      throw error;
+    }
+  }
 
   @Post('preview')
   @HttpCode(HttpStatus.OK)

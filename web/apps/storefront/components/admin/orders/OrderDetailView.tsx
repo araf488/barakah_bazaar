@@ -76,7 +76,14 @@ function DeliverTo({ order }: { order: Order }) {
       <h2 id="deliver-title" className={CARD_TITLE}>
         {ORDER_DETAIL_COPY.deliverTo}
       </h2>
-      <p className="font-medium text-ink">{order.recipientName}</p>
+      <p className="font-medium text-ink">
+        {order.recipientName}
+        {order.isGuest ? (
+          <span className="ml-2 inline-flex rounded-full border border-border bg-warm px-2.5 py-0.5 text-xs font-semibold text-ink">
+            {ORDER_DETAIL_COPY.guest}
+          </span>
+        ) : null}
+      </p>
       <a
         href={`tel:${order.phone}`}
         className="inline-flex min-h-11 items-center gap-2 font-semibold text-brand underline-offset-4 hover:underline"
@@ -88,6 +95,12 @@ function DeliverTo({ order }: { order: Order }) {
       <p className="text-subtle">
         {placeLine(order)}, {order.division}
       </p>
+      {order.guestEmail ? (
+        <p className="text-subtle">
+          <span className="block text-xs font-semibold">{ORDER_DETAIL_COPY.guestEmail}</span>
+          <span className="break-all text-ink">{order.guestEmail}</span>
+        </p>
+      ) : null}
       {order.customerNote ? (
         <div className="rounded-xl bg-warm p-3">
           <p className="text-xs font-semibold text-subtle">{ORDER_DETAIL_COPY.customerNote}</p>

@@ -4,6 +4,7 @@ import { categoryPath, productPath, ROUTES } from '../routes';
 
 describe('storefront routes', () => {
   it('builds category and product paths from their slugs', () => {
+    expect(ROUTES.products).toBe('/products');
     expect(categoryPath('dates')).toBe('/c/dates');
     expect(productPath('ajwa-dates')).toBe('/p/ajwa-dates');
   });

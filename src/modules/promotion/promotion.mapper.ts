@@ -1,6 +1,6 @@
 import { Money } from '../../common/money/money';
 import { Promotion } from '../../infra/prisma/prisma-client';
-import { PromotionDto, PromotionPreviewDto } from './dto/promotion.dto';
+import { AnnouncedPromotionDto, PromotionDto, PromotionPreviewDto } from './dto/promotion.dto';
 
 export const PromotionMapper = {
   toDto(row: Promotion): PromotionDto {
@@ -19,6 +19,23 @@ export const PromotionMapper = {
       usageLimit: row.usageLimit,
       perCustomerLimit: row.perCustomerLimit,
       isActive: row.isActive,
+      isPublic: row.isPublic,
+    };
+  },
+
+  /** What visitors are told: the terms they must meet, never the total limit or how much is used. */
+  toAnnounced(row: Promotion): AnnouncedPromotionDto {
+    return {
+      code: row.code,
+      nameEn: row.nameEn,
+      nameBn: row.nameBn,
+      type: row.type,
+      value: Money.toJsonNumber(row.value),
+      minSubtotalPoysha: Money.toJsonNumber(row.minSubtotalPoysha),
+      maxDiscountPoysha:
+        row.maxDiscountPoysha === null ? null : Money.toJsonNumber(row.maxDiscountPoysha),
+      endsAt: row.endsAt ? row.endsAt.toISOString() : null,
+      perCustomerLimit: row.perCustomerLimit,
     };
   },
 

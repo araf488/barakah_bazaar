@@ -7,7 +7,7 @@ import type { Policy } from './types';
  */
 export const PRIVACY_POLICY: Policy = {
   path: ROUTES.privacy,
-  updatedOn: '2026-12-30',
+  updatedOn: '2026-12-31',
   text: {
     en: {
       title: 'Privacy policy',
@@ -22,7 +22,7 @@ export const PRIVACY_POLICY: Policy = {
             'We keep what you give us, and what your orders create:',
             [
               'Your account: your name, your email address, and your phone number if you add one. Your password is stored in a scrambled form that nobody here can read.',
-              'Where we deliver: the names, phone numbers and addresses you save.',
+              'Where we deliver: the names, phone numbers and addresses you save, or give with an order. If you order without an account you can add an email address, and we use it only for news of that order.',
               'Your orders: what you bought, how you paid, your delivery note, and what happened to the order.',
               'Your reviews. We show them without your name.',
               'Your sign-ins: the kind of browser and device, when it was used, and a shortened network address, so that you can see where you are signed in.',
@@ -68,6 +68,7 @@ export const PRIVACY_POLICY: Policy = {
             [
               'Your sign-in, so that you do not have to sign in on every page.',
               'Your cart, for 30 days, if you shop without signing in.',
+              'If you order without an account: the delivery details you typed, for up to 2 hours, and the number and phone of your last order, for 30 days, so that you can see where it is.',
               'A number that names this browser, for up to 400 days, so that your list of signed-in devices is right.',
               'The language you are reading in.',
             ],
@@ -134,7 +135,7 @@ export const PRIVACY_POLICY: Policy = {
             'আপনি নিজে যা দেন, আর অর্ডার করলে যা তৈরি হয়:',
             [
               'আপনার অ্যাকাউন্ট: নাম, ইমেইল, আর যোগ করলে ফোন নম্বর। পাসওয়ার্ড এমনভাবে বদলে রাখা হয় যে আমাদের কেউও তা পড়তে পারে না।',
-              'ডেলিভারির ঠিকানা: যে নাম, ফোন নম্বর আর ঠিকানা আপনি সেভ করেন।',
+              'ডেলিভারির ঠিকানা: যে নাম, ফোন নম্বর আর ঠিকানা আপনি সেভ করেন বা অর্ডারের সাথে দেন। অ্যাকাউন্ট ছাড়া অর্ডার করলে চাইলে ইমেইলও দিতে পারেন, সেটি শুধু ওই অর্ডারের খবর পাঠাতে লাগে।',
               'আপনার অর্ডার: কী কিনেছেন, কীভাবে টাকা দিয়েছেন, ডেলিভারির নোট, আর অর্ডারটির কী হলো।',
               'আপনার রিভিউ। রিভিউয়ের সাথে আপনার নাম দেখাই না।',
               'আপনার সাইন ইন: কী ধরনের ব্রাউজার ও ডিভাইস, কখন ব্যবহার হয়েছে, আর নেটওয়ার্ক ঠিকানার একটি অংশ, যাতে কোথায় কোথায় সাইন ইন করা আছে তা আপনি দেখতে পারেন।',
@@ -180,6 +181,7 @@ export const PRIVACY_POLICY: Policy = {
             [
               'আপনার সাইন ইন, যাতে প্রতি পাতায় আবার সাইন ইন করতে না হয়।',
               'সাইন ইন না করে কেনাকাটা করলে আপনার কার্ট, ৩০ দিন।',
+              'অ্যাকাউন্ট ছাড়া অর্ডার করলে: ডেলিভারির যে তথ্য লিখেছেন, সর্বোচ্চ ২ ঘণ্টা; আর শেষ অর্ডারের নম্বর ও ফোন নম্বর, ৩০ দিন, যাতে অর্ডার কোথায় আছে তা দেখতে পারেন।',
               'এই ব্রাউজারের একটি নম্বর, সর্বোচ্চ ৪০০ দিন, যাতে আপনার ডিভাইসের তালিকা ঠিক থাকে।',
               'আপনি যে ভাষায় পড়ছেন।',
             ],

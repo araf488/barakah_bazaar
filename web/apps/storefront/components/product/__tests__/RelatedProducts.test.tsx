@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { category, page, product } from '../../../test/fixtures';
 import { renderWithIntl } from '../../../test/intl';
 
-vi.mock('../../../lib/api/catalog', () => ({ listNewestProducts: vi.fn() }));
+vi.mock('../../../lib/api/catalog', () => ({ listProducts: vi.fn() }));
 vi.mock('../../../lib/cart/getCart', () => ({
   getCart: vi.fn(async () => ({
     mode: 'guest',
@@ -23,13 +23,13 @@ vi.mock('../../../lib/cart/actions', () => ({
 }));
 
 const { RelatedList, RelatedProducts } = await import('../RelatedProducts');
-const { listNewestProducts } = await import('../../../lib/api/catalog');
+const { listProducts } = await import('../../../lib/api/catalog');
 
 const items = (slugs: string[]) => slugs.map((slug) => product({ id: slug, slug, nameEn: slug }));
 
 describe('RelatedProducts', () => {
-  const load = async (result: Awaited<ReturnType<typeof listNewestProducts>>) => {
-    vi.mocked(listNewestProducts).mockResolvedValue(result);
+  const load = async (result: Awaited<ReturnType<typeof listProducts>>) => {
+    vi.mocked(listProducts).mockResolvedValue(result);
     return (await RelatedProducts({
       slug: 'ajwa',
       categorySlug: 'dates',
@@ -41,7 +41,7 @@ describe('RelatedProducts', () => {
 
   it('asks for five from the same category so four remain without this product', async () => {
     await load({ ok: true, page: page([]) });
-    expect(listNewestProducts).toHaveBeenCalledWith({ categorySlug: 'dates', limit: 5 });
+    expect(listProducts).toHaveBeenCalledWith({ categorySlug: 'dates', limit: 5 });
   });
 
   it('drops the product being viewed and keeps four', async () => {

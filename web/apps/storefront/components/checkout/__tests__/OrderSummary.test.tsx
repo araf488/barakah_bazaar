@@ -142,9 +142,24 @@ describe('OrderSummary', () => {
 
   it('shows the delivery fee as unavailable when the quote failed', () => {
     renderWithIntl(
-      <OrderSummary cart={CART} addressId="addr-1" quote={null} blocker={null} methods={CASH} />,
+      <OrderSummary
+        cart={CART}
+        addressId="addr-1"
+        quote={{ ok: false, error: 'noZone' }}
+        blocker="noZone"
+        methods={CASH}
+      />,
     );
     expect(screen.getByText('Not available', { selector: 'dd' })).toBeInTheDocument();
+    expect(screen.queryByText(/in cash when it arrives/)).not.toBeInTheDocument();
+  });
+
+  it('promises no delivery fee, and no total to pay, before there is an address', () => {
+    renderWithIntl(
+      <OrderSummary cart={CART} addressId={null} quote={null} blocker="noAddress" methods={CASH} />,
+    );
+    expect(screen.getByText('Once we have an address', { selector: 'dd' })).toBeInTheDocument();
+    expect(screen.queryByText(/in cash when it arrives/)).not.toBeInTheDocument();
   });
 
   it('writes amounts in Bengali digits on a Bangla page', () => {

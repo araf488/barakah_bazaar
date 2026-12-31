@@ -41,6 +41,7 @@ const { getPaymentOffer } = await import('../../../../../../lib/payments/methods
 const { getOrder } = await import('../../../../../../lib/checkout/getOrder');
 const { redirect } = await import('../../../../../../i18n/navigation');
 const { CancelOrder } = await import('../../../../../../components/orders/CancelOrder');
+const { OrderAgain } = await import('../../../../../../components/orders/OrderAgain');
 const { OnlinePayPanel } = await import('../../../../../../components/payments/OnlinePayPanel');
 const { RefundNotice } = await import('../../../../../../components/payments/RefundNotice');
 const { PaymentCheckNotice } =
@@ -113,6 +114,14 @@ describe('order page', () => {
     expect(text).toContain('t:paymentMethod.CASH_ON_DELIVERY');
     expect(text).toContain('t:paymentStatus.PENDING');
     expect(tree.some((el) => el.props.href === '/account/orders')).toBe(true);
+  });
+
+  it('offers to order the same products again', async () => {
+    const placed = order({ status: 'DELIVERED' });
+    vi.mocked(getOrder).mockResolvedValue(placed);
+
+    const again = (await render()).find((el) => el.type === OrderAgain);
+    expect(again?.props).toEqual({ orderId: 'order-1', lineCount: placed.items.length });
   });
 
   it('hands the cancel control what the API says about cancelling', async () => {

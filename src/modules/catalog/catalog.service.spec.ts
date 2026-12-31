@@ -15,7 +15,9 @@ describe('CatalogService', () => {
     findPublishedProducts: jest.Mock;
     findPublishedProductBySlug: jest.Mock;
     searchProductIds: jest.Mock;
-    findPublishedByIds: jest.Mock;
+    findRankedProducts: jest.Mock;
+    findListedProductsByIds: jest.Mock;
+    findBuyableVariants: jest.Mock;
   };
   let logger: jest.Mocked<PinoLogger>;
   let service: CatalogService;
@@ -26,7 +28,9 @@ describe('CatalogService', () => {
       findPublishedProducts: jest.fn(),
       findPublishedProductBySlug: jest.fn(),
       searchProductIds: jest.fn().mockResolvedValue([]),
-      findPublishedByIds: jest.fn().mockResolvedValue([]),
+      findRankedProducts: jest.fn().mockResolvedValue({ items: [], total: 0 }),
+      findListedProductsByIds: jest.fn().mockResolvedValue([productFixture()]),
+      findBuyableVariants: jest.fn().mockResolvedValue(new Set(['var-500g'])),
     };
     logger = createMockLogger();
     service = new CatalogService(repository as unknown as CatalogRepository, logger);
@@ -83,6 +87,27 @@ describe('CatalogService', () => {
     });
   });
 
+  describe('listProductsByIds', () => {
+    it('gives list items, stock included, in the order the repository kept', async () => {
+      repository.findBuyableVariants.mockResolvedValue(new Set());
+
+      const result = await service.listProductsByIds(['p1']);
+
+      expect(repository.findListedProductsByIds).toHaveBeenCalledWith(['p1']);
+      expect(result.ok && result.data.map(({ slug, inStock }) => [slug, inStock])).toEqual([
+        ['premium-almonds', false],
+      ]);
+    });
+
+    it('answers 503 when they cannot be read, and 500 when something breaks', async () => {
+      repository.findListedProductsByIds.mockResolvedValue(null);
+      await expect(service.listProductsByIds(['p1'])).resolves.toMatchObject({ status: 503 });
+
+      repository.findListedProductsByIds.mockRejectedValue(new Error('boom'));
+      await expect(service.listProductsByIds(['p1'])).resolves.toMatchObject({ status: 500 });
+    });
+  });
+
   describe('listProducts', () => {
     it('returns the mapped page', async () => {
       repository.findPublishedProducts.mockResolvedValue({ items: [productFixture()], total: 1 });
@@ -91,6 +116,29 @@ describe('CatalogService', () => {
 
       expect(result.ok).toBe(true);
       expect(result.ok && result.data.items[0].slug).toBe('premium-almonds');
+    });
+
+    it('marks what can be bought, whether browsing or searching', async () => {
+      const page = { items: [productFixture()], total: 1 };
+      repository.findPublishedProducts.mockResolvedValue(page);
+      repository.findRankedProducts.mockResolvedValue(page);
+      repository.findBuyableVariants.mockResolvedValue(new Set());
+
+      const browsed = await service.listProducts(buildQuery());
+      const found = await service.listProducts(buildQuery({ search: 'almond' }));
+
+      expect(repository.findBuyableVariants).toHaveBeenCalledWith(page.items);
+      expect(browsed.ok && browsed.data.items[0].inStock).toBe(false);
+      expect(found.ok && found.data.items[0].inStock).toBe(false);
+    });
+
+    it('still lists products when their stock cannot be read', async () => {
+      repository.findPublishedProducts.mockResolvedValue({ items: [productFixture()], total: 1 });
+      repository.findBuyableVariants.mockResolvedValue(null);
+
+      const result = await service.listProducts(buildQuery());
+
+      expect(result.ok && result.data.items[0].inStock).toBe(true);
     });
 
     it('reports pagination metadata derived from the total', async () => {
@@ -180,69 +228,34 @@ describe('CatalogService', () => {
       expect(repository.searchProductIds).toHaveBeenCalledWith('almond');
     });
 
-    it('preserves the rank order the database computed', async () => {
-      // WHERE id IN (...) returns rows in whatever order Postgres finds convenient, so
-      // hydrating without restoring the rank silently discards the ranking.
+    it('answers with the page the repository cut, in its order', async () => {
       repository.searchProductIds.mockResolvedValue(['p3', 'p1', 'p2']);
-      repository.findPublishedByIds.mockResolvedValue(ranked(['p1', 'p2', 'p3']));
+      repository.findRankedProducts.mockResolvedValue({ items: ranked(['p3', 'p1']), total: 3 });
+      const query = buildQuery({ search: 'almond', limit: 2 });
 
-      const result = await service.listProducts(buildQuery({ search: 'almond' }));
+      const result = await service.listProducts(query);
 
-      expect(result.ok && result.data.items.map((item) => item.id)).toEqual(['p3', 'p1', 'p2']);
+      expect(repository.findRankedProducts).toHaveBeenCalledWith(['p3', 'p1', 'p2'], query);
+      expect(result.ok && result.data.items.map((item) => item.id)).toEqual(['p3', 'p1']);
+      expect(result.ok && result.data.meta).toMatchObject({ totalItems: 3, hasNextPage: true });
     });
 
-    it('pages the ranked ids rather than the hydrated rows', async () => {
-      repository.searchProductIds.mockResolvedValue(['p1', 'p2', 'p3', 'p4', 'p5']);
-      repository.findPublishedByIds.mockResolvedValue(ranked(['p3', 'p4']));
-
-      await service.listProducts(buildQuery({ search: 'almond', page: 2, limit: 2 }));
-
-      expect(repository.findPublishedByIds).toHaveBeenCalledWith(['p3', 'p4']);
-    });
-
-    it('reports the total as the full match count, not the page size', async () => {
-      repository.searchProductIds.mockResolvedValue(['p1', 'p2', 'p3', 'p4', 'p5']);
-      repository.findPublishedByIds.mockResolvedValue(ranked(['p1', 'p2']));
-
-      const result = await service.listProducts(buildQuery({ search: 'almond', limit: 2 }));
-
-      expect(result.ok && result.data.meta.totalItems).toBe(5);
-      expect(result.ok && result.data.meta.hasNextPage).toBe(true);
-    });
-
-    it('drops an id that no longer hydrates rather than emitting a hole', async () => {
-      // A product unpublished between the ranking query and the fetch.
-      repository.searchProductIds.mockResolvedValue(['p1', 'gone', 'p2']);
-      repository.findPublishedByIds.mockResolvedValue(ranked(['p1', 'p2']));
-
-      const result = await service.listProducts(buildQuery({ search: 'almond' }));
-
-      expect(result.ok && result.data.items.map((item) => item.id)).toEqual(['p1', 'p2']);
-    });
-
-    it('reports 503 when the ranking query fails', async () => {
+    it('answers 503 when the ranking query fails, without reading products', async () => {
       repository.searchProductIds.mockResolvedValue(null);
 
       const result = await service.listProducts(buildQuery({ search: 'almond' }));
 
-      expect(result.ok).toBe(false);
+      expect(result).toMatchObject({ ok: false, status: 503 });
+      expect(repository.findRankedProducts).not.toHaveBeenCalled();
     });
 
-    it('reports 503 when hydration fails', async () => {
+    it('answers 503 when the found products cannot be read', async () => {
       repository.searchProductIds.mockResolvedValue(['p1']);
-      repository.findPublishedByIds.mockResolvedValue(null);
+      repository.findRankedProducts.mockResolvedValue(null);
 
       const result = await service.listProducts(buildQuery({ search: 'almond' }));
 
-      expect(result.ok).toBe(false);
-    });
-
-    it('asks for nothing when the page is past the last result', async () => {
-      repository.searchProductIds.mockResolvedValue(['p1', 'p2']);
-
-      await service.listProducts(buildQuery({ search: 'almond', page: 9, limit: 20 }));
-
-      expect(repository.findPublishedByIds).toHaveBeenCalledWith([]);
+      expect(result).toMatchObject({ ok: false, status: 503 });
     });
   });
 
@@ -253,6 +266,15 @@ describe('CatalogService', () => {
       const result = await service.getProductBySlug('premium-almonds');
 
       expect(result.ok && result.data.categorySlug).toBe('dry-fruits');
+    });
+
+    it('says which sizes are sold out', async () => {
+      repository.findPublishedProductBySlug.mockResolvedValue(productFixture());
+      repository.findBuyableVariants.mockResolvedValue(new Set());
+
+      const result = await service.getProductBySlug('premium-almonds');
+
+      expect(result.ok && result.data.variants[0].inStock).toBe(false);
     });
 
     it('answers 404 with the resource name when nothing matches', async () => {

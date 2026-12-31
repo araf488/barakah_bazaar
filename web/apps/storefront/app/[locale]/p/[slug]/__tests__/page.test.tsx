@@ -22,11 +22,27 @@ vi.mock('../../../../../lib/api/catalog', async (importOriginal) => ({
   fetchTopCategories: vi.fn(),
 }));
 
+vi.mock('../../../../../lib/delivery/rates', () => ({
+  fetchDeliveryRates: vi.fn(async () => RATES),
+}));
+vi.mock('../../../../../lib/wishlist/getWishlist', () => ({
+  isProductSaved: vi.fn(async (slug: string) => slug === 'ajwa-dates'),
+}));
+vi.mock('../../../../../lib/wishlist/actions', () => ({}));
+vi.mock('../../../../../lib/payments/shopOffer', () => ({
+  fetchTakesOnlinePayment: vi.fn(async () => true),
+}));
+
+const RATES = [{ nameEn: 'Dhaka', nameBn: null, feePoysha: 6000, freeAbovePoysha: null }];
+
 const { default: ProductPage, generateMetadata } = await import('../page');
 const { getProductBySlug, fetchTopCategories } = await import('../../../../../lib/api/catalog');
 const { Breadcrumb } = await import('../../../../../components/product/Breadcrumb');
 const { ProductGallery } = await import('../../../../../components/product/ProductGallery');
 const { BuyBox } = await import('../../../../../components/product/BuyBox');
+const { BuyingFacts } = await import('../../../../../components/product/BuyingFacts');
+const { ShareButton } = await import('../../../../../components/product/ShareButton');
+const { SaveButton } = await import('../../../../../components/wishlist/SaveButton');
 const { HandlingCard } = await import('../../../../../components/product/HandlingCard');
 const { RelatedProducts } = await import('../../../../../components/product/RelatedProducts');
 const { RatingSummary } = await import('../../../../../components/product/RatingSummary');
@@ -68,6 +84,24 @@ describe('product page', () => {
     expect(of(BuyBox)?.props.variants).toBe(PRODUCT.variants);
     expect(of(HandlingCard)?.props.handling).toBe(PRODUCT.handling);
     expect(of(RelatedProducts)?.props).toMatchObject({ slug: 'ajwa-dates', categorySlug: 'dates' });
+  });
+
+  it('answers what delivery costs, how to pay and what if, and shares the page’s own address', async () => {
+    const tree = elementsOf(await ProductPage(params('bn', 'ajwa-dates', { reviews: '3' })));
+    const of = (type: unknown) => tree.find((el) => el.type === type);
+
+    expect(of(BuyingFacts)?.props).toEqual({
+      rates: RATES,
+      takesOnline: true,
+      isPerishable: false,
+    });
+    expect(of(ShareButton)?.props.title).toBe('আজওয়া খেজুর');
+    expect(of(ShareButton)?.props.url).toMatch(/^https?:\/\/[^/]+\/bn\/p\/ajwa-dates$/);
+    expect(of(SaveButton)?.props).toMatchObject({
+      slug: 'ajwa-dates',
+      name: 'আজওয়া খেজুর',
+      saved: true,
+    });
   });
 
   it('lists the published reviews below the product, and links the rating to them', async () => {

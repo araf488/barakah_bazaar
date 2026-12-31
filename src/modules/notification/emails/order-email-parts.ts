@@ -19,8 +19,11 @@ export interface OrderEmailInput {
   readonly paymentLink: string;
   /** Whether this cash order can be paid online instead, as things stand now. */
   readonly payableOnline: boolean;
-  /** The customer's reviews page, where the products of a delivered order wait for one. */
-  readonly reviewLink: string;
+  /**
+   * The customer's reviews page, where the products of a delivered order wait for one. `null` for a
+   * guest, who has no account to review from.
+   */
+  readonly reviewLink: string | null;
 }
 
 /** The words every order email shares. */
@@ -119,6 +122,9 @@ const COPY: Readonly<Record<Language, OrderCopy>> = {
 
 export const isPaid = (order: OrderForEmail): boolean => order.paymentStatus === PaymentStatus.PAID;
 
+/** Placed without an account, so its email goes to an address nobody confirmed. */
+export const isGuest = (order: OrderForEmail): boolean => order.userId === null;
+
 export const isCash = (order: OrderForEmail): boolean =>
   order.paymentMethod === PaymentMethod.CASH_ON_DELIVERY;
 
@@ -160,11 +166,17 @@ const deliveryFact = (order: OrderForEmail, language: Language): EmailFact => {
     : { label: copy.deliveredOn, value: dateIn(language, order.deliveredAt) };
 };
 
-/** Where and when it goes; for a cancelled order only the day it ended, since it goes nowhere. */
+/**
+ * Where and when it goes; for a cancelled order only the day it ended, since it goes nowhere. A guest
+ * reads only when: a mistyped email address must not tell a stranger where somebody lives.
+ */
 const journeyFacts = (order: OrderForEmail, language: Language): EmailFact[] => {
   const copy = COPY[language];
   if (order.cancelledAt !== null) {
     return [{ label: copy.cancelledOn, value: dateIn(language, order.cancelledAt) }];
+  }
+  if (isGuest(order)) {
+    return [deliveryFact(order, language)];
   }
   return [
     deliveryFact(order, language),

@@ -8,6 +8,7 @@ import {
   formatMessage,
 } from '../../common/constants/error-messages.constants';
 import { Money } from '../../common/money/money';
+import { BangladeshPhone } from '../../common/phone/bangladesh-phone';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { ServiceResponse, serviceFail, serviceOk } from '../../common/types/service-response';
 import { AppConfigService } from '../../config';
@@ -21,7 +22,8 @@ import {
 import { AuthService } from '../auth/auth.service';
 import { NotificationService } from '../notification/notification.service';
 import { announcementOf } from '../order/order-announcement';
-import { OrderConstants } from '../order/order.constants';
+import { FindGuestOrderDto } from '../order/dto/guest-order.dto';
+import { OrderConstants, OrderMessages } from '../order/order.constants';
 import { OrderRepository, OrderWithDetail } from '../order/order.repository';
 import {
   CheckoutStartedDto,
@@ -157,30 +159,41 @@ export class HostedCheckoutService {
         return owner;
       }
 
-      const order = await this.orders.findForUser(owner.data, orderId);
-
-      if (order === null) {
-        return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, PaymentMessages.Unavailable);
-      }
-
-      if (order === undefined) {
+      return await this.startFound(
+        await this.orders.findForUser(owner.data, orderId),
+        user.email,
         // The same words the order routes use for the same resource.
-        return serviceFail(
-          HttpStatus.NOT_FOUND,
-          formatMessage(ErrorMessageTemplates.NotFound, OrderConstants.OrderResourceName),
-        );
-      }
-
-      const refusal = HostedCheckoutService.stateRefusal(order) ?? (await this.holdRefusal(order));
-      if (refusal) {
-        return refusal;
-      }
-
-      return await this.startPayable(order, user.email);
+        formatMessage(ErrorMessageTemplates.NotFound, OrderConstants.OrderResourceName),
+      );
     } catch (error) {
       this.logger.error(
         { err: error, orderId },
         'Exception occurred in HostedCheckoutService.start',
+      );
+      return serviceFail(HttpStatus.INTERNAL_SERVER_ERROR, ErrorMessages.UnexpectedError);
+    }
+  }
+
+  /** Starts an online payment for an order placed without an account, under the same rules. */
+  async startForGuest({
+    orderNumber,
+    phone,
+  }: FindGuestOrderDto): Promise<ServiceResponse<CheckoutStartedDto>> {
+    try {
+      const order = await this.orders.findForGuest(
+        { orderNumber },
+        BangladeshPhone.normalize(phone),
+      );
+
+      return await this.startFound(
+        order,
+        order?.guestEmail ?? '',
+        OrderMessages.GuestOrderNotFound,
+      );
+    } catch (error) {
+      this.logger.error(
+        { err: error, orderNumber },
+        'Exception occurred in HostedCheckoutService.startForGuest',
       );
       return serviceFail(HttpStatus.INTERNAL_SERVER_ERROR, ErrorMessages.UnexpectedError);
     }
@@ -475,6 +488,27 @@ export class HostedCheckoutService {
       );
       return false;
     }
+  }
+
+  /** The rest of a start, once its order was looked for among those the caller may pay. */
+  private async startFound(
+    order: OrderWithDetail | null | undefined,
+    email: string,
+    notFound: string,
+  ): Promise<ServiceResponse<CheckoutStartedDto>> {
+    if (order === null) {
+      return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, PaymentMessages.Unavailable);
+    }
+
+    if (order === undefined) {
+      return serviceFail(HttpStatus.NOT_FOUND, notFound);
+    }
+
+    return (
+      HostedCheckoutService.stateRefusal(order) ??
+      (await this.holdRefusal(order)) ??
+      (await this.startPayable(order, email))
+    );
   }
 
   /** The rest of a start, once the order itself may be paid: what the provider and the cap allow. */

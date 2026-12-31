@@ -13,7 +13,7 @@ const EVERYTHING = '/';
 const API_PATH = '/api/';
 const SITEMAP_PATH = '/sitemap.xml';
 
-/** Pages that only ever lead a crawler to the sign-in form. */
+/** Pages about one shopper: a sign-in form or an empty cart to a crawler. */
 const PERSONAL_PAGES = [ROUTES.account, ROUTES.checkout];
 
 /**

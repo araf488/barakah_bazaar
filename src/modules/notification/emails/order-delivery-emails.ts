@@ -1,7 +1,8 @@
 import { Language } from '../../../infra/prisma/prisma-client';
 import type { OrderForEmail } from '../../order/order.repository';
+import { EmailBlock } from './email-content';
 import { moneyIn } from './email-format';
-import { OpeningsByLanguage, isCash, isPaid, seeOrder } from './order-email-parts';
+import { OpeningsByLanguage, OrderEmailInput, isCash, isPaid, seeOrder } from './order-email-parts';
 
 /** Whether the reader has to have cash at the door, and how much. */
 const atTheDoor = (order: OrderForEmail, language: Language): string => {
@@ -49,47 +50,68 @@ export const ON_THE_WAY: OpeningsByLanguage = {
   }),
 };
 
+const THANKS: Readonly<Record<Language, { only: string; askReview: string }>> = {
+  [Language.EN]: {
+    only: 'Thank you for shopping with us.',
+    askReview: 'Thank you for shopping with us. Tell other shoppers how it was.',
+  },
+  [Language.BN]: {
+    only: 'কেনাকাটার জন্য ধন্যবাদ।',
+    askReview: 'কেনাকাটার জন্য ধন্যবাদ। পণ্যগুলো কেমন লাগল, অন্য ক্রেতাদের জানান।',
+  },
+};
+
+const REVIEW: Readonly<Record<Language, { text: string; label: string; lead: string }>> = {
+  [Language.EN]: {
+    text: 'How was it? A short review helps other shoppers choose.',
+    label: 'Write a review',
+    lead: 'Write a review here:',
+  },
+  [Language.BN]: {
+    text: 'পণ্যগুলো কেমন লাগল? আপনার ছোট একটি রিভিউ অন্য ক্রেতাদের বেছে নিতে সাহায্য করবে।',
+    label: 'রিভিউ লিখুন',
+    lead: 'এখানে রিভিউ লিখুন:',
+  },
+};
+
+/** Asks for a review, which takes an account; a guest gets their order's page instead. */
+const whatNext = (
+  language: Language,
+  { orderLink, reviewLink }: OrderEmailInput,
+): readonly EmailBlock[] => {
+  if (reviewLink === null) {
+    return [seeOrder(language, orderLink)];
+  }
+  const { text, label, lead } = REVIEW[language];
+  return [
+    { kind: 'text', text },
+    { kind: 'button', label, link: reviewLink, lead },
+  ];
+};
+
 export const DELIVERED: OpeningsByLanguage = {
-  [Language.EN]: ({ order, reviewLink }) => ({
-    subject: `Order ${order.orderNumber} was delivered`,
-    preheader: 'Thank you for shopping with us. Tell other shoppers how it was.',
+  [Language.EN]: (input) => ({
+    subject: `Order ${input.order.orderNumber} was delivered`,
+    preheader: THANKS[Language.EN][input.reviewLink === null ? 'only' : 'askReview'],
     heading: ['Your order', 'has arrived.'],
     blocks: [
       {
         kind: 'text',
         text: 'Your order was handed over. Thank you for shopping at Barakah Bazaar.',
       },
-      {
-        kind: 'text',
-        text: 'How was it? A short review helps other shoppers choose.',
-      },
-      {
-        kind: 'button',
-        label: 'Write a review',
-        link: reviewLink,
-        lead: 'Write a review here:',
-      },
+      ...whatNext(Language.EN, input),
     ],
   }),
-  [Language.BN]: ({ order, reviewLink }) => ({
-    subject: `অর্ডার ${order.orderNumber} পৌঁছে গেছে`,
-    preheader: 'কেনাকাটার জন্য ধন্যবাদ। পণ্যগুলো কেমন লাগল, অন্য ক্রেতাদের জানান।',
+  [Language.BN]: (input) => ({
+    subject: `অর্ডার ${input.order.orderNumber} পৌঁছে গেছে`,
+    preheader: THANKS[Language.BN][input.reviewLink === null ? 'only' : 'askReview'],
     heading: ['আপনার অর্ডার', 'পৌঁছে গেছে।'],
     blocks: [
       {
         kind: 'text',
         text: 'আপনার অর্ডার পৌঁছে দেওয়া হয়েছে। বারাকাহ বাজারে কেনাকাটার জন্য ধন্যবাদ।',
       },
-      {
-        kind: 'text',
-        text: 'পণ্যগুলো কেমন লাগল? আপনার ছোট একটি রিভিউ অন্য ক্রেতাদের বেছে নিতে সাহায্য করবে।',
-      },
-      {
-        kind: 'button',
-        label: 'রিভিউ লিখুন',
-        link: reviewLink,
-        lead: 'এখানে রিভিউ লিখুন:',
-      },
+      ...whatNext(Language.BN, input),
     ],
   }),
 };

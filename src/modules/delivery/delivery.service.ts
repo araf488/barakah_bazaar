@@ -6,8 +6,9 @@ import { DAY_MS, dhakaToday } from '../../common/time/dhaka-clock';
 import { ServiceResponse, serviceFail, serviceOk } from '../../common/types/service-response';
 import { DeliveryZone, DeliveryZoneRule } from '../../infra/prisma/prisma-client';
 import { DeliveryConstants, DeliveryMessages } from './delivery.constants';
+import { DeliveryMapper } from './delivery.mapper';
 import { DeliveryRepository } from './delivery.repository';
-import { DeliveryQuoteDto } from './dto/delivery.dto';
+import { DeliveryQuoteDto, DeliveryRateDto } from './dto/delivery.dto';
 import { availableOccurrences, SlotOccurrence, toDateKey } from './slot-availability';
 
 /** Where an order is going, in the three fields a zone rule can match on. */
@@ -80,6 +81,20 @@ export class DeliveryService {
         { err: error, ...destination },
         'Exception occurred in DeliveryService.resolveFee',
       );
+      return serviceFail(HttpStatus.INTERNAL_SERVER_ERROR, ErrorMessages.UnexpectedError);
+    }
+  }
+
+  /** Every zone's fee, for a product page to show before there is an address to quote for. */
+  async listRates(): Promise<ServiceResponse<DeliveryRateDto[]>> {
+    try {
+      const zones = await this.repository.findActiveZones();
+
+      return zones === null
+        ? serviceFail(HttpStatus.SERVICE_UNAVAILABLE, DeliveryMessages.Unavailable)
+        : serviceOk(zones.map((zone) => DeliveryMapper.toRateDto(zone)));
+    } catch (error) {
+      this.logger.error({ err: error }, 'Exception occurred in DeliveryService.listRates');
       return serviceFail(HttpStatus.INTERNAL_SERVER_ERROR, ErrorMessages.UnexpectedError);
     }
   }

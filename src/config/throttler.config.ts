@@ -12,6 +12,7 @@ export type ThrottlerEnv = Pick<
   | 'AUTH_RATE_LIMIT'
   | 'AUTH_ACCOUNT_RATE_LIMIT'
   | 'AUTH_PHONE_RATE_LIMIT'
+  | 'ORDER_LOOKUP_RATE_LIMIT'
   | 'WRITE_RATE_LIMIT'
   | 'PAYMENT_CALLBACK_RATE_LIMIT'
 >;
@@ -45,6 +46,12 @@ export const ThrottleBuckets = {
    * both spellings of a number share a count and one number cannot be hammered across IPs.
    */
   AuthPhone: 'auth-phone',
+  /**
+   * Looking up an order placed without an account, keyed by the submitted number like `AuthPhone`.
+   * Its own looser bucket: every view of the tracking page is one look-up, and a shopper reloads
+   * it. No bucket per IP beside the baseline, since many subscribers share one carrier address.
+   */
+  OrderLookup: 'order-lookup',
   /** The outbound map-search proxies. */
   Geocoding: 'geocoding',
   /**
@@ -183,7 +190,7 @@ const writeBaselineBucket = (limit: number): ThrottlerOptions => ({
 
 /**
  * Named rate-limit buckets, registered for the globally applied guard (see
- * `AuthThrottlerGuard`). `geocoding`, `auth-ip`, `auth-account`, `auth-phone` and
+ * `AuthThrottlerGuard`). `geocoding`, `auth-ip`, `auth-account`, `auth-phone`, `order-lookup` and
  * `payment-callback` apply only to the routes carrying `@RateLimit` for them; `writes` applies to every state-changing
  * request.
  *
@@ -200,6 +207,7 @@ export const buildThrottlerOptions = (env: ThrottlerEnv): ThrottlerModuleOptions
     optInBucket(ThrottleBuckets.AuthIp, env.AUTH_RATE_LIMIT),
     optInAccountBucket(ThrottleBuckets.AuthAccount, env.AUTH_ACCOUNT_RATE_LIMIT),
     optInPhoneBucket(ThrottleBuckets.AuthPhone, env.AUTH_PHONE_RATE_LIMIT),
+    optInPhoneBucket(ThrottleBuckets.OrderLookup, env.ORDER_LOOKUP_RATE_LIMIT),
     optInBucket(ThrottleBuckets.PaymentCallback, env.PAYMENT_CALLBACK_RATE_LIMIT),
     writeBaselineBucket(env.WRITE_RATE_LIMIT),
   ],

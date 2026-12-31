@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { category } from '../../../test/fixtures';
 import { productDetail, variant } from '../../../test/productDetail';
-import { breadcrumbJsonLd, productJsonLd, shopJsonLd } from '../jsonLd';
+import { breadcrumbJsonLd, categoryBreadcrumbJsonLd, productJsonLd, shopJsonLd } from '../jsonLd';
 
 beforeEach(() => vi.stubEnv('WEB_PUBLIC_BASE_URL', 'https://shop.example.test'));
 afterEach(() => vi.unstubAllEnvs());
@@ -52,6 +52,7 @@ describe('productJsonLd', () => {
           sku: 'AJWA-250',
           price: '650.00',
           priceCurrency: 'BDT',
+          availability: 'https://schema.org/InStock',
           url: 'https://shop.example.test/en/p/ajwa-dates',
         },
         {
@@ -60,6 +61,7 @@ describe('productJsonLd', () => {
           sku: 'AJWA-500',
           price: '1250.00',
           priceCurrency: 'BDT',
+          availability: 'https://schema.org/InStock',
           url: 'https://shop.example.test/en/p/ajwa-dates',
         },
       ],
@@ -96,7 +98,7 @@ describe('productJsonLd', () => {
     });
   });
 
-  it('claims no rating, picture, description or stock it does not know of', () => {
+  it('claims no rating, picture or description it does not know of', () => {
     const data = productJsonLd(
       productDetail({ images: [], descriptionEn: null, descriptionBn: null }),
       'en',
@@ -104,7 +106,14 @@ describe('productJsonLd', () => {
     ['aggregateRating', 'image', 'description', 'brand'].forEach((key) =>
       expect(data).not.toHaveProperty(key),
     );
-    expect(JSON.stringify(data)).not.toContain('availability');
+  });
+
+  it('says which size is sold out', () => {
+    const variants = [variant({ inStock: false }), variant({ sku: 'AJWA-250' })];
+    expect(productJsonLd(productDetail({ variants }), 'en').offers).toEqual([
+      expect.objectContaining({ availability: 'https://schema.org/OutOfStock' }),
+      expect.objectContaining({ availability: 'https://schema.org/InStock' }),
+    ]);
   });
 
   it('completes the address of a picture shipped with the site', () => {
@@ -133,7 +142,7 @@ describe('breadcrumbJsonLd', () => {
           '@type': 'ListItem',
           position: 2,
           name: 'Dates',
-          item: 'https://shop.example.test/en?category=dates',
+          item: 'https://shop.example.test/en/c/dates',
         },
         {
           '@type': 'ListItem',
@@ -151,5 +160,38 @@ describe('breadcrumbJsonLd', () => {
       expect.objectContaining({ position: 1, item: 'https://shop.example.test/bn' }),
       expect.objectContaining({ position: 2, name: 'আজওয়া খেজুর' }),
     ]);
+  });
+});
+
+describe('categoryBreadcrumbJsonLd', () => {
+  it('leads from home through each category above to the page', () => {
+    const doi = category({ id: 'd', slug: 'doi', nameEn: 'Doi', nameBn: 'দই' });
+    const dairy = category({
+      id: 'a',
+      slug: 'dairy',
+      nameEn: 'Dairy',
+      nameBn: 'দুধ',
+      children: [doi],
+    });
+
+    expect(categoryBreadcrumbJsonLd([dairy, doi], 'হোম', 'bn')).toEqual({
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'হোম', item: 'https://shop.example.test/bn' },
+        {
+          '@type': 'ListItem',
+          position: 2,
+          name: 'দুধ',
+          item: 'https://shop.example.test/bn/c/dairy',
+        },
+        {
+          '@type': 'ListItem',
+          position: 3,
+          name: 'দই',
+          item: 'https://shop.example.test/bn/c/doi',
+        },
+      ],
+    });
   });
 });

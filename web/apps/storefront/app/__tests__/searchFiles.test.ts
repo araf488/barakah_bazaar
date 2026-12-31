@@ -1,8 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../lib/api/catalog', () => ({ fetchAllProductSlugs: vi.fn() }));
+import { category } from '../../test/fixtures';
 
-const { fetchAllProductSlugs } = await import('../../lib/api/catalog');
+vi.mock('../../lib/api/catalog', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/api/catalog')>()),
+  fetchAllProductSlugs: vi.fn(),
+  fetchTopCategories: vi.fn(async () => []),
+}));
+
+const { fetchAllProductSlugs, fetchTopCategories } = await import('../../lib/api/catalog');
 const { default: robots, dynamic: robotsDynamic } = await import('../robots');
 const { default: sitemap, dynamic: sitemapDynamic } = await import('../sitemap');
 const { default: manifest } = await import('../manifest');
@@ -59,13 +65,13 @@ describe('sitemap.xml', () => {
       'x-default': 'https://shop.example.test/bn/p/ajwa-dates',
     };
     const entries = await sitemap();
-    expect(entries.slice(0, 4)).toEqual([
+    expect([...entries.slice(0, 2), ...entries.slice(6, 8)]).toEqual([
       { url: 'https://shop.example.test/bn', alternates: { languages: home } },
       { url: 'https://shop.example.test/en', alternates: { languages: home } },
       { url: 'https://shop.example.test/bn/p/ajwa-dates', alternates: { languages: product } },
       { url: 'https://shop.example.test/en/p/ajwa-dates', alternates: { languages: product } },
     ]);
-    expect(entries.slice(4).map((entry) => entry.url)).toEqual(POLICIES);
+    expect(entries.slice(8).map((entry) => entry.url)).toEqual(POLICIES);
   });
 
   it('still lists the home page when the catalog is empty or unreachable', async () => {
@@ -73,7 +79,29 @@ describe('sitemap.xml', () => {
     expect((await sitemap()).map((entry) => entry.url)).toEqual([
       'https://shop.example.test/bn',
       'https://shop.example.test/en',
+      'https://shop.example.test/bn/products',
+      'https://shop.example.test/en/products',
+      'https://shop.example.test/bn/offers',
+      'https://shop.example.test/en/offers',
       ...POLICIES,
+    ]);
+  });
+
+  it('lists every product list, sub-categories included', async () => {
+    vi.mocked(fetchAllProductSlugs).mockResolvedValue([]);
+    vi.mocked(fetchTopCategories).mockResolvedValueOnce([
+      category({ slug: 'dairy', children: [category({ slug: 'doi' })] }),
+    ]);
+    const urls = (await sitemap()).map((entry) => entry.url);
+    expect(urls.slice(2, 10)).toEqual([
+      'https://shop.example.test/bn/products',
+      'https://shop.example.test/en/products',
+      'https://shop.example.test/bn/offers',
+      'https://shop.example.test/en/offers',
+      'https://shop.example.test/bn/c/dairy',
+      'https://shop.example.test/en/c/dairy',
+      'https://shop.example.test/bn/c/doi',
+      'https://shop.example.test/en/c/doi',
     ]);
   });
 });

@@ -28,6 +28,7 @@ import { GeoModule } from './modules/geo/geo.module';
 import { HealthModule } from './modules/health/health.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
 import { UserModule } from './modules/user/user.module';
+import { WishlistModule } from './modules/wishlist/wishlist.module';
 
 /**
  * Modular monolith root (plan §2). New feature modules are added to `imports`;
@@ -73,6 +74,7 @@ import { UserModule } from './modules/user/user.module';
           AUTH_RATE_LIMIT: config.get('AUTH_RATE_LIMIT', { infer: true }),
           AUTH_ACCOUNT_RATE_LIMIT: config.get('AUTH_ACCOUNT_RATE_LIMIT', { infer: true }),
           AUTH_PHONE_RATE_LIMIT: config.get('AUTH_PHONE_RATE_LIMIT', { infer: true }),
+          ORDER_LOOKUP_RATE_LIMIT: config.get('ORDER_LOOKUP_RATE_LIMIT', { infer: true }),
           WRITE_RATE_LIMIT: config.get('WRITE_RATE_LIMIT', { infer: true }),
           PAYMENT_CALLBACK_RATE_LIMIT: config.get('PAYMENT_CALLBACK_RATE_LIMIT', { infer: true }),
         }),
@@ -98,6 +100,7 @@ import { UserModule } from './modules/user/user.module';
     DeliveryModule,
     PromotionModule,
     ReviewModule,
+    WishlistModule,
     DashboardModule,
   ],
   providers: [

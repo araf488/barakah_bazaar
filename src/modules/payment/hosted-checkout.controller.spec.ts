@@ -25,12 +25,12 @@ const documentedStatuses = (handler: object): number[] =>
     .sort((a, b) => a - b);
 
 describe('HostedCheckoutController', () => {
-  let checkout: { start: jest.Mock; availableMethods: jest.Mock };
+  let checkout: { start: jest.Mock; startForGuest: jest.Mock; availableMethods: jest.Mock };
   let logger: jest.Mocked<PinoLogger>;
   let controller: HostedCheckoutController;
 
   beforeEach(() => {
-    checkout = { start: jest.fn(), availableMethods: jest.fn() };
+    checkout = { start: jest.fn(), startForGuest: jest.fn(), availableMethods: jest.fn() };
     logger = createMockLogger();
     controller = new HostedCheckoutController(checkout as unknown as HostedCheckoutService, logger);
   });
@@ -102,6 +102,34 @@ describe('HostedCheckoutController', () => {
 
       await expect(controller.start(customer, ORDER_ID)).rejects.toThrow('boom');
       expect(logger.error).toHaveBeenCalled();
+    });
+  });
+
+  describe('startForGuest', () => {
+    const wanted = { orderNumber: 'BB-1', phone: '01712345678' };
+
+    it('hands over what the guest knows and answers where to pay', async () => {
+      const started = { redirectUrl: 'https://pay.example/1', expiresInSeconds: 900 };
+      checkout.startForGuest.mockResolvedValue({ ok: true, data: started });
+
+      await expect(controller.startForGuest(wanted)).resolves.toBe(started);
+      expect(checkout.startForGuest).toHaveBeenCalledWith(wanted);
+    });
+
+    it('needs no sign-in', () => {
+      expect(
+        Reflect.getMetadata(
+          MetadataKeys.IsPublic,
+          HostedCheckoutController.prototype.startForGuest,
+        ),
+      ).toBe(true);
+    });
+
+    it('passes a refusal through as its status, logged without the phone number', async () => {
+      checkout.startForGuest.mockResolvedValue({ ok: false, status: 404, message: 'No order' });
+
+      await expect(controller.startForGuest(wanted)).rejects.toMatchObject({ status: 404 });
+      expect(JSON.stringify(logger.error.mock.calls)).not.toContain('01712345678');
     });
   });
 

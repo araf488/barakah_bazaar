@@ -4,6 +4,9 @@
  */
 export const ROUTES = {
   home: '/',
+  products: '/products',
+  search: '/search',
+  offers: '/offers',
   fresh: '/fresh',
   signIn: '/sign-in',
   register: '/register',
@@ -11,10 +14,13 @@ export const ROUTES = {
   orders: '/account/orders',
   security: '/account/security',
   reviews: '/account/reviews',
+  wishlist: '/account/wishlist',
   forgotPassword: '/forgot-password',
   resetPassword: '/reset-password',
   verifyEmail: '/verify-email',
   checkout: '/checkout',
+  /** An order placed without an account. The order messages link here (`buildGuestOrderLink` in the API). */
+  trackOrder: '/track-order',
   privacy: '/privacy',
   terms: '/terms',
   refunds: '/refunds',
@@ -26,6 +32,7 @@ export const ROUTES = {
 export type LivePage =
   | 'category'
   | 'product'
+  | 'offers'
   | 'fresh'
   | 'signIn'
   | 'register'
@@ -33,7 +40,9 @@ export type LivePage =
   | 'orders'
   | 'security'
   | 'reviews'
+  | 'wishlist'
   | 'checkout'
+  | 'trackOrder'
   | 'privacy'
   | 'terms'
   | 'refunds'
@@ -45,8 +54,9 @@ export type LivePage =
  * Tests may override entries; production code only reads them.
  */
 export const LIVE_PAGES: Record<LivePage, boolean> = {
-  category: false,
+  category: true,
   product: true,
+  offers: true,
   fresh: false,
   signIn: true,
   register: true,
@@ -54,7 +64,9 @@ export const LIVE_PAGES: Record<LivePage, boolean> = {
   orders: true,
   security: true,
   reviews: true,
+  wishlist: true,
   checkout: true,
+  trackOrder: true,
   privacy: true,
   terms: true,
   refunds: true,
@@ -73,6 +85,14 @@ export const orderPlacedPath = (orderId: string): string =>
 export const orderPayPath = (orderId: string): string =>
   `${ROUTES.checkout}/pay/${encodeURIComponent(orderId)}`;
 
-export const categoryPath = (slug: string): string => `/c/${encodeURIComponent(slug)}`;
+/** The checkout with the delivery details of somebody without an account open to change. */
+export const EDIT_DETAILS = 'details';
+export const GUEST_DETAILS_EDIT_PATH = `${ROUTES.checkout}?edit=${EDIT_DETAILS}`;
+
+/** What every category page's address starts with. */
+export const CATEGORY_PATH_PREFIX = '/c/';
+
+export const categoryPath = (slug: string): string =>
+  `${CATEGORY_PATH_PREFIX}${encodeURIComponent(slug)}`;
 
 export const productPath = (slug: string): string => `/p/${encodeURIComponent(slug)}`;

@@ -5,11 +5,15 @@ import Link from 'next/link';
 import type { Loaded, OrderListQuery, OrderPage } from '../../../lib/admin/orders/api';
 import { ORDERS_COPY, PAYMENT_METHOD_LABELS, STATUS_LABELS } from '../../../lib/admin/orders/copy';
 import { ADMIN_ORDERS_PATH, orderDetailPath, ordersHref } from '../../../lib/admin/orders/query';
-import { ORDER_SEARCH_MAX_LENGTH, ORDER_STATUSES } from '../../../lib/admin/orders/rules';
+import {
+  needsCustomerCall,
+  ORDER_SEARCH_MAX_LENGTH,
+  ORDER_STATUSES,
+} from '../../../lib/admin/orders/rules';
 import { countLabel } from '../../../lib/admin/plural';
 import type { Order, OrderStatus } from '../../../lib/checkout/api';
 import { formatOrderDate } from '../../../lib/orders/format';
-import { OrderStatusPill, PaymentHeldPill } from './OrderStatusPill';
+import { CallFirstPill, OrderStatusPill, PaymentHeldPill } from './OrderStatusPill';
 
 const LOCALE = 'en';
 const QUIET_BUTTON =
@@ -54,6 +58,7 @@ function OrderRow({ order }: { order: Order }) {
         <span className="flex flex-wrap gap-1.5 sm:flex-col sm:items-end sm:justify-self-end">
           <OrderStatusPill status={order.status} />
           {order.paymentHeld ? <PaymentHeldPill /> : null}
+          {needsCustomerCall(order) ? <CallFirstPill /> : null}
         </span>
       </Link>
     </li>

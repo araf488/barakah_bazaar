@@ -417,7 +417,12 @@ describe('Dashboard products, promotions and customers (end to end)', () => {
 
     const redeem = async (promotionId: string, order: Order): Promise<void> => {
       await prisma.promotionRedemption.create({
-        data: { promotionId, orderId: order.id, userId: order.userId, discountPoysha: 1_000n },
+        data: {
+          promotionId,
+          orderId: order.id,
+          userId: order.userId ?? '',
+          discountPoysha: 1_000n,
+        },
       });
     };
 

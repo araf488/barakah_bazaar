@@ -35,6 +35,38 @@ and settles them but never redefines them.
   already dispatched, since those units are gone. A dispatch with too few units in date is refused
   with a 409 and rolled back whole; staff receive fresh stock or cancel.
 
+## Ordering without an account
+
+`GuestOrderController` (`/guest-orders`, public POSTs) lets a visitor order. A guest order is an ordinary `orders`
+row with no `user_id`; everything after placement (picking, dispatch, payment, the sweep) is the same.
+
+| Route                               | Answers                                                   |
+| ----------------------------------- | --------------------------------------------------------- |
+| `POST /guest-orders/quote`          | the total for the lines and address sent, nothing written |
+| `POST /guest-orders/delivery-slots` | the times on offer for that address                       |
+| `POST /guest-orders`                | places the order                                          |
+| `POST /guest-orders/find`           | the order with this number and phone, or a 404            |
+| `POST /guest-orders/payments`       | starts an online payment for it (payment module)          |
+
+The shop's rules, with their limits in `OrderConstants` (`GuestMax…`):
+
+1. Name, phone and address are required; the email is optional and nobody has confirmed it.
+2. A cash order cannot be confirmed until staff say they called the number (`calledCustomer: true`), and so cannot
+   be packed either. One paid online needs no call.
+3. A phone number may have two cash orders under way at a time, each up to 3,000 taka with delivery. The count
+   includes cash orders the same number placed from an account, and is taken under a lock on the phone.
+4. Promo codes need an account.
+5. The order number and the phone together show the order. The answer has no name, street, note or id, because
+   both can be read off a parcel. A number that belongs to an account's order answers the same 404 as no order.
+
+- **Lines come from the browser, prices never do.** `seenTotalPoysha` is the total the shopper saw; a different
+  one answers 409 and writes nothing.
+- **A second press of the button is the same order.** `requestKey` is stored as `guest_key`, which is unique: a
+  repeat returns the order it already made.
+- `find` has its own limit per phone number (`ORDER_LOOKUP_RATE_LIMIT`), since every view of the tracking page
+  is one look-up.
+- `find` leaves out events that start and end in one status, such as a payment arriving.
+
 ## How long stock stays held
 
 The hold window depends on what the order is waiting for, which is not the same for every

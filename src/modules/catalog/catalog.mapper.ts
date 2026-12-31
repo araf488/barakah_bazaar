@@ -9,7 +9,11 @@ import {
   ProductVariantDto,
   ProductRatingDto,
 } from './dto/catalog-response.dto';
-import { ProductWithRelations } from './catalog.repository';
+import { BuyableVariants, ProductWithRelations } from './catalog.repository';
+
+type VariantRow = ProductWithRelations['variants'][number];
+
+const PERCENT = 100n;
 
 /**
  * Prisma rows to API DTOs.
@@ -41,8 +45,17 @@ export const CatalogMapper = {
     return roots;
   },
 
-  toProductListItem(product: ProductWithRelations): ProductListItemDto {
-    const fromPrice = CatalogMapper.cheapestVariantPrice(product);
+  /**
+   * `buyable` holds the variants a hub can still sell, or null when stock could not be read. A
+   * product whose stock is unknown is offered: the cart checks again before anything is promised.
+   */
+  toProductListItem(
+    product: ProductWithRelations,
+    buyable: BuyableVariants | null,
+  ): ProductListItemDto {
+    const cheapest = CatalogMapper.cheapestVariant(product);
+    const fromPrice = cheapest?.pricePoysha ?? 0n;
+    const savings = product.variants.map((variant) => CatalogMapper.savingPercent(variant));
     const primary = product.images.at(0);
 
     return {
@@ -54,6 +67,13 @@ export const CatalogMapper = {
       pricingMode: product.pricingMode,
       fromPricePoysha: Money.toJsonNumber(fromPrice),
       fromPriceFormatted: Money.format(fromPrice),
+      fromCompareAtPricePoysha:
+        cheapest && CatalogMapper.savingPercent(cheapest) > 0 && cheapest.compareAtPricePoysha
+          ? Money.toJsonNumber(cheapest.compareAtPricePoysha)
+          : null,
+      topSavingPercent: Math.max(0, ...savings) || null,
+      sizeCount: product.variants.length,
+      inStock: product.variants.some((variant) => CatalogMapper.isBuyable(variant, buyable)),
       primaryImage: primary ? CatalogMapper.toImageDto(primary) : null,
       handling: CatalogMapper.toHandlingDto(product),
       rating: CatalogMapper.toRatingDto(product),
@@ -75,18 +95,21 @@ export const CatalogMapper = {
     };
   },
 
-  toProductDetail(product: ProductWithRelations): ProductDetailDto {
+  toProductDetail(
+    product: ProductWithRelations,
+    buyable: BuyableVariants | null,
+  ): ProductDetailDto {
     return {
-      ...CatalogMapper.toProductListItem(product),
+      ...CatalogMapper.toProductListItem(product, buyable),
       descriptionEn: product.descriptionEn,
       descriptionBn: product.descriptionBn,
       categorySlug: product.category.slug,
-      variants: product.variants.map((variant) => CatalogMapper.toVariantDto(variant)),
+      variants: product.variants.map((variant) => CatalogMapper.toVariantDto(variant, buyable)),
       images: product.images.map((image) => CatalogMapper.toImageDto(image)),
     };
   },
 
-  toVariantDto(variant: ProductWithRelations['variants'][number]): ProductVariantDto {
+  toVariantDto(variant: VariantRow, buyable: BuyableVariants | null): ProductVariantDto {
     return {
       id: variant.id,
       sku: variant.sku,
@@ -101,6 +124,7 @@ export const CatalogMapper = {
       weightGrams: variant.weightGrams,
       unitLabel: variant.unitLabel,
       isDefault: variant.isDefault,
+      inStock: CatalogMapper.isBuyable(variant, buyable),
     };
   },
 
@@ -129,16 +153,23 @@ export const CatalogMapper = {
     };
   },
 
-  /**
-   * "From" price for a listing. Variants arrive cheapest-first from the
-   * repository; a product with no active variant shows zero rather than
-   * breaking the grid.
-   */
-  cheapestVariantPrice(product: ProductWithRelations): bigint {
-    const prices = product.variants.map((variant) => variant.pricePoysha);
-    if (prices.length === 0) {
-      return 0n;
+  isBuyable(variant: VariantRow, buyable: BuyableVariants | null): boolean {
+    return buyable === null || buyable.has(variant.id);
+  },
+
+  /** Whole percent below the usual price, rounded down so a card never promises too much. */
+  savingPercent({ pricePoysha, compareAtPricePoysha }: VariantRow): number {
+    if (compareAtPricePoysha === null || compareAtPricePoysha <= pricePoysha) {
+      return 0;
     }
-    return prices.reduce((low, price) => (price < low ? price : low), prices[0]);
+    return Number(((compareAtPricePoysha - pricePoysha) * PERCENT) / compareAtPricePoysha);
+  },
+
+  /** The size a listing's "from" price is of, or undefined when none is on sale. */
+  cheapestVariant(product: ProductWithRelations): VariantRow | undefined {
+    return product.variants.reduce<VariantRow | undefined>(
+      (low, variant) => (low && low.pricePoysha <= variant.pricePoysha ? low : variant),
+      undefined,
+    );
   },
 } as const;

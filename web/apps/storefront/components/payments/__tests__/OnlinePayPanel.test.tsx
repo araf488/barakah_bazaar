@@ -4,9 +4,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithIntl } from '../../../test/intl';
 
 vi.mock('../../../lib/payments/actions', () => ({ orderPaymentAction: vi.fn() }));
+vi.mock('../../../lib/guest/actions', () => ({ payGuestOrderAction: vi.fn() }));
 
 const { OnlinePayPanel } = await import('../OnlinePayPanel');
 const { orderPaymentAction } = await import('../../../lib/payments/actions');
+
+const { payGuestOrderAction } = await import('../../../lib/guest/actions');
 
 const PROPS = { orderId: 'order-1', totalPoysha: 256000, offer: 'waiting' } as const;
 const payButton = () => screen.getByRole('button', { name: 'Pay ৳2,560.00 online' });
@@ -147,5 +150,33 @@ describe('OnlinePayPanel', () => {
     expect(
       screen.getByRole('button', { name: 'অনলাইনে ৳২,৫৬০.০০ পরিশোধ করুন' }),
     ).toBeInTheDocument();
+  });
+
+  describe('for an order placed without an account', () => {
+    const GUEST = { ...PROPS, orderId: null };
+
+    it('pays the remembered order, naming none, and offers no switch to cash', async () => {
+      vi.mocked(payGuestOrderAction).mockResolvedValue({ status: 'idle' });
+      renderWithIntl(<OnlinePayPanel {...GUEST} />);
+
+      expect(screen.getAllByRole('button')).toHaveLength(1);
+      expect(screen.getByText(/the order is cancelled and you owe nothing/)).toBeInTheDocument();
+      expect(document.querySelector('[name="orderId"]')).toBeNull();
+      fireEvent.click(payButton());
+
+      await waitFor(() => expect(payGuestOrderAction).toHaveBeenCalled());
+      expect(orderPaymentAction).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['tooManyAttempts', 'Please contact us and we will sort it out.'],
+      ['onlineUnavailable', 'Please try again soon, or contact us.'],
+      ['amountNotTaken', 'Please contact us.'],
+      ['gateway', 'The payment page could not be opened. Please try again.'],
+    ] as const)('says what to do about %s without suggesting cash', (error, words) => {
+      renderWithIntl(<OnlinePayPanel {...GUEST} initialError={error} />);
+      expect(screen.getByRole('alert')).toHaveTextContent(words);
+      expect(screen.getByRole('alert')).not.toHaveTextContent('cash');
+    });
   });
 });

@@ -5,10 +5,12 @@ import { order } from '../../../test/checkout';
 vi.mock('next/cache', () => ({ refresh: vi.fn() }));
 vi.mock('../../account/caller', () => ({ accountCaller: vi.fn() }));
 vi.mock('../api', () => ({ ordersApi: { cancel: vi.fn() } }));
+vi.mock('../../cart/api', () => ({ cartApi: { reorder: vi.fn() } }));
 
-const { cancelOrderAction } = await import('../actions');
+const { cancelOrderAction, reorderAction } = await import('../actions');
 const { accountCaller } = await import('../../account/caller');
 const { ordersApi } = await import('../api');
+const { cartApi } = await import('../../cart/api');
 const { refresh } = await import('next/cache');
 
 const CALLER = { deviceId: 'd', accessToken: 'at' };
@@ -69,5 +71,52 @@ describe('cancelOrderAction', () => {
       error: 'signedOut',
     });
     expect(ordersApi.cancel).not.toHaveBeenCalled();
+  });
+});
+
+describe('reorderAction', () => {
+  const SHORT = {
+    productNameEn: 'Doi',
+    productNameBn: 'দই',
+    variantNameEn: '1 kg',
+    orderedQuantity: 3,
+    basketQuantity: 0,
+  };
+
+  it('fills the cart from the order, redraws and passes on what is missing', async () => {
+    vi.mocked(cartApi.reorder).mockResolvedValue({
+      ok: true,
+      data: { cart: {} as never, shortfalls: [SHORT] },
+    });
+
+    await expect(reorderAction(IDLE, form({ orderId: 'order-1' }))).resolves.toMatchObject({
+      status: 'done',
+      shortfalls: [SHORT],
+    });
+    expect(cartApi.reorder).toHaveBeenCalledWith(CALLER, 'order-1');
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it.each([
+    [401, 'signedOut'],
+    [404, 'gone'],
+    [503, 'failed'],
+  ])('turns a %i into a reason, and leaves the page alone', async (status, error) => {
+    vi.mocked(cartApi.reorder).mockResolvedValue({ ok: false, status });
+
+    await expect(reorderAction(IDLE, form({ orderId: 'order-1' }))).resolves.toMatchObject({
+      status: 'error',
+      error,
+    });
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('refuses without an order or a session, without calling the API', async () => {
+    await expect(reorderAction(IDLE, form({}))).resolves.toMatchObject({ error: 'gone' });
+    vi.mocked(accountCaller).mockResolvedValue(null);
+    await expect(reorderAction(IDLE, form({ orderId: 'order-1' }))).resolves.toMatchObject({
+      error: 'signedOut',
+    });
+    expect(cartApi.reorder).not.toHaveBeenCalled();
   });
 });

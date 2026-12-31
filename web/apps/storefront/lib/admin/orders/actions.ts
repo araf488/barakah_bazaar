@@ -35,7 +35,14 @@ export async function transitionOrderAction(
   if (!caller) {
     return staffError(STAFF_CALL_ERRORS.signedOut);
   }
-  const result = await staffOrdersApi.transition(caller, orderId, status, note || null);
+  const result = await staffOrdersApi.transition(
+    caller,
+    orderId,
+    status,
+    note || null,
+    // Only confirming asks for it; a tick left behind by another step says nothing.
+    status === 'CONFIRMED' && form.get('calledCustomer') === 'on',
+  );
   if (!result.ok) {
     return staffError(staffErrorOf(result.status, result.message));
   }

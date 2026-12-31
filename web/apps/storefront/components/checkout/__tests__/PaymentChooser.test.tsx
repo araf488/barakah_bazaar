@@ -65,4 +65,30 @@ describe('PaymentChooser', () => {
     expect(screen.getByRole('radio', { name: /^bKash/ })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /ক্যাশ অন ডেলিভারি/ })).toBeChecked();
   });
+
+  it('states paying online when it is the only method, and sends it with the order', () => {
+    renderWithIntl(
+      <>
+        <form id="place-order" />
+        <PaymentChooser methods={['SSLCOMMERZ']} outsideRange={null}>
+          <p>Why there is no cash</p>
+        </PaymentChooser>
+      </>,
+    );
+    expect(screen.getByText('Pay online')).toBeInTheDocument();
+    expect(screen.getByText('Why there is no cash')).toBeInTheDocument();
+    expect(screen.queryByText('Cash on delivery')).not.toBeInTheDocument();
+    const form = document.getElementById('place-order') as HTMLFormElement;
+    expect(new FormData(form).get('paymentMethod')).toBe('SSLCOMMERZ');
+  });
+
+  it('names no method when none can take the order', () => {
+    renderWithIntl(
+      <PaymentChooser methods={[]} outsideRange={null}>
+        <p>Too large</p>
+      </PaymentChooser>,
+    );
+    expect(screen.getByText('Too large')).toBeInTheDocument();
+    expect(screen.queryByText('Cash on delivery')).not.toBeInTheDocument();
+  });
 });

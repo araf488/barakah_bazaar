@@ -220,6 +220,7 @@ export class AdminPromotionService {
       usageLimit: dto.usageLimit ?? null,
       perCustomerLimit: dto.perCustomerLimit ?? null,
       isActive: dto.isActive ?? true,
+      isPublic: dto.isPublic ?? false,
     };
   }
 

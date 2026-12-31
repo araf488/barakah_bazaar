@@ -19,7 +19,7 @@ import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { unwrapOrThrow } from '../../common/types/service-response';
 import { CartConstants } from './cart.constants';
 import { CartService } from './cart.service';
-import { AddCartItemDto, CartDto, UpdateCartItemDto } from './dto/cart.dto';
+import { AddCartItemDto, CartDto, ReorderDto, UpdateCartItemDto } from './dto/cart.dto';
 
 /**
  * The customer's own basket.
@@ -67,6 +67,23 @@ export class CartController {
       return unwrapOrThrow(await this.cartService.addItem(CartController.require(user), dto));
     } catch (error) {
       this.logger.error({ err: error }, 'Exception occurred in CartController.addItem');
+      throw error;
+    }
+  }
+
+  @Post('orders/:orderId')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Fill the basket up to what a past order held' })
+  @ApiResponse({ status: HttpStatus.OK, type: ReorderDto })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'No such order of this customer' })
+  async reorder(
+    @CurrentUser() user: AuthenticatedUser | undefined,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+  ): Promise<ReorderDto> {
+    try {
+      return unwrapOrThrow(await this.cartService.reorder(CartController.require(user), orderId));
+    } catch (error) {
+      this.logger.error({ err: error, orderId }, 'Exception occurred in CartController.reorder');
       throw error;
     }
   }

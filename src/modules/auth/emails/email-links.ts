@@ -12,6 +12,9 @@ const ORDER_PAGE = '/account/orders';
 /** Where the storefront takes the payment for one order. */
 const PAYMENT_PAGE = '/checkout/pay';
 
+/** Where the storefront shows an order to whoever has its number and phone number. */
+const TRACK_PAGE = '/track-order';
+
 /** Where the storefront collects a customer's reviews of what was delivered to them. */
 const REVIEWS_PAGE = '/account/reviews';
 
@@ -48,6 +51,14 @@ export const buildOrderLink = ({ baseUrl, language, orderId }: OrderLinkInput): 
 /** The page an unpaid order is paid on. It asks for a sign-in too, and starts nothing by itself. */
 export const buildOrderPaymentLink = ({ baseUrl, language, orderId }: OrderLinkInput): string =>
   `${baseUrl}${SHOP_PREFIXES[language]}${PAYMENT_PAGE}/${orderId}`;
+
+/** The page a guest follows and pays their order on. It asks for the phone number too. */
+export const buildGuestOrderLink = ({
+  baseUrl,
+  language,
+  orderNumber,
+}: Omit<OrderLinkInput, 'orderId'> & { readonly orderNumber: string }): string =>
+  `${baseUrl}${SHOP_PREFIXES[language]}${TRACK_PAGE}?order=${encodeURIComponent(orderNumber)}`;
 
 /** The customer's own reviews page: every delivered product of theirs that still waits for one. */
 export const buildReviewsLink = ({ baseUrl, language }: Omit<OrderLinkInput, 'orderId'>): string =>

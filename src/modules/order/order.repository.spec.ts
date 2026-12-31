@@ -6,6 +6,7 @@ import { OrderRepository, PlaceOrderData, StockShortfall } from './order.reposit
 
 const placement = (overrides: Partial<PlaceOrderData> = {}): PlaceOrderData => ({
   userId: 'user-1',
+  guest: null,
   cartId: 'cart-1',
   warehouseId: 'wh-1',
   paymentMethod: PaymentMethod.CASH_ON_DELIVERY,
@@ -49,6 +50,7 @@ describe('OrderRepository', () => {
       create: jest.Mock;
       updateMany: jest.Mock;
       findUniqueOrThrow: jest.Mock;
+      count: jest.Mock;
     };
     orderEvent: { create: jest.Mock };
     paymentTransaction: { create: jest.Mock; update: jest.Mock; updateMany: jest.Mock };
@@ -60,6 +62,7 @@ describe('OrderRepository', () => {
     cartItem: { deleteMany: jest.Mock };
     $queryRaw: jest.Mock;
     $queryRawUnsafe: jest.Mock;
+    $executeRaw: jest.Mock;
   };
   let prisma: {
     $transaction: jest.Mock;
@@ -84,6 +87,7 @@ describe('OrderRepository', () => {
         create: jest.fn().mockResolvedValue({ id: 'ord-1' }),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         findUniqueOrThrow: jest.fn(),
+        count: jest.fn().mockResolvedValue(0),
       },
       orderEvent: { create: jest.fn() },
       paymentTransaction: { create: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
@@ -101,6 +105,7 @@ describe('OrderRepository', () => {
         Promise.resolve(parts.join('').includes('nextval') ? [{ nextval: 1n }] : shelf),
       ),
       $queryRawUnsafe: jest.fn().mockResolvedValue([{ nextval: 1n }]),
+      $executeRaw: jest.fn(),
     };
     prisma = {
       $transaction: jest.fn((fn: (client: unknown) => unknown) => fn(tx)),
@@ -227,6 +232,101 @@ describe('OrderRepository', () => {
       const result = await repository.place(placement());
 
       expect(result).toEqual({ itemName: 'Almonds', units: 0 });
+    });
+  });
+
+  describe('place — for a guest', () => {
+    const guest = {
+      userId: null,
+      cartId: null,
+      guest: { email: 'guest@example.com', language: 'BN' as const, key: 'key-1' },
+    };
+
+    it('belongs to no account, and keeps what the guest left', async () => {
+      await repository.place(placement(guest));
+
+      const { data } = tx.order.create.mock.calls[0][0];
+      expect(data).not.toHaveProperty('user');
+      expect(data).toMatchObject({
+        guestEmail: 'guest@example.com',
+        guestLanguage: 'BN',
+        guestKey: 'key-1',
+      });
+      expect(tx.cartItem.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('writes no guest details on an account’s order', async () => {
+      await repository.place(placement());
+
+      const { data } = tx.order.create.mock.calls[0][0];
+      expect(data.user).toEqual({ connect: { id: 'user-1' } });
+      expect(data).not.toHaveProperty('guestKey');
+      expect(tx.cartItem.deleteMany).toHaveBeenCalledWith({ where: { cartId: 'cart-1' } });
+    });
+
+    it('locks the phone number, then counts every cash order still on its way to it', async () => {
+      tx.order.count.mockResolvedValue(1);
+
+      await expect(repository.place(placement(guest))).resolves.toEqual({ id: 'ord-1' });
+
+      const [sql, phone] = tx.$executeRaw.mock.calls[0] as [readonly string[], string];
+      expect(sql.join('?')).toBe('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))');
+      expect(phone).toBe('+8801712345678');
+      expect(tx.order.count).toHaveBeenCalledWith({
+        where: {
+          phone: '+8801712345678',
+          paymentMethod: 'CASH_ON_DELIVERY',
+          status: { in: ['PLACED', 'CONFIRMED', 'PICKING', 'DISPATCHED'] },
+        },
+      });
+      expect(tx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+        tx.order.count.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('writes nothing once two are running', async () => {
+      tx.order.count.mockResolvedValue(2);
+
+      await expect(repository.place(placement(guest))).resolves.toBe('cash-order-limit');
+      expect(tx.order.create).not.toHaveBeenCalled();
+      expect(tx.inventory.update).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a guest who pays online', { ...guest, paymentMethod: PaymentMethod.SSLCOMMERZ }],
+      ['an account', {}],
+    ])('has no such limit for %s', async (_who, who) => {
+      tx.order.count.mockResolvedValue(9);
+
+      await expect(repository.place(placement(who))).resolves.toEqual({ id: 'ord-1' });
+      expect(tx.order.count).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('findForGuest', () => {
+    it.each([
+      [{ orderNumber: 'BB-1' }, { orderNumber: 'BB-1' }],
+      [{ guestKey: 'key-1' }, { guestKey: 'key-1' }],
+    ])('needs %o, the phone number, and an order without an account', async (name, where) => {
+      prisma.order.findFirst.mockResolvedValue({ id: 'ord-1' });
+
+      await expect(repository.findForGuest(name, '+8801712345678')).resolves.toEqual({
+        id: 'ord-1',
+      });
+      expect(prisma.order.findFirst.mock.calls[0][0].where).toEqual({
+        ...where,
+        phone: '+8801712345678',
+        userId: null,
+      });
+    });
+
+    it('tells no such order from a failed read', async () => {
+      prisma.order.findFirst.mockResolvedValueOnce(null);
+      await expect(repository.findForGuest({ orderNumber: 'BB-1' }, 'p')).resolves.toBeUndefined();
+
+      prisma.order.findFirst.mockRejectedValueOnce(new Error('connection reset'));
+      await expect(repository.findForGuest({ orderNumber: 'BB-1' }, 'p')).resolves.toBeNull();
+      expect(logger.error).toHaveBeenCalledTimes(1);
     });
   });
 

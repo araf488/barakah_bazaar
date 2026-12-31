@@ -1,27 +1,18 @@
-import { fireEvent, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
 
-import { OPEN_SEARCH_EVENT } from '../../../lib/searchEvents';
 import { renderWithIntl } from '../../../test/intl';
 import { PromoPanels } from '../PromoPanels';
 
 describe('PromoPanels', () => {
-  const listener = vi.fn();
-  afterEach(() => {
-    window.removeEventListener(OPEN_SEARCH_EVENT, listener);
-    listener.mockClear();
-  });
-
   it.each([
-    ['Search doi', 'Doi'],
-    ['Search dates', 'Dates'],
-  ])('“%s” opens the search with “%s” typed in', (label, query) => {
-    window.addEventListener(OPEN_SEARCH_EVENT, listener);
-    renderWithIntl(<PromoPanels />);
-
-    fireEvent.click(screen.getByRole('button', { name: label }));
-
-    expect((listener.mock.calls[0]?.[0] as CustomEvent).detail).toEqual({ query });
+    ['en' as const, 'See doi', '/en/search?q=Doi'],
+    ['en' as const, 'See dates', '/en/search?q=Dates'],
+    ['bn' as const, 'দই দেখুন', `/bn/search?q=${encodeURIComponent('দই')}`],
+    ['bn' as const, 'খেজুর দেখুন', `/bn/search?q=${encodeURIComponent('খেজুর')}`],
+  ])('leads to what the shop has of its line (%s, “%s”)', (locale, name, href) => {
+    renderWithIntl(<PromoPanels />, locale);
+    expect(screen.getByRole('link', { name })).toHaveAttribute('href', href);
   });
 
   it('treats its photographs as texture, with empty alt text and reserved space', () => {

@@ -53,6 +53,8 @@ export const order = (overrides: Partial<Order> = {}): Order => ({
       lineTotalPoysha: 250000,
     },
   ],
+  isGuest: false,
+  guestEmail: null,
   canCancel: true,
   ...overrides,
 });

@@ -86,6 +86,10 @@ export interface Order {
   items: OrderItem[];
   /** Present on `GET /orders/:id`, absent from the list. */
   events?: OrderEvent[];
+  /** True for an order placed without an account. */
+  isGuest: boolean;
+  /** Where a guest asked for news of the order; never confirmed. */
+  guestEmail: string | null;
   /** True while the shopper may still cancel it themselves (placed or confirmed). */
   canCancel: boolean;
   /**

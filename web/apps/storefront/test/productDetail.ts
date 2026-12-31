@@ -12,11 +12,12 @@ export const variant = (overrides: Partial<ProductVariant> = {}): ProductVariant
   weightGrams: 500,
   unitLabel: '500g',
   isDefault: true,
+  inStock: true,
   ...overrides,
 });
 
 export const productDetail = (overrides: Partial<ProductDetail> = {}): ProductDetail => ({
-  ...product(),
+  ...product({ sizeCount: 2 }),
   descriptionEn: 'Soft Ajwa dates from Madinah.\n\nStore in a cool, dry place.',
   descriptionBn: 'মদিনার নরম আজওয়া খেজুর।',
   categorySlug: 'dates',

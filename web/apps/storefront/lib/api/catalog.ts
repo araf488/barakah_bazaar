@@ -40,6 +40,13 @@ export interface ProductListItem {
   fromPricePoysha: number;
   /** Display text for {@link fromPricePoysha}, e.g. `৳1,250.00`. */
   fromPriceFormatted: string;
+  /** The usual price of that same variant while it sells for less. */
+  fromCompareAtPricePoysha: number | null;
+  /** The largest saving on any size, in whole percent. */
+  topSavingPercent: number | null;
+  sizeCount: number;
+  /** False once no size can be bought; the cart checks again. */
+  inStock: boolean;
   primaryImage?: ProductImage | null;
   handling: ProductHandling;
   rating: { average: number | null; count: number };
@@ -57,6 +64,7 @@ export interface ProductVariant {
   weightGrams?: number | null;
   unitLabel: string;
   isDefault: boolean;
+  inStock: boolean;
 }
 
 export interface ProductDetail extends ProductListItem {
@@ -102,6 +110,14 @@ const CATEGORIES_PATH = '/catalog/categories';
 const PRODUCTS_PATH = '/catalog/products';
 const RELEVANCE_SORT = 'relevance';
 
+/** One read of the tree per render, shared by the header, the footer and the page. */
+const readCategoryTree = cache(async (): Promise<CategoryNode[]> => {
+  const tree = await getJson<CategoryNode[]>(`${serverApiBaseUrl()}${CATEGORIES_PATH}`, {
+    next: { revalidate: CATEGORY_TREE_REVALIDATE_SECONDS },
+  });
+  return [...tree].sort(bySortOrder);
+});
+
 const bySortOrder = (a: CategoryNode, b: CategoryNode): number => a.sortOrder - b.sortOrder;
 
 /**
@@ -110,10 +126,7 @@ const bySortOrder = (a: CategoryNode, b: CategoryNode): number => a.sortOrder - 
  */
 export const fetchTopCategories = async (): Promise<CategoryNode[]> => {
   try {
-    const tree = await getJson<CategoryNode[]>(`${serverApiBaseUrl()}${CATEGORIES_PATH}`, {
-      next: { revalidate: CATEGORY_TREE_REVALIDATE_SECONDS },
-    });
-    return [...tree].sort(bySortOrder);
+    return await readCategoryTree();
   } catch (error) {
     console.error('Category tree unavailable; rendering the shell without it', error);
     return [];
@@ -139,32 +152,55 @@ export const searchProducts = (
 export interface ProductFilter {
   categorySlug?: string;
   perishableOnly?: boolean;
+  /** Only products with a size below its usual price. */
+  onOffer?: boolean;
+  /** Newest first unless given. */
+  sort?: 'newest' | 'price_asc' | 'price_desc' | 'relevance';
+  /** The first page unless given. */
+  page?: number;
   limit: number;
+  /** Words to search for. */
+  search?: string;
 }
 
 /** A product page, or the fact that it could not be loaded; never an exception. */
 export type ProductListResult = { ok: true; page: Paginated<ProductListItem> } | { ok: false };
 
 const filterParams = (filter: ProductFilter): URLSearchParams => {
-  const params = new URLSearchParams({ sort: NEWEST_SORT, limit: String(filter.limit) });
+  const params = new URLSearchParams({
+    sort: filter.sort ?? NEWEST_SORT,
+    limit: String(filter.limit),
+  });
+  if (filter.page && filter.page > 1) {
+    params.set('page', String(filter.page));
+  }
+  if (filter.search) {
+    params.set('search', filter.search);
+  }
   if (filter.categorySlug) {
     params.set('categorySlug', filter.categorySlug);
   }
   if (filter.perishableOnly) {
     params.set('perishableOnly', 'true');
   }
+  if (filter.onOffer) {
+    params.set('onOffer', 'true');
+  }
   return params;
 };
 
 /**
- * The newest published products for a server-rendered grid. A failure becomes `{ ok: false }`
- * so the page can show its error state instead of an error page.
+ * Published products for a server-rendered grid. A failure becomes `{ ok: false }` so the page
+ * can show its error state instead of an error page.
  */
-export const listNewestProducts = async (filter: ProductFilter): Promise<ProductListResult> => {
+export const listProducts = async (filter: ProductFilter): Promise<ProductListResult> => {
   try {
     const page = await getJson<Paginated<ProductListItem>>(
       `${serverApiBaseUrl()}${PRODUCTS_PATH}?${filterParams(filter).toString()}`,
-      { next: { revalidate: PRODUCT_LIST_REVALIDATE_SECONDS } },
+      // Anyone can invent search words, so keeping an answer to each would fill the disk.
+      filter.search
+        ? { cache: 'no-store' }
+        : { next: { revalidate: PRODUCT_LIST_REVALIDATE_SECONDS } },
     );
     return { ok: true, page };
   } catch (error) {
@@ -233,19 +269,49 @@ export const getProductBySlug = cache(async (slug: string): Promise<ProductDetai
   }
 });
 
-/** Depth-first search of the category tree, so a sub-category's name can be shown. */
-export const findCategoryBySlug = (
-  tree: CategoryNode[],
-  slug: string,
-): CategoryNode | undefined => {
+/**
+ * The way down to a category: its ancestors from the top, then itself. Empty when no category
+ * in the tree has the slug.
+ */
+export const findCategoryTrail = (tree: CategoryNode[], slug: string): CategoryNode[] => {
   for (const node of tree) {
     if (node.slug === slug) {
-      return node;
+      return [node];
     }
-    const child = findCategoryBySlug(node.children, slug);
-    if (child) {
-      return child;
+    const below = findCategoryTrail(node.children, slug);
+    if (below.length > 0) {
+      return [node, ...below];
     }
   }
-  return undefined;
+  return [];
+};
+
+/** The category with this slug at any depth, so a sub-category's name can be shown. */
+export const findCategoryBySlug = (tree: CategoryNode[], slug: string): CategoryNode | undefined =>
+  findCategoryTrail(tree, slug).at(-1);
+
+/** Every category in the tree, each followed by the ones beneath it. */
+export const flattenCategories = (tree: CategoryNode[]): CategoryNode[] =>
+  tree.flatMap((node) => [node, ...flattenCategories(node.children)]);
+
+/** A category with its ancestors, its absence, or the fact that the tree could not be read. */
+export type CategoryResult =
+  | { ok: true; category: CategoryNode; ancestors: CategoryNode[] }
+  | { ok: false; notFound: boolean };
+
+/**
+ * One category for its own page. Unlike {@link fetchTopCategories} this keeps "no such category"
+ * apart from "could not ask", so an outage never answers 404 for a page that exists.
+ */
+export const getCategoryBySlug = async (slug: string): Promise<CategoryResult> => {
+  try {
+    const trail = findCategoryTrail(await readCategoryTree(), slug);
+    const category = trail.at(-1);
+    return category
+      ? { ok: true, category, ancestors: trail.slice(0, -1) }
+      : { ok: false, notFound: true };
+  } catch (error) {
+    console.error('Category tree unavailable; rendering the category error state', error);
+    return { ok: false, notFound: false };
+  }
 };

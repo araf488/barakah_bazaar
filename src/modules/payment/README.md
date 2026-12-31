@@ -134,6 +134,11 @@ or a total outside its range, answers 409 and writes nothing, since an order nob
 hold stock for nothing. An order placed before the provider was switched off can still move to cash
 on delivery or lapse.
 
+### `POST /guest-orders/payments` — start a payment (no account)
+
+The same start for an order placed without an account, named by its number and phone instead of an id. A pair that
+matches no guest order answers the same 404. The provider sends the shopper back to the same result page.
+
 ### `POST /orders/:id/payments` — start a payment (customer)
 
 One route for every provider: the order's own method decides, and a cash order is paid by whichever is on. It names no provider, so nothing the

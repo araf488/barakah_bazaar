@@ -1,11 +1,18 @@
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { jsonResponse, page, product } from '../../../test/fixtures';
 import { openSearch } from '../../../lib/searchEvents';
 import { renderWithIntl } from '../../../test/intl';
 import { restoreLivePages, setLivePages } from '../../../test/livePages';
-import { HeaderSearch } from '../HeaderSearch';
+
+const push = vi.fn();
+vi.mock('../../../i18n/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../i18n/navigation')>()),
+  useRouter: () => ({ push }),
+}));
+
+const { HeaderSearch } = await import('../HeaderSearch');
 
 const dialog = () => screen.getByRole('dialog', { hidden: true });
 const input = () => screen.getByRole('searchbox', { name: 'Search products', hidden: true });
@@ -83,7 +90,9 @@ describe('HeaderSearch', () => {
 
     const link = await screen.findByRole('link', { name: /Ajwa Dates/, hidden: true });
     expect(link).toHaveAttribute('href', '/en/p/ajwa-dates');
-    expect(within(link).getByText('from ৳1,250.00')).toBeInTheDocument();
+    expect(link).toHaveTextContent('৳1,250.00');
+    expect(link).not.toHaveTextContent('from');
+    expect(link).not.toHaveTextContent('Sold out');
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0]?.[0]).toContain('search=ajwa');
     expect(screen.getByRole('status', { hidden: true })).toHaveTextContent('1 product');
@@ -91,15 +100,19 @@ describe('HeaderSearch', () => {
 
   it('lists matches without linking them while product pages do not exist', async () => {
     setLivePages([]);
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(page([product()]))));
+    const found = product({ sizeCount: 2, inStock: false });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(page([found]))));
     renderWithIntl(<HeaderSearch />);
     openWithPill();
 
     type('ajwa');
 
-    expect(await screen.findByText('Ajwa Dates')).toBeInTheDocument();
-    expect(screen.getByText('from ৳1,250.00')).toBeInTheDocument();
-    expect(screen.queryByRole('link', { hidden: true })).not.toBeInTheDocument();
+    const row = (await screen.findByText('Ajwa Dates')).closest('li');
+    expect(row).toHaveTextContent('from ৳1,250.00');
+    expect(row).toHaveTextContent('Sold out');
+    expect(
+      screen.queryByRole('link', { name: /Ajwa Dates/, hidden: true }),
+    ).not.toBeInTheDocument();
   });
 
   it('runs a starter search when its chip is picked', async () => {
@@ -112,6 +125,36 @@ describe('HeaderSearch', () => {
 
     expect(input()).toHaveValue('Medjool');
     await screen.findByText('No products match “Medjool”');
+  });
+
+  it('leads from the first matches to every one, by link or by Enter', async () => {
+    push.mockReset();
+    const found = page([product()]);
+    const body = { ...found, meta: { ...found.meta, totalItems: 31 } };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(body)));
+    renderWithIntl(<HeaderSearch />);
+    openWithPill();
+    type('ajwa dates ');
+
+    const all = await screen.findByRole('link', { name: 'See all 31 results', hidden: true });
+    expect(all).toHaveAttribute('href', '/en/search?q=ajwa+dates');
+
+    fireEvent.submit(input());
+    expect(push).toHaveBeenCalledExactlyOnceWith({
+      pathname: '/search',
+      query: { q: 'ajwa dates' },
+    });
+    expect(dialog()).not.toHaveAttribute('open');
+  });
+
+  it('goes nowhere on Enter with too little to search for', () => {
+    push.mockReset();
+    renderWithIntl(<HeaderSearch />);
+    openWithPill();
+    type('a');
+    fireEvent.submit(input());
+    expect(push).not.toHaveBeenCalled();
+    expect(dialog()).toHaveAttribute('open');
   });
 
   it('says so when the API cannot search', async () => {

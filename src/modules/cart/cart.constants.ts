@@ -2,6 +2,7 @@
 export const CartConstants = {
   RouteBase: 'cart',
   CartItemResourceName: 'Cart item',
+  OrderResourceName: 'Order',
   /** Distinct lines one basket may hold. */
   MaxLines: 100,
   /** Units of one variant in a single line. Beyond this it is a wholesale order. */

@@ -2,8 +2,15 @@ import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { AppConfigService } from '../../config';
-import { Notification, NotificationChannel, OrderStatus } from '../../infra/prisma/prisma-client';
 import {
+  Language,
+  Notification,
+  NotificationChannel,
+  Order,
+  OrderStatus,
+} from '../../infra/prisma/prisma-client';
+import {
+  buildGuestOrderLink,
   buildOrderLink,
   buildOrderPaymentLink,
   buildReviewsLink,
@@ -12,6 +19,7 @@ import {
 import { OrderForEmail, OrderRepository } from '../order/order.repository';
 import { onlineInsteadOfCash } from '../payment/hosted-payment';
 import { renderEmail } from './emails/email-renderer';
+import { OrderEmailInput } from './emails/order-email-parts';
 import {
   ORDER_EMAILS,
   ORDER_STATUS_EMAILS,
@@ -27,6 +35,16 @@ import {
 import { NotificationRepository } from './notification.repository';
 import { EmailSender } from './ports/email-sender.port';
 
+/** Whose order it is, as the order keeps it: an account, or what a guest left. */
+export type OrderBuyer = Pick<Order, 'userId' | 'guestEmail' | 'guestLanguage'>;
+
+/** Who an email goes to, once it is known that it may be sent. */
+interface EmailRecipient {
+  readonly address: string;
+  readonly language: Language;
+  readonly fullName: string;
+}
+
 /** The record an email is about, as its row keeps it. */
 type EmailReference = Pick<Notification, 'referenceType' | 'referenceId'>;
 
@@ -40,7 +58,8 @@ const aboutOrder = (orderId: string): EmailReference => ({
  * triggered it**, and the same queue, the recorded row.
  *
  * An email goes to the account, not to whoever receives the parcel, and only to an address its owner
- * has confirmed: an unconfirmed one may belong to a stranger, who would be sent a home address.
+ * has confirmed: an unconfirmed one may belong to a stranger, who would be sent a home address. A
+ * guest has no way to confirm theirs, so their emails leave the name and the address out.
  */
 @Injectable()
 export class OrderEmailService {
@@ -57,11 +76,11 @@ export class OrderEmailService {
    * server takes seconds, and the caller is a checkout. A send lost to a restart leaves its row
    * `PENDING` for the sweep.
    */
-  async announce(status: OrderStatus, orderId: string, userId: string): Promise<void> {
+  async announce(status: OrderStatus, orderId: string, buyer: OrderBuyer): Promise<void> {
     try {
       const templateId = ORDER_STATUS_EMAILS[status];
       if (templateId !== null) {
-        await this.post(templateId, aboutOrder(orderId), userId);
+        await this.post(templateId, aboutOrder(orderId), buyer);
       }
     } catch (error) {
       this.logger.error(
@@ -89,7 +108,7 @@ export class OrderEmailService {
         ...aboutOrder(orderId),
       });
       if (told === false) {
-        await this.post(templateId, aboutOrder(orderId), order.userId);
+        await this.post(templateId, aboutOrder(orderId), order);
       }
     } catch (error) {
       this.logger.error(
@@ -105,7 +124,7 @@ export class OrderEmailService {
       const templateId = EmailOnlyTemplates.PaymentReceived;
       const order = await this.orders.findForEmail(orderId);
       if (order && !isOutdated(templateId, order)) {
-        await this.post(templateId, aboutOrder(orderId), order.userId);
+        await this.post(templateId, aboutOrder(orderId), order);
       }
     } catch (error) {
       this.logger.error(
@@ -127,7 +146,7 @@ export class OrderEmailService {
       };
       const order = await this.readOrder(reference);
       if (order && !isOutdated(EmailOnlyTemplates.MoneyReturned, order)) {
-        await this.post(EmailOnlyTemplates.MoneyReturned, reference, order.userId);
+        await this.post(EmailOnlyTemplates.MoneyReturned, reference, order);
       }
     } catch (error) {
       this.logger.error(
@@ -155,33 +174,56 @@ export class OrderEmailService {
     }
   }
 
-  /** Records an email to a confirmed address, then sends it on its own. */
+  /** Records an email to an address that may be written to, then sends it on its own. */
   private async post(
     templateId: OrderEmailTemplateId,
     reference: EmailReference,
-    userId: string,
+    buyer: OrderBuyer,
   ): Promise<void> {
-    const reader = await this.repository.findEmailReader(userId);
-    if (!reader?.email || reader.emailVerifiedAt === null) {
+    const recipient = await this.recipientFor(buyer);
+    if (recipient === null) {
       this.logger.info(
         { ...reference, templateId },
-        'Order email skipped: no confirmed address could be read',
+        'Order email skipped: there is no address it may go to',
       );
       return;
     }
 
     const notification = await this.repository.record({
-      userId,
+      userId: buyer.userId,
       channel: NotificationChannel.EMAIL,
       templateId,
-      language: emailLanguageOf(reader),
-      recipient: reader.email,
+      language: recipient.language,
+      recipient: recipient.address,
       ...reference,
     });
 
     if (notification) {
-      void this.deliver(notification, reader.fullName ?? '');
+      void this.deliver(notification, recipient.fullName);
     }
+  }
+
+  /** `null` when there is nobody to write to: no address, or one its account never confirmed. */
+  private async recipientFor({
+    userId,
+    guestEmail,
+    guestLanguage,
+  }: OrderBuyer): Promise<EmailRecipient | null> {
+    if (userId === null) {
+      // No name in the greeting: anybody can type any name and anybody's address at checkout.
+      return guestEmail === null
+        ? null
+        : { address: guestEmail, language: guestLanguage ?? Language.BN, fullName: '' };
+    }
+
+    const reader = await this.repository.findEmailReader(userId);
+    return reader?.email && reader.emailVerifiedAt !== null
+      ? {
+          address: reader.email,
+          language: emailLanguageOf(reader),
+          fullName: reader.fullName ?? '',
+        }
+      : null;
   }
 
   /** `undefined` means there is no such record; `null` means it could not be read. */
@@ -216,18 +258,11 @@ export class OrderEmailService {
       }
 
       const { language, recipient } = notification;
-      const page = {
-        baseUrl: this.config.get('APP_PUBLIC_BASE_URL', { infer: true }),
-        language,
-        orderId: order.id,
-      };
       const provider = this.config.get('PAYMENT_PROVIDER', { infer: true });
       const about = {
         order,
         payableOnline: onlineInsteadOfCash(order, provider) !== null,
-        orderLink: buildOrderLink(page),
-        paymentLink: buildOrderPaymentLink(page),
-        reviewLink: buildReviewsLink(page),
+        ...this.linksFor(order, language),
       };
 
       return await this.settle(
@@ -246,6 +281,24 @@ export class OrderEmailService {
       );
       return await this.settle(notification, false);
     }
+  }
+
+  /** An account's order has pages behind a sign-in. A guest's has one, for its number and phone. */
+  private linksFor(
+    { id: orderId, orderNumber, userId }: OrderForEmail,
+    language: Language,
+  ): Pick<OrderEmailInput, 'orderLink' | 'paymentLink' | 'reviewLink'> {
+    const shop = { baseUrl: this.config.get('APP_PUBLIC_BASE_URL', { infer: true }), language };
+    if (userId === null) {
+      const orderLink = buildGuestOrderLink({ ...shop, orderNumber });
+      return { orderLink, paymentLink: orderLink, reviewLink: null };
+    }
+    const page = { ...shop, orderId };
+    return {
+      orderLink: buildOrderLink(page),
+      paymentLink: buildOrderPaymentLink(page),
+      reviewLink: buildReviewsLink(page),
+    };
   }
 
   /** No later attempt could do better, so all of them are used up at once. */

@@ -83,7 +83,8 @@ const guestLineView = (
     unitPricePoysha: variant ? variant.pricePoysha : null,
     lineTotalPoysha: variant ? variant.pricePoysha * line.q : null,
     priceChanged: false,
-    onlyLeft: null,
+    // The catalog says only whether a size is sold out; how many are left is known at sign-in.
+    onlyLeft: variant?.inStock === false ? 0 : null,
     unavailable: !variant,
   };
 };
@@ -108,7 +109,7 @@ export const fromGuestLines = (
     itemCount: lines.reduce((sum, line) => sum + line.q, 0),
     subtotalPoysha: subtotal,
     hasPriceChanges: false,
-    hasStockIssues: false,
+    hasStockIssues: views.some((view) => view.onlyLeft !== null),
   };
 };
 

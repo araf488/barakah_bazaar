@@ -9,7 +9,7 @@ import { PaginatedResponseDto } from '../../common/dto/pagination.dto';
 import { ServiceResponse, serviceFail, serviceOk } from '../../common/types/service-response';
 import { CatalogConstants } from './catalog.constants';
 import { CatalogMapper } from './catalog.mapper';
-import { CatalogRepository } from './catalog.repository';
+import { CatalogRepository, ProductPage } from './catalog.repository';
 import {
   CategoryResponseDto,
   ProductDetailDto,
@@ -66,8 +66,7 @@ export class CatalogService {
         return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, ErrorMessages.ServiceUnavailable);
       }
 
-      const items = page.items.map((product) => CatalogMapper.toProductListItem(product));
-      return serviceOk(PaginatedResponseDto.of(items, page.total, query.page, query.limit));
+      return serviceOk(await this.toPageDto(page, query));
     } catch (error) {
       this.logger.error(
         { err: error, categorySlug: query.categorySlug, page: query.page },
@@ -77,40 +76,50 @@ export class CatalogService {
     }
   }
 
-  /**
-   * The ranked path: ids from SQL, rows from Prisma, order restored in memory.
-   *
-   * The re-sort is the load-bearing step. `WHERE id IN (...)` returns rows in whatever order
-   * Postgres finds convenient, so hydrating without restoring the rank would silently discard
-   * the ranking the search just computed.
-   */
+  /** The ranked path: which products match, best first, then the page the shopper asked for. */
   private async searchProducts(
     term: string,
     query: ProductQueryDto,
   ): Promise<ServiceResponse<PaginatedResponseDto<ProductListItemDto>>> {
     const ranked = await this.repository.searchProductIds(term);
+    const page = ranked && (await this.repository.findRankedProducts(ranked, query));
 
-    if (ranked === null) {
+    if (!page) {
       return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, ErrorMessages.ServiceUnavailable);
     }
 
-    const start = (query.page - 1) * query.limit;
-    const pageIds = ranked.slice(start, start + query.limit);
+    return serviceOk(await this.toPageDto(page, query));
+  }
 
-    const products = await this.repository.findPublishedByIds(pageIds);
+  private async toPageDto(
+    page: ProductPage,
+    query: ProductQueryDto,
+  ): Promise<PaginatedResponseDto<ProductListItemDto>> {
+    const buyable = await this.repository.findBuyableVariants(page.items);
+    const items = page.items.map((product) => CatalogMapper.toProductListItem(product, buyable));
+    return PaginatedResponseDto.of(items, page.total, query.page, query.limit);
+  }
 
-    if (products === null) {
-      return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, ErrorMessages.ServiceUnavailable);
+  /** List items for these products, in the order given; one no longer on sale is left out. */
+  async listProductsByIds(ids: string[]): Promise<ServiceResponse<ProductListItemDto[]>> {
+    try {
+      const products = await this.repository.findListedProductsByIds(ids);
+
+      if (products === null) {
+        return serviceFail(HttpStatus.SERVICE_UNAVAILABLE, ErrorMessages.ServiceUnavailable);
+      }
+
+      const buyable = await this.repository.findBuyableVariants(products);
+      return serviceOk(
+        products.map((product) => CatalogMapper.toProductListItem(product, buyable)),
+      );
+    } catch (error) {
+      this.logger.error(
+        { err: error, products: ids.length },
+        'Exception occurred in CatalogService.listProductsByIds',
+      );
+      return serviceFail(HttpStatus.INTERNAL_SERVER_ERROR, ErrorMessages.UnexpectedError);
     }
-
-    const byId = new Map(products.map((product) => [product.id, product]));
-
-    const items = pageIds
-      .map((id) => byId.get(id))
-      .filter((product): product is NonNullable<typeof product> => product !== undefined)
-      .map((product) => CatalogMapper.toProductListItem(product));
-
-    return serviceOk(PaginatedResponseDto.of(items, ranked.length, query.page, query.limit));
   }
 
   async getProductBySlug(slug: string): Promise<ServiceResponse<ProductDetailDto>> {
@@ -124,7 +133,8 @@ export class CatalogService {
         );
       }
 
-      return serviceOk(CatalogMapper.toProductDetail(product));
+      const buyable = await this.repository.findBuyableVariants([product]);
+      return serviceOk(CatalogMapper.toProductDetail(product, buyable));
     } catch (error) {
       this.logger.error(
         { err: error, slug },

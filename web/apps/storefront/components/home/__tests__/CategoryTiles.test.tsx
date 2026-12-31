@@ -12,10 +12,7 @@ describe('CategoryTiles', () => {
   it('filters the new arrivals on this page while category pages do not exist', () => {
     renderWithIntl(<CategoryTiles categories={[category()]} />);
 
-    expect(screen.getByRole('link', { name: 'Dates' })).toHaveAttribute(
-      'href',
-      '/en?category=dates#new-arrivals',
-    );
+    expect(screen.getByRole('link', { name: 'Dates' })).toHaveAttribute('href', '/en/c/dates');
   });
 
   it('links to the category page once it exists', () => {

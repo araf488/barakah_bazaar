@@ -4,12 +4,19 @@ import { OrderStatus } from '../../infra/prisma/prisma-client';
 export const OrderConstants = {
   RouteBase: 'orders',
   AdminRouteBase: 'admin/orders',
+  /** Orders placed without an account. */
+  GuestRouteBase: 'guest-orders',
+  GuestQuoteRoute: 'quote',
+  GuestSlotsRoute: 'delivery-slots',
+  GuestFindRoute: 'find',
   OrderResourceName: 'Order',
   /** `reference_type` on an order's stock reservations, movements and holds. */
   HoldReferenceType: 'Order',
   OrderNumberPrefix: 'BB',
   MaxCustomerNoteLength: 500,
   MaxStaffNoteLength: 500,
+  /** The longest address a mail server accepts. */
+  MaxGuestEmailLength: 254,
   /** Longest text the staff order search accepts (an order number is 18 characters). */
   MaxSearchLength: 64,
   /**
@@ -34,6 +41,12 @@ export const OrderConstants = {
    * already imports from this one, so importing back would make the two modules cyclic.
    */
   SwitchedToCodNote: 'Customer switched to cash on delivery.',
+  /** Cash orders one phone number may have running before a guest can place another with it. */
+  GuestMaxRunningCashOrders: 2,
+  /** The largest cash order a guest may place, delivery included, in poysha. */
+  GuestMaxCashOrderPoysha: 300_000n,
+  /** Added to the history when staff confirm a guest's cash order, before any note of their own. */
+  GuestCalledNote: 'Confirmed with the customer by phone.',
   /** How often the sweep looks for holds that have outlived their order. */
   SweepIntervalMinutes: 5,
   /** How many abandoned orders one sweep pass picks up, oldest hold first. */
@@ -58,6 +71,14 @@ export const ORDER_TRANSITIONS: Readonly<Record<OrderStatus, readonly OrderStatu
   [OrderStatus.CANCELLED]: [],
   [OrderStatus.REFUNDED]: [],
 };
+
+/** Statuses of an order that is still on its way to its customer. */
+export const RUNNING_STATUSES: readonly OrderStatus[] = [
+  OrderStatus.PLACED,
+  OrderStatus.CONFIRMED,
+  OrderStatus.PICKING,
+  OrderStatus.DISPATCHED,
+];
 
 /** Statuses in which a customer may still cancel their own order themselves. */
 export const CUSTOMER_CANCELLABLE: readonly OrderStatus[] = [
@@ -138,6 +159,22 @@ export const OrderMessages = {
    */
   OnlineAmountOutOfRangeTemplate:
     'Online payment takes orders from {0} to {1} taka. Choose cash on delivery.',
+  /** Returned (409) when staff confirm a guest's cash order without saying they called the customer. */
+  GuestNeedsCall:
+    'This order was placed without an account. Call the customer first, then confirm it.',
+  /**
+   * Returned (409) when a guest places a cash order and the phone number already has as many running
+   * as it may. {0} = how many.
+   */
+  TooManyCashOrdersTemplate:
+    'This phone number already has {0} cash orders on the way. Pay this one online, or wait until one arrives.',
+  /** Returned (409) when a guest's cash order is too large. {0} = the most it may come to, in taka. */
+  CashOrderTooLargeTemplate:
+    'Without an account, cash orders can be up to {0} taka. Pay online, or sign in to order.',
+  /** Returned (409) when something a guest wants to buy is no longer sold. */
+  ItemGone: 'Something in your basket is no longer sold. Review your basket and try again.',
+  /** Returned (404) for a wrong order number and a wrong phone number alike. */
+  GuestOrderNotFound: 'No order matches that order number and phone number.',
   /** A customer tried to cancel an order that has already left. */
   TooLateToCancel:
     'This order has already been dispatched and can no longer be cancelled. Contact support.',

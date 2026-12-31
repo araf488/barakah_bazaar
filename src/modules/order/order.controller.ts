@@ -27,8 +27,8 @@ import {
 } from './dto/order.dto';
 import { OrderConstants } from './order.constants';
 import { DeliveryConstants } from '../delivery/delivery.constants';
+import { DeliveryMapper } from '../delivery/delivery.mapper';
 import { SlotOccurrenceDto, SlotQueryDto } from '../delivery/dto/slot.dto';
-import { toDateKey } from '../delivery/slot-availability';
 import { OrderService } from './order.service';
 
 /**
@@ -97,14 +97,7 @@ export class OrderController {
         ),
       );
 
-      return occurrences.map((occurrence) => ({
-        slotId: occurrence.slotId,
-        date: toDateKey(occurrence.date),
-        startMinute: occurrence.startMinute,
-        endMinute: occurrence.endMinute,
-        remaining: occurrence.remaining,
-        supportsPerishable: occurrence.supportsPerishable,
-      }));
+      return occurrences.map((occurrence) => DeliveryMapper.toOccurrenceDto(occurrence));
     } catch (error) {
       this.logger.error({ err: error }, 'Exception occurred in OrderController.deliverySlots');
       throw error;

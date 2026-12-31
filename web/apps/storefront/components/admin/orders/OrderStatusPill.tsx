@@ -23,6 +23,15 @@ export function OrderStatusPill({ status }: { status: OrderStatus }) {
   return <span className={`${PILL} ${TONE[status]}`}>{STATUS_LABELS[status]}</span>;
 }
 
+/** Beside the status of a cash order placed without an account, until somebody has called. */
+export function CallFirstPill() {
+  return (
+    <span className={`${PILL} border-amber-200 bg-amber-50 text-amber-900`}>
+      {ORDERS_COPY.callFirst}
+    </span>
+  );
+}
+
 /** Beside the status of an order that is confirmed but may not be picked yet. */
 export function PaymentHeldPill() {
   return (

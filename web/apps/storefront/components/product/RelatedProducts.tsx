@@ -1,7 +1,7 @@
 import { pickLocalized } from '@barakah/ui';
 import { useLocale, useTranslations } from 'next-intl';
 
-import { type CategoryNode, listNewestProducts, type ProductListItem } from '../../lib/api/catalog';
+import { type CategoryNode, listProducts, type ProductListItem } from '../../lib/api/catalog';
 import { getCart } from '../../lib/cart/getCart';
 import { type CartLineView, linesBySlug } from '../../lib/cart/view';
 import { ProductCard } from './ProductCard';
@@ -55,7 +55,7 @@ interface RelatedProductsProps {
  */
 export async function RelatedProducts({ slug, categorySlug, category }: RelatedProductsProps) {
   const [result, cart] = await Promise.all([
-    listNewestProducts({ categorySlug, limit: RELATED_LIMIT + 1 }),
+    listProducts({ categorySlug, limit: RELATED_LIMIT + 1 }),
     getCart(),
   ]);
   const items = result.ok

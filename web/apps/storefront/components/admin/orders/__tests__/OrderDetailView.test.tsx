@@ -224,4 +224,24 @@ describe('OrderDetailView', () => {
     );
     expect(screen.getByRole('region', { name: 'Items' })).toBeInTheDocument();
   });
+
+  it('says when an order came without an account, with the email given for it', () => {
+    const { unmount } = renderWithIntl(
+      <OrderDetailView
+        order={staffOrder({ isGuest: true, guestEmail: 'guest@example.com' })}
+        payments={summary()}
+      />,
+    );
+    const deliver = screen.getByRole('region', { name: 'Deliver to' });
+    expect(within(deliver).getByText('No account')).toBeInTheDocument();
+    expect(within(deliver).getByText('guest@example.com')).toBeInTheDocument();
+    expect(
+      within(deliver).getByText('Email given with the order (not confirmed)'),
+    ).toBeInTheDocument();
+    unmount();
+
+    renderWithIntl(<OrderDetailView order={staffOrder()} payments={summary()} />);
+    expect(screen.queryByText('No account')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Email given with the order/)).not.toBeInTheDocument();
+  });
 });

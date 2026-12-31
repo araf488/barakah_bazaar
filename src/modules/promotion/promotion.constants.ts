@@ -9,6 +9,8 @@ export const PromotionConstants = {
   MaxPercent: 100n,
   DefaultPageSize: 50,
   MaxPageSize: 100,
+  /** The most codes shown to visitors at once; a longer list would not be read. */
+  MaxAnnounced: 12,
 } as const;
 
 export const PromotionMessages = {
@@ -32,6 +34,8 @@ export const PromotionMessages = {
   CapOnlyForPercentage: 'A maximum discount only applies to a percentage promotion.',
   /** The database could not be read or written. */
   Unavailable: 'Could not apply the promo code. Please try again.',
+  /** The codes shown to visitors could not be read. */
+  ListUnavailable: 'Could not load the promo codes. Please try again.',
   /** The audit row could not be written, so the change was refused. */
   AuditTrailUnavailable: 'Could not record this change in the audit trail, so it was not applied.',
 } as const;

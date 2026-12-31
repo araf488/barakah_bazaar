@@ -97,6 +97,13 @@ export class UpsertPromotionDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'Show the code to every visitor while it runs. False when left out.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  isPublic?: boolean;
 }
 
 export class PreviewPromotionDto {
@@ -136,6 +143,21 @@ export class PromotionDto {
   @ApiPropertyOptional({ nullable: true }) usageLimit!: number | null;
   @ApiPropertyOptional({ nullable: true }) perCustomerLimit!: number | null;
   @ApiProperty() isActive!: boolean;
+  @ApiProperty() isPublic!: boolean;
+}
+
+/** A code staff chose to show every visitor: what it gives and on what terms. */
+export class AnnouncedPromotionDto {
+  @ApiProperty() code!: string;
+  @ApiProperty() nameEn!: string;
+  @ApiPropertyOptional({ nullable: true }) nameBn!: string | null;
+  @ApiProperty({ enum: PromotionType }) type!: PromotionType;
+  @ApiProperty() value!: number;
+  @ApiProperty() minSubtotalPoysha!: number;
+  @ApiPropertyOptional({ nullable: true }) maxDiscountPoysha!: number | null;
+  @ApiPropertyOptional({ nullable: true, type: String, format: 'date-time' })
+  endsAt!: string | null;
+  @ApiPropertyOptional({ nullable: true }) perCustomerLimit!: number | null;
 }
 
 /** What a code is worth on this basket, for the storefront to show before checkout. */

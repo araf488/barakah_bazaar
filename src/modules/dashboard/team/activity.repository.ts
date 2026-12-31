@@ -104,7 +104,10 @@ export class ActivityRepository {
       WHERE ${ActivityRepository.reached('audit', filter)} ${ofKind}`;
   }
 
-  /** A customer who cancels their own order is on the event too, and is not staff. */
+  /**
+   * A customer who cancels their own order is on the event too, and is not staff. A guest's order has
+   * no owner, so whoever moved it is.
+   */
   private static orderPart(filter: Omit<ActivityFilter, 'kind'>): Prisma.Sql {
     return Prisma.sql`
       SELECT e.id, 'order' AS source, e.created_at AS at, e.actor_id,
@@ -115,7 +118,7 @@ export class ActivityRepository {
       JOIN orders o ON o.id = e.order_id
       LEFT JOIN users a ON a.id = e.actor_id
       WHERE ${ActivityRepository.reached('order', filter)} AND e.actor_id IS NOT NULL
-        AND (e.actor_id <> o.user_id OR a.role::text <> ${UserRole.CUSTOMER})`;
+        AND (e.actor_id IS DISTINCT FROM o.user_id OR a.role::text <> ${UserRole.CUSTOMER})`;
   }
 
   private static stockPart(filter: Omit<ActivityFilter, 'kind'>): Prisma.Sql {

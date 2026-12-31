@@ -23,7 +23,7 @@ export async function generateMetadata({ params }: Props) {
 }
 
 /**
- * The signed-in customer's page: profile, ways into their orders, their reviews and their sign-in
+ * The signed-in customer's page: profile, ways into their orders, saved products, reviews and sign-in
  * security, and the address book. A visitor who is not signed in is sent to sign in and brought back.
  */
 export default async function AccountPage({ params }: Props) {
@@ -93,6 +93,25 @@ export default async function AccountPage({ params }: Props) {
             className="inline-flex min-h-11 items-center rounded-xl bg-brand px-5 text-sm font-semibold text-white transition hover:bg-brand-light active:scale-[0.98]"
           >
             {t('account.ordersLink')}
+          </Link>
+        </section>
+      ) : null}
+      {LIVE_PAGES.wishlist ? (
+        <section
+          aria-labelledby="wishlist-title"
+          className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-white p-5"
+        >
+          <div>
+            <h2 id="wishlist-title" className="font-display text-xl font-semibold text-ink">
+              {t('account.wishlist')}
+            </h2>
+            <p className="mt-1 text-sm text-subtle">{t('account.wishlistHint')}</p>
+          </div>
+          <Link
+            href={ROUTES.wishlist}
+            className="inline-flex min-h-11 items-center rounded-xl border border-border bg-white px-5 text-sm font-semibold text-ink transition hover:border-brand hover:text-brand active:scale-[0.98]"
+          >
+            {t('account.wishlistLink')}
           </Link>
         </section>
       ) : null}

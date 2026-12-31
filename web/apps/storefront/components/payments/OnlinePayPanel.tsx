@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useActionState } from 'react';
 import { useFormStatus } from 'react-dom';
 
+import { payGuestOrderAction } from '../../lib/guest/actions';
 import { type OrderPaymentState, orderPaymentAction } from '../../lib/payments/actions';
 import type { PaymentErrorKey } from '../../lib/payments/errors';
 import type { PayOffer } from '../../lib/payments/payOffer';
@@ -48,8 +49,15 @@ function SubmitButton({
   );
 }
 
+/** The refusals that tell a shopper to switch to cash, which needs an account: a guest is told to contact us. */
+const GUEST_WORDED = ['tooManyAttempts', 'onlineUnavailable', 'amountNotTaken'] as const;
+
+const isGuestWorded = (error: PaymentErrorKey): error is (typeof GUEST_WORDED)[number] =>
+  GUEST_WORDED.some((key) => key === error);
+
 export interface OnlinePayPanelProps {
-  orderId: string;
+  /** `null` for an order placed without an account: this browser remembers which one it is. */
+  orderId: string | null;
   totalPoysha: number;
   /** Why it can be paid online now, or `null` when it cannot. */
   offer: PayOffer | null;
@@ -66,7 +74,7 @@ const OFFERS = {
 /**
  * Paying an order online: a new attempt on the provider's own page. An order that waits for that payment
  * may move to cash on delivery instead; a cash order already is, so it has no such button. The page redraws
- * after either; once there is nothing to offer this says what happened (switched, or why not) instead.
+ * after either. An order without an account cannot change how it is paid here, so it has only the first. Once there is nothing to offer this says what happened (switched, or why not) instead.
  */
 export function OnlinePayPanel({
   orderId,
@@ -76,7 +84,8 @@ export function OnlinePayPanel({
 }: OnlinePayPanelProps) {
   const t = useTranslations('payment');
   const locale = useLocale();
-  const [state, action] = useActionState(orderPaymentAction, IDLE);
+  const guest = orderId === null;
+  const [state, action] = useActionState(guest ? payGuestOrderAction : orderPaymentAction, IDLE);
   const error = errorOf(state, initialError);
   const refusal = error ? (
     <p
@@ -84,7 +93,7 @@ export function OnlinePayPanel({
       role="alert"
       className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800"
     >
-      {t(`errors.${error}`)}
+      {t(guest && isGuestWorded(error) ? `guestErrors.${error}` : `errors.${error}`)}
     </p>
   ) : null;
 
@@ -107,17 +116,19 @@ export function OnlinePayPanel({
       <h2 id="online-pay-title" className="font-display text-xl font-semibold text-ink">
         {t(title)}
       </h2>
-      <p className="text-sm text-subtle">{t(body)}</p>
+      <p className="text-sm text-subtle">
+        {t(guest && offer === 'waiting' ? 'pay.guestBody' : body)}
+      </p>
       {refusal}
       <form action={action}>
-        <input type="hidden" name="orderId" value={orderId} />
+        {guest ? null : <input type="hidden" name="orderId" value={orderId} />}
         <SubmitButton
           label={t('pay.button', { total: formatPoysha(totalPoysha, locale) })}
           busyLabel={t('pay.paying')}
           primary
         />
       </form>
-      {offer === 'waiting' ? (
+      {offer === 'waiting' && !guest ? (
         <form action={action}>
           <input type="hidden" name="orderId" value={orderId} />
           <input type="hidden" name="intent" value={SWITCH_TO_COD_INTENT} />

@@ -13,7 +13,9 @@ export type PayOffer = 'waiting' | 'insteadOfCash';
  * The offer to make for this order, or `null` for none. A cash order gets one only while an online
  * method is on and takes an order of this amount, so the button never leads to a refusal we could see coming.
  */
-export const payOfferFor = async (order: Order): Promise<PayOffer | null> => {
+export const payOfferFor = async (
+  order: Pick<Order, 'status' | 'paymentMethod' | 'paymentStatus' | 'totalPoysha'>,
+): Promise<PayOffer | null> => {
   if (awaitsOnlinePayment(order)) {
     return 'waiting';
   }

@@ -15,6 +15,9 @@ so the page is cut from an ordered id list rather than from a Prisma `orderBy` t
 notion of relevance — offering "best match" and returning "newest" is worse than not offering
 it at all.
 
+The list's own filters (category, fresh only) and price orders apply to what was found. Part of
+a name matches as well, so "খেজ" already finds "খেজুর" while it is being typed.
+
 Two strategies, unioned, because they fail in opposite directions:
 
 | Strategy                            | Handles                                 | Misses                  |
@@ -32,7 +35,7 @@ Bengali stemmer, and running Bengali through the `english` one mangles the token
 lowercases and splits, which is right for a language the database does not understand. The
 cost is losing English stemming, which the trigram pass compensates for.
 
-The service hydrates through Prisma and then **restores the rank order in memory**: `WHERE id
+The repository hydrates through Prisma and then **restores the rank order in memory**: `WHERE id
 IN (...)` returns rows in whatever order Postgres finds convenient, so hydrating without
 re-sorting silently discards the ranking that was just computed. A test asserts exactly that.
 

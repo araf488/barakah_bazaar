@@ -23,11 +23,10 @@ import {
 import { NotificationRepository } from './notification.repository';
 import { NotificationDto, NotificationListDto, NotificationQueryDto } from './dto/notification.dto';
 import { NotificationMapper } from './notification.mapper';
-import { OrderEmailService } from './order-email.service';
+import { OrderBuyer, OrderEmailService } from './order-email.service';
 
 /** Everything needed to tell one customer about one order. */
-export interface OrderNotificationContext {
-  readonly userId: string;
+export interface OrderNotificationContext extends OrderBuyer {
   readonly phone: string | null;
   readonly orderId: string;
   readonly orderNumber: string;
@@ -75,7 +74,7 @@ export class NotificationService {
     }
 
     // On its own, so a broken SMS gateway does not cost the customer the email. It never throws.
-    await this.orderEmails.announce(status, context.orderId, context.userId);
+    await this.orderEmails.announce(status, context.orderId, context);
   }
 
   /**
@@ -212,7 +211,7 @@ export class NotificationService {
     // module's business, and asking every caller to look it up would spread that decision
     // across the codebase. A read failure falls back to the column default rather than
     // dropping the message.
-    const language = (await this.repository.findLanguage(context.userId)) ?? Language.BN;
+    const language = await this.languageOf(context);
 
     const notification = await this.repository.record({
       userId: context.userId,
@@ -231,6 +230,12 @@ export class NotificationService {
     }
 
     await this.deliver(notification, template.body[language](toVariables(context)));
+  }
+
+  /** An account's own language; a guest's is the one they ordered in. */
+  private async languageOf({ userId, guestLanguage }: OrderBuyer): Promise<Language> {
+    const known = userId === null ? guestLanguage : await this.repository.findLanguage(userId);
+    return known ?? Language.BN;
   }
 
   /** One gateway attempt, with the outcome written back to the row. */

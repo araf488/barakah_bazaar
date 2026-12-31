@@ -3,9 +3,7 @@
 import { useEffect, useState } from 'react';
 
 import { type ProductListItem, searchProducts } from '../../lib/api/catalog';
-
-/** Below this many characters a query matches too much to be useful. */
-export const MIN_QUERY_LENGTH = 2;
+import { MIN_TERM_LENGTH } from '../../lib/listing';
 
 /** Wait this long after the last keystroke before asking the API. */
 export const SEARCH_DEBOUNCE_MS = 250;
@@ -13,7 +11,7 @@ export const SEARCH_DEBOUNCE_MS = 250;
 export type SearchState =
   | { status: 'idle' }
   | { status: 'loading' }
-  | { status: 'done'; items: ProductListItem[] }
+  | { status: 'done'; items: ProductListItem[]; total: number }
   | { status: 'error' };
 
 const IDLE: SearchState = { status: 'idle' };
@@ -24,7 +22,7 @@ const IDLE: SearchState = { status: 'idle' };
  */
 export function useProductSearch(query: string): SearchState {
   const term = query.trim();
-  const active = term.length >= MIN_QUERY_LENGTH;
+  const active = term.length >= MIN_TERM_LENGTH;
   const [state, setState] = useState<SearchState>(IDLE);
 
   useEffect(() => {
@@ -35,7 +33,9 @@ export function useProductSearch(query: string): SearchState {
     const timer = setTimeout(() => {
       setState({ status: 'loading' });
       searchProducts(term, controller.signal)
-        .then((page) => setState({ status: 'done', items: page.items }))
+        .then((page) =>
+          setState({ status: 'done', items: page.items, total: page.meta.totalItems }),
+        )
         .catch(() => {
           if (!controller.signal.aborted) {
             setState({ status: 'error' });

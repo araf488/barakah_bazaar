@@ -56,6 +56,10 @@ order they believed was discounted, and they find out on the receipt.
 
 ## What the customer can see
 
+`GET /promotions` lists the codes staff marked **shown to everyone** (`is_public`, off by default)
+while they run and are not used up: what each gives, its minimum, cap, end and per-customer limit.
+A code left unmarked is never listed, so one meant for a few people stays with them.
+
 The preview endpoint says what _this_ basket saves and nothing else — no limits, no remaining
 uses, no window. It is authenticated because the per-customer limit is part of the answer: an
 anonymous preview could not say whether this customer has already used the code.

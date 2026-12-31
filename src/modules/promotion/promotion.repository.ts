@@ -3,6 +3,7 @@ import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { Prisma, Promotion, PromotionType } from '../../infra/prisma/prisma-client';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { AuditLogRepository, AuditLogWriteData } from '../admin/audit-log.repository';
+import { PromotionConstants } from './promotion.constants';
 
 export type PromotionResult = Promotion | null | undefined;
 
@@ -19,7 +20,11 @@ export interface PromotionWriteData {
   usageLimit: number | null;
   perCustomerLimit: number | null;
   isActive: boolean;
+  isPublic: boolean;
 }
+
+/** A code shown to every visitor, with how often it has been used. */
+export type AnnouncedPromotion = Promotion & { _count: { redemptions: number } };
 
 /** How many times a promotion has been redeemed, in total and by one customer. */
 export interface RedemptionCounts {
@@ -118,6 +123,26 @@ export class PromotionRepository {
         { err: error, promotionId: id },
         'Exception occurred in PromotionRepository.updateAudited',
       );
+      return null;
+    }
+  }
+
+  /** Codes staff chose to show everyone that can be used at `now`, the soonest to end first. */
+  async findAnnounced(now: Date): Promise<AnnouncedPromotion[] | null> {
+    try {
+      return await this.prisma.promotion.findMany({
+        where: {
+          isActive: true,
+          isPublic: true,
+          startsAt: { lte: now },
+          OR: [{ endsAt: null }, { endsAt: { gt: now } }],
+        },
+        include: { _count: { select: { redemptions: true } } },
+        orderBy: [{ endsAt: { sort: 'asc', nulls: 'last' } }, { createdAt: 'desc' }],
+        take: PromotionConstants.MaxAnnounced,
+      });
+    } catch (error) {
+      this.logger.error({ err: error }, 'Exception occurred in PromotionRepository.findAnnounced');
       return null;
     }
   }

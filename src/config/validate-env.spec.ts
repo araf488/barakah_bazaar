@@ -860,6 +860,7 @@ describe('validateEnv', () => {
       ['PHONE_CODE_DAILY_LIMIT_PER_ACCOUNT', 5],
       ['SMS_DAILY_LIMIT', 500],
       ['AUTH_PHONE_RATE_LIMIT', 5],
+      ['ORDER_LOOKUP_RATE_LIMIT', 15],
     ])('defaults %s to %d when absent', (key, expected) => {
       expect(validateEnv({})[key as keyof ReturnType<typeof validateEnv>]).toBe(expected);
     });
@@ -870,6 +871,7 @@ describe('validateEnv', () => {
       'PHONE_CODE_DAILY_LIMIT_PER_ACCOUNT',
       'SMS_DAILY_LIMIT',
       'AUTH_PHONE_RATE_LIMIT',
+      'ORDER_LOOKUP_RATE_LIMIT',
     ])('rejects 0 and a non-number for %s', (key) => {
       expect(() => validateEnv({ [key]: '0' })).toThrow();
       expect(() => validateEnv({ [key]: 'abc' })).toThrow();

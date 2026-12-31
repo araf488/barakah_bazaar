@@ -22,6 +22,7 @@ const promo = (overrides = {}) => ({
   usageLimit: null,
   perCustomerLimit: null,
   isActive: true,
+  isPublic: false,
   createdAt: new Date(),
   updatedAt: new Date(),
   ...overrides,
@@ -35,7 +36,11 @@ const basis = (overrides = {}) => ({
 });
 
 describe('PromotionService', () => {
-  let repository: { findByCode: jest.Mock; countRedemptions: jest.Mock };
+  let repository: {
+    findByCode: jest.Mock;
+    countRedemptions: jest.Mock;
+    findAnnounced: jest.Mock;
+  };
   let logger: jest.Mocked<PinoLogger>;
   let service: PromotionService;
 
@@ -43,9 +48,81 @@ describe('PromotionService', () => {
     repository = {
       findByCode: jest.fn().mockResolvedValue(promo()),
       countRedemptions: jest.fn().mockResolvedValue({ total: 0, byCustomer: 0 }),
+      findAnnounced: jest.fn().mockResolvedValue([]),
     };
     logger = createMockLogger();
     service = new PromotionService(repository as unknown as PromotionRepository, logger);
+  });
+
+  describe('listAnnounced', () => {
+    const announced = (redemptions: number, overrides = {}) => ({
+      ...promo({ endsAt: new Date('2026-12-31T18:00:00.000Z'), isPublic: true, ...overrides }),
+      _count: { redemptions },
+    });
+
+    it('tells visitors the terms, and neither the total limit nor how much is used', async () => {
+      repository.findAnnounced.mockResolvedValue([
+        announced(3, {
+          nameBn: 'ঈদ অফার',
+          minSubtotalPoysha: 50000n,
+          maxDiscountPoysha: 20000n,
+          usageLimit: 100,
+          perCustomerLimit: 1,
+        }),
+      ]);
+
+      await expect(service.listAnnounced()).resolves.toEqual({
+        ok: true,
+        data: [
+          {
+            code: 'EID25',
+            nameEn: 'Eid 25%',
+            nameBn: 'ঈদ অফার',
+            type: 'PERCENTAGE',
+            value: 25,
+            minSubtotalPoysha: 50000,
+            maxDiscountPoysha: 20000,
+            endsAt: '2026-12-31T18:00:00.000Z',
+            perCustomerLimit: 1,
+          },
+        ],
+      });
+      expect(repository.findAnnounced.mock.calls[0][0]).toBeInstanceOf(Date);
+    });
+
+    it('leaves out a code that is used up', async () => {
+      repository.findAnnounced.mockResolvedValue([
+        announced(5, { code: 'GONE', usageLimit: 5 }),
+        announced(4, { code: 'ONELEFT', usageLimit: 5 }),
+        announced(900, { code: 'OPEN', endsAt: null }),
+      ]);
+
+      const result = await service.listAnnounced();
+
+      expect(result.ok && result.data.map(({ code, endsAt }) => [code, endsAt])).toEqual([
+        ['ONELEFT', '2026-12-31T18:00:00.000Z'],
+        ['OPEN', null],
+      ]);
+    });
+
+    it('answers 503 when the codes cannot be read', async () => {
+      repository.findAnnounced.mockResolvedValue(null);
+
+      await expect(service.listAnnounced()).resolves.toEqual({
+        ok: false,
+        status: HttpStatus.SERVICE_UNAVAILABLE,
+        message: 'Could not load the promo codes. Please try again.',
+      });
+    });
+
+    it('answers 500 and logs when something unexpected happens', async () => {
+      repository.findAnnounced.mockRejectedValue(new Error('boom'));
+
+      const result = await service.listAnnounced();
+
+      expect(result).toMatchObject({ ok: false, status: HttpStatus.INTERNAL_SERVER_ERROR });
+      expect(logger.error).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('code matching', () => {

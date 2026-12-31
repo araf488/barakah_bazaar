@@ -24,13 +24,13 @@ const marketer: AuthenticatedUser = {
 };
 
 describe('PromotionController', () => {
-  let promotions: { apply: jest.Mock };
+  let promotions: { apply: jest.Mock; listAnnounced: jest.Mock };
   let authService: { resolveActiveUserId: jest.Mock };
   let logger: jest.Mocked<PinoLogger>;
   let controller: PromotionController;
 
   beforeEach(() => {
-    promotions = { apply: jest.fn() };
+    promotions = { apply: jest.fn(), listAnnounced: jest.fn() };
     authService = {
       resolveActiveUserId: jest.fn().mockResolvedValue({ ok: true, data: 'user-1' }),
     };
@@ -40,6 +40,30 @@ describe('PromotionController', () => {
       authService as unknown as AuthService,
       logger,
     );
+  });
+
+  it('lists the codes shown to everyone, without a sign-in', async () => {
+    promotions.listAnnounced.mockResolvedValue({ ok: true, data: [{ code: 'EID25' }] });
+
+    await expect(controller.listAnnounced()).resolves.toEqual([{ code: 'EID25' }]);
+
+    const isPublic = (handler: unknown) =>
+      new Reflector().get<boolean>(MetadataKeys.IsPublic, handler as () => void);
+    expect(isPublic(PromotionController.prototype.listAnnounced)).toBe(true);
+    expect(isPublic(PromotionController.prototype.preview)).toBeUndefined();
+  });
+
+  it('passes on that the codes could not be read', async () => {
+    promotions.listAnnounced.mockResolvedValue({
+      ok: false,
+      status: HttpStatus.SERVICE_UNAVAILABLE,
+      message: 'Could not load the promo codes. Please try again.',
+    });
+
+    await expect(controller.listAnnounced()).rejects.toMatchObject({
+      status: HttpStatus.SERVICE_UNAVAILABLE,
+    });
+    expect(logger.error).toHaveBeenCalledTimes(1);
   });
 
   it('previews against the caller, since the per-customer limit is part of the answer', async () => {

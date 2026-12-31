@@ -3,13 +3,12 @@ import { type BilingualText, pickLocalized, POYSHA_PER_TAKA } from '@barakah/ui'
 import type { StorefrontLocale } from '../../i18n/messages';
 import type { CategoryNode, ProductDetail, ProductVariant } from '../api/catalog';
 import { pickDescription } from '../description';
-import { homeFilterHref } from '../homeFilter';
-import { productPath, ROUTES } from '../routes';
+import { categoryPath, productPath, ROUTES } from '../routes';
 import { absoluteUrl } from '../site';
 import { localizedPath } from './alternates';
 
 // What search engines read to show a price, a rating or a trail in a result. Only what the page
-// itself says: the API gives no stock level, so no offer claims to be in stock.
+// itself says.
 
 export type JsonLdNode = Record<string, unknown>;
 
@@ -69,6 +68,7 @@ const offerFor = (variant: ProductVariant, locale: StorefrontLocale, url: string
   sku: variant.sku,
   price: takaAmount(variant.pricePoysha),
   priceCurrency: CURRENCY,
+  availability: variant.inStock ? `${SCHEMA}/InStock` : `${SCHEMA}/OutOfStock`,
   url,
 });
 
@@ -114,33 +114,51 @@ interface Trail {
   product: BilingualText & Pick<ProductDetail, 'slug'>;
 }
 
-/** The address behind the breadcrumb's category link: the home page showing that category. */
-const categoryUrl = (locale: StorefrontLocale, slug: string): string => {
-  const url = new URL(urlOf(locale, ROUTES.home));
-  url.search = new URLSearchParams(homeFilterHref({ kind: 'category', slug }).query).toString();
-  return url.href;
-};
+interface JsonLdCrumb {
+  name: string;
+  item: string;
+}
+
+const trailJsonLd = (crumbs: JsonLdCrumb[]): JsonLdNode => ({
+  '@context': SCHEMA,
+  '@type': 'BreadcrumbList',
+  itemListElement: crumbs.map((crumb, index) => ({
+    '@type': 'ListItem',
+    position: index + 1,
+    ...crumb,
+  })),
+});
+
+const homeStep = (name: string, locale: StorefrontLocale): JsonLdCrumb => ({
+  name,
+  item: urlOf(locale, ROUTES.home),
+});
+
+const categoryStep = (category: CategoryNode, locale: StorefrontLocale): JsonLdCrumb => ({
+  name: pickLocalized(category, locale).text,
+  item: urlOf(locale, categoryPath(category.slug)),
+});
 
 /** The same trail the page shows: home, the category when it is known, the product. */
 export const breadcrumbJsonLd = (trail: Trail, locale: StorefrontLocale): JsonLdNode => {
   const { homeLabel, category, product } = trail;
-  const crumbs = [
-    { name: homeLabel, item: urlOf(locale, ROUTES.home) },
-    ...(category
-      ? [{ name: pickLocalized(category, locale).text, item: categoryUrl(locale, category.slug) }]
-      : []),
+  return trailJsonLd([
+    homeStep(homeLabel, locale),
+    ...(category ? [categoryStep(category, locale)] : []),
     {
       name: pickLocalized(product, locale).text,
       item: urlOf(locale, productPath(product.slug)),
     },
-  ];
-  return {
-    '@context': SCHEMA,
-    '@type': 'BreadcrumbList',
-    itemListElement: crumbs.map((crumb, index) => ({
-      '@type': 'ListItem',
-      position: index + 1,
-      ...crumb,
-    })),
-  };
+  ]);
 };
+
+/** The trail of a category's own page: home, then each category down to it. */
+export const categoryBreadcrumbJsonLd = (
+  categories: CategoryNode[],
+  homeLabel: string,
+  locale: StorefrontLocale,
+): JsonLdNode =>
+  trailJsonLd([
+    homeStep(homeLabel, locale),
+    ...categories.map((category) => categoryStep(category, locale)),
+  ]);

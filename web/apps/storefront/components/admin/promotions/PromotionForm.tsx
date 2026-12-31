@@ -185,6 +185,14 @@ export function PromotionForm({ promotion }: { promotion?: AdminPromotion }) {
           />
           <p className="text-xs text-subtle">{PROMOTION_COPY.isActiveHint}</p>
         </div>
+        <div className="sm:col-span-2">
+          <AdminCheckbox
+            label={PROMOTION_COPY.isPublic}
+            name="isPublic"
+            defaultChecked={promotion?.isPublic ?? false}
+          />
+          <p className="text-xs text-subtle">{PROMOTION_COPY.isPublicHint}</p>
+        </div>
       </fieldset>
       <StaffNotice state={state} done={PROMOTION_COPY.saved} />
       <AdminSubmit

@@ -7,17 +7,20 @@ import { Suspense } from 'react';
 import { Eyebrow } from '../../../../components/Eyebrow';
 import { Breadcrumb } from '../../../../components/product/Breadcrumb';
 import { BuyBox } from '../../../../components/product/BuyBox';
+import { BuyingFacts } from '../../../../components/product/BuyingFacts';
 import { HandlingCard } from '../../../../components/product/HandlingCard';
 import { ProductDescription } from '../../../../components/product/ProductDescription';
 import { ProductGallery } from '../../../../components/product/ProductGallery';
 import { RatingSummary } from '../../../../components/product/RatingSummary';
 import { RelatedProducts } from '../../../../components/product/RelatedProducts';
+import { ShareButton } from '../../../../components/product/ShareButton';
 import {
   ProductReviews,
   REVIEWS_ANCHOR,
   REVIEWS_PARAM,
 } from '../../../../components/reviews/ProductReviews';
 import { JsonLd } from '../../../../components/seo/JsonLd';
+import { SaveButton } from '../../../../components/wishlist/SaveButton';
 import type { StorefrontLocale } from '../../../../i18n/messages';
 import {
   fetchTopCategories,
@@ -25,13 +28,17 @@ import {
   getProductBySlug,
   type ProductDetail,
 } from '../../../../lib/api/catalog';
+import { fetchDeliveryRates } from '../../../../lib/delivery/rates';
 import { pickDescription } from '../../../../lib/description';
+import { fetchTakesOnlinePayment } from '../../../../lib/payments/shopOffer';
 import { reviewsToShow } from '../../../../lib/reviews/rules';
 import { productPath } from '../../../../lib/routes';
+import { absoluteUrl } from '../../../../lib/site';
 import { localizedPath, pageAlternates } from '../../../../lib/seo/alternates';
 import { clipDescription } from '../../../../lib/seo/clip';
 import { breadcrumbJsonLd, productJsonLd } from '../../../../lib/seo/jsonLd';
 import { brandShareImage, socialCard, type SocialImage } from '../../../../lib/seo/social';
+import { isProductSaved } from '../../../../lib/wishlist/getWishlist';
 
 /** Prices and stock are live, so the page renders per request (its data is cached per minute). */
 export const dynamic = 'force-dynamic';
@@ -83,17 +90,20 @@ export async function generateMetadata({ params }: ProductPageProps): Promise<Me
 }
 
 /**
- * Product detail: breadcrumb, gallery, name and rating, size and price, how it travels, the
- * description, the published reviews, and more from the same category. An unknown or
+ * Product detail: breadcrumb, gallery, name and rating, size and price, what delivery costs and
+ * what happens if something is wrong, how it travels, the description, the published reviews, and more from the same category. An unknown or
  * unpublished slug is a 404.
  */
 export default async function ProductPage({ params, searchParams }: ProductPageProps) {
   const { locale, slug } = await params;
   const shownReviews = reviewsToShow((await searchParams)?.[REVIEWS_PARAM]);
   setRequestLocale(locale as StorefrontLocale);
-  const [result, categories, t] = await Promise.all([
+  const [result, categories, rates, takesOnline, saved, t] = await Promise.all([
     getProductBySlug(slug),
     fetchTopCategories(),
+    fetchDeliveryRates(),
+    fetchTakesOnlinePayment(),
+    isProductSaved(slug),
     getTranslations(),
   ]);
 
@@ -134,9 +144,23 @@ export default async function ProductPage({ params, searchParams }: ProductPageP
             <h1 className="mb-3 font-display text-3xl leading-tight font-semibold text-ink sm:text-4xl">
               <LocalizedName entity={product} locale={appLocale} />
             </h1>
-            <RatingSummary rating={product.rating} href={`#${REVIEWS_ANCHOR}`} />
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+              <RatingSummary rating={product.rating} href={`#${REVIEWS_ANCHOR}`} />
+              <div className="flex items-center gap-2">
+                <SaveButton slug={product.slug} name={name} saved={saved} />
+                <ShareButton
+                  title={name}
+                  url={absoluteUrl(localizedPath(appLocale, productPath(product.slug)))}
+                />
+              </div>
+            </div>
           </div>
           <BuyBox slug={product.slug} variants={product.variants} />
+          <BuyingFacts
+            rates={rates}
+            takesOnline={takesOnline}
+            isPerishable={product.handling.isPerishable}
+          />
           <HandlingCard handling={product.handling} />
           <ProductDescription product={product} />
         </div>

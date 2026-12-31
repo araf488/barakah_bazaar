@@ -1,7 +1,32 @@
 import { Language } from '../../../infra/prisma/prisma-client';
 import type { OrderForEmail } from '../../order/order.repository';
 import { moneyIn } from './email-format';
-import { OpeningsByLanguage, isCash, payOnlineInstead, seeOrder } from './order-email-parts';
+import {
+  OpeningsByLanguage,
+  isCash,
+  isGuest,
+  payOnlineInstead,
+  seeOrder,
+} from './order-email-parts';
+
+/** A guest's cash order waits for a phone call, and an unanswered call is why one would stall. */
+const RECEIVED_ORDER: Readonly<Record<Language, { guest: string; account: string }>> = {
+  [Language.EN]: {
+    guest:
+      'Thank you for shopping at Barakah Bazaar. We will call you on the phone number you gave us, and start packing once you have confirmed the order.',
+    account:
+      'Thank you for shopping at Barakah Bazaar. We will check your order and email you when it is confirmed.',
+  },
+  [Language.BN]: {
+    guest:
+      'বারাকাহ বাজারে অর্ডার করার জন্য ধন্যবাদ। আপনার দেওয়া ফোন নম্বরে আমরা কল করব। কলে অর্ডারটি নিশ্চিত করলেই প্যাকিং শুরু হবে।',
+    account:
+      'বারাকাহ বাজারে অর্ডার করার জন্য ধন্যবাদ। আমরা অর্ডারটি দেখে নিচ্ছি, নিশ্চিত হলে ইমেইলে জানাব।',
+  },
+};
+
+const receivedOrderText = (order: OrderForEmail, language: Language): string =>
+  RECEIVED_ORDER[language][isGuest(order) ? 'guest' : 'account'];
 
 export const RECEIVED: OpeningsByLanguage = {
   [Language.EN]: (input) => ({
@@ -11,7 +36,7 @@ export const RECEIVED: OpeningsByLanguage = {
     blocks: [
       {
         kind: 'text',
-        text: 'Thank you for shopping at Barakah Bazaar. We will check your order and email you when it is confirmed.',
+        text: receivedOrderText(input.order, Language.EN),
       },
       seeOrder(Language.EN, input.orderLink),
       ...payOnlineInstead(Language.EN, input),
@@ -24,13 +49,30 @@ export const RECEIVED: OpeningsByLanguage = {
     blocks: [
       {
         kind: 'text',
-        text: 'বারাকাহ বাজারে অর্ডার করার জন্য ধন্যবাদ। আমরা অর্ডারটি দেখে নিচ্ছি, নিশ্চিত হলে ইমেইলে জানাব।',
+        text: receivedOrderText(input.order, Language.BN),
       },
       seeOrder(Language.BN, input.orderLink),
       ...payOnlineInstead(Language.BN, input),
     ],
   }),
 };
+
+/** Only an account can move its own unpaid order to cash. */
+const JUST_PAID: Readonly<Record<Language, { guest: string; account: string }>> = {
+  [Language.EN]: {
+    guest: 'If you have just paid, there is nothing more to do: another email will confirm it.',
+    account:
+      'If you have just paid, there is nothing more to do: another email will confirm it. If you would rather not pay online, choose cash on delivery on the same page.',
+  },
+  [Language.BN]: {
+    guest: 'এইমাত্র পরিশোধ করে থাকলে আর কিছু করার নেই, আরেকটি ইমেইলে তা নিশ্চিত করা হবে।',
+    account:
+      'এইমাত্র পরিশোধ করে থাকলে আর কিছু করার নেই, আরেকটি ইমেইলে তা নিশ্চিত করা হবে। অনলাইনে পরিশোধ করতে না চাইলে একই পাতায় ক্যাশ অন ডেলিভারি বেছে নিন।',
+  },
+};
+
+const justPaid = (order: OrderForEmail, language: Language): string =>
+  JUST_PAID[language][isGuest(order) ? 'guest' : 'account'];
 
 /** Sent the moment the order is placed, so the reader may be paying at that very time. */
 export const AWAITING_PAYMENT: OpeningsByLanguage = {
@@ -51,7 +93,7 @@ export const AWAITING_PAYMENT: OpeningsByLanguage = {
       },
       {
         kind: 'note',
-        text: 'If you have just paid, there is nothing more to do: another email will confirm it. If you would rather not pay online, choose cash on delivery on the same page.',
+        text: justPaid(order, Language.EN),
       },
     ],
   }),
@@ -72,7 +114,7 @@ export const AWAITING_PAYMENT: OpeningsByLanguage = {
       },
       {
         kind: 'note',
-        text: 'এইমাত্র পরিশোধ করে থাকলে আর কিছু করার নেই, আরেকটি ইমেইলে তা নিশ্চিত করা হবে। অনলাইনে পরিশোধ করতে না চাইলে একই পাতায় ক্যাশ অন ডেলিভারি বেছে নিন।',
+        text: justPaid(order, Language.BN),
       },
     ],
   }),

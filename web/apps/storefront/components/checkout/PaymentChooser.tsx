@@ -1,7 +1,9 @@
 import { formatPoysha } from '@barakah/ui';
 import { Banknote, CreditCard, Smartphone } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
+import type { ReactNode } from 'react';
 
+import type { PaymentMethod } from '../../lib/checkout/api';
 import type { OnlineAmountRange } from '../../lib/payments/api';
 import type { OrderPaymentChoice } from '../../lib/payments/methods';
 import { CASH_ON_DELIVERY } from '../../lib/payments/rules';
@@ -30,24 +32,44 @@ function OutsideRange({ range }: { range: OnlineAmountRange }) {
   );
 }
 
-/**
- * How the shopper pays. With cash on delivery the only method on offer there is nothing to choose,
- * so it is stated, with the reason when only this order's total rules paying online out; otherwise
- * each method is a radio joined to the place-order form, cash first.
- */
-export function PaymentChooser({ methods, outsideRange }: OrderPaymentChoice) {
+/** The one method there is: nothing to choose, so it is stated. */
+function OnlyMethod({ method }: { method: PaymentMethod }) {
   const t = useTranslations('checkout');
-  if (methods.length <= 1) {
+  const Icon = ICON[method];
+  return (
+    <p className="flex items-center gap-3 rounded-2xl border-2 border-brand bg-white p-4">
+      <Icon aria-hidden="true" size={22} className="shrink-0 text-brand" />
+      <span>
+        <span className="block font-semibold text-ink">{t(LABEL_KEY[method])}</span>
+        <span className="block text-sm text-subtle">{t(HINT_KEY[method])}</span>
+      </span>
+      {/* The form takes an order without a method for a cash one. */}
+      {method === CASH_ON_DELIVERY ? null : (
+        <input type="hidden" name="paymentMethod" value={method} form={PLACE_ORDER_FORM_ID} />
+      )}
+    </p>
+  );
+}
+
+interface PaymentChooserProps extends OrderPaymentChoice {
+  /** Why a method the shopper may look for is missing, when it is not the order's size. */
+  children?: ReactNode;
+}
+
+/**
+ * How the shopper pays. With one method on offer there is nothing to choose, so it is stated, with
+ * the reason when only this order's total rules another out; otherwise each method is a radio
+ * joined to the place-order form, cash first.
+ */
+export function PaymentChooser({ methods, outsideRange, children }: PaymentChooserProps) {
+  const t = useTranslations('checkout');
+  const [only, ...others] = methods;
+  if (others.length === 0) {
     return (
       <div className="space-y-2">
-        <p className="flex items-center gap-3 rounded-2xl border-2 border-brand bg-white p-4">
-          <Banknote aria-hidden="true" size={22} className="shrink-0 text-brand" />
-          <span>
-            <span className="block font-semibold text-ink">{t('cod')}</span>
-            <span className="block text-sm text-subtle">{t('codHint')}</span>
-          </span>
-        </p>
+        {only ? <OnlyMethod method={only} /> : null}
         {outsideRange ? <OutsideRange range={outsideRange} /> : null}
+        {children}
       </div>
     );
   }

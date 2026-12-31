@@ -1,12 +1,13 @@
 'use client';
 
-import { formatPoysha, LocalizedName } from '@barakah/ui';
+import { LocalizedName } from '@barakah/ui';
 import { useLocale, useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 
 import { Link } from '../../i18n/navigation';
 import type { ProductListItem } from '../../lib/api/catalog';
 import { LIVE_PAGES, productPath } from '../../lib/routes';
+import { FromPrice } from '../product/FromPrice';
 
 /** Side of the square result thumbnail, in CSS pixels. */
 const THUMBNAIL_SIZE = 56;
@@ -18,7 +19,7 @@ interface SearchResultsProps {
   onNavigate: () => void;
 }
 
-/** Thumbnail, name in the reader's language, and the cheapest variant's price. */
+/** Thumbnail, name in the reader's language, the cheapest size's price, and whether it is sold out. */
 function ResultContent({ product }: { product: ProductListItem }) {
   const t = useTranslations('product');
   const locale = useLocale();
@@ -44,7 +45,10 @@ function ResultContent({ product }: { product: ProductListItem }) {
           <LocalizedName entity={product} locale={locale} />
         </span>
         <span className="mt-1 block text-sm font-bold text-brand">
-          {t('fromPrice', { price: formatPoysha(product.fromPricePoysha, locale) })}
+          <FromPrice product={product} />
+          {product.inStock ? null : (
+            <span className="ml-2 text-xs font-medium text-subtle">{t('soldOut')}</span>
+          )}
         </span>
       </span>
     </>

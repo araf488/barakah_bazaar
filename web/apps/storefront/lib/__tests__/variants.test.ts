@@ -12,6 +12,23 @@ describe('defaultVariant', () => {
     expect(chosen?.id).toBe('b');
   });
 
+  it('passes over a sold-out default for one that can be bought', () => {
+    const chosen = defaultVariant([
+      variant({ id: 'gone', isDefault: true, inStock: false }),
+      variant({ id: 'also-gone', isDefault: false, inStock: false }),
+      variant({ id: 'here', isDefault: false }),
+    ]);
+    expect(chosen?.id).toBe('here');
+  });
+
+  it('keeps the default when everything is sold out', () => {
+    const chosen = defaultVariant([
+      variant({ id: 'a', isDefault: false, inStock: false }),
+      variant({ id: 'b', isDefault: true, inStock: false }),
+    ]);
+    expect(chosen?.id).toBe('b');
+  });
+
   it('falls back to the first variant when none is marked default', () => {
     expect(
       defaultVariant([
@@ -27,11 +44,11 @@ describe('defaultVariant', () => {
 });
 
 describe('savingPercent', () => {
-  it('rounds the saving against the compare-at price to a whole percent', () => {
-    expect(savingPercent(variant({ pricePoysha: 100000, compareAtPricePoysha: 120000 }))).toBe(17);
+  it('rounds the saving against the compare-at price down to a whole percent', () => {
+    expect(savingPercent(variant({ pricePoysha: 100000, compareAtPricePoysha: 120000 }))).toBe(16);
   });
 
-  it.each([[null], [100000], [90000]])(
+  it.each([[null], [100000], [90000], [100500]])(
     'shows no saving when the compare-at price is %s',
     (compareAtPricePoysha) => {
       expect(savingPercent(variant({ pricePoysha: 100000, compareAtPricePoysha }))).toBeNull();

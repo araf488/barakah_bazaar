@@ -65,6 +65,7 @@ export const staffOrdersApi = {
     id: string,
     status: OrderStatus,
     note: string | null,
+    calledCustomer: boolean,
   ) =>
     callApiExplained<Order>(
       'PATCH',
@@ -73,6 +74,7 @@ export const staffOrdersApi = {
       {
         status,
         ...(note ? { note } : {}),
+        ...(calledCustomer ? { calledCustomer } : {}),
       },
     ),
 };

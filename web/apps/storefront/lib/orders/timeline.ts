@@ -1,5 +1,8 @@
 import type { Order, OrderEvent, OrderStatus } from '../checkout/api';
 
+/** What the timeline needs to know of an order. */
+export type TrackedOrder = Pick<Order, 'status' | 'placedAt' | 'events'>;
+
 /** The road every order travels when nothing goes wrong (ORDER_TRANSITIONS in the API). */
 export const ORDER_PROGRESS: readonly OrderStatus[] = [
   'PLACED',
@@ -37,11 +40,11 @@ const lastEventInto = (events: readonly OrderEvent[], status: OrderStatus): Orde
   [...events].reverse().find((event) => event.toStatus === status && event.fromStatus !== status) ??
   null;
 
-const reachedAt = (order: Order, events: readonly OrderEvent[], status: OrderStatus) =>
+const reachedAt = (order: TrackedOrder, events: readonly OrderEvent[], status: OrderStatus) =>
   lastEventInto(events, status)?.createdAt ?? (status === 'PLACED' ? order.placedAt : null);
 
 /** A live order: the steps behind it are done, its own is current (done once delivered). */
-const progressSteps = (order: Order, events: readonly OrderEvent[]): TimelineStep[] => {
+const progressSteps = (order: TrackedOrder, events: readonly OrderEvent[]): TimelineStep[] => {
   const position = ORDER_PROGRESS.indexOf(order.status);
   return ORDER_PROGRESS.map((status, index) => {
     let state: StepState = 'upcoming';
@@ -60,7 +63,7 @@ const progressSteps = (order: Order, events: readonly OrderEvent[]): TimelineSte
 };
 
 /** A stopped order: the steps it actually passed, then where it stopped and why. */
-const stoppedSteps = (order: Order, events: readonly OrderEvent[]): TimelineStep[] => {
+const stoppedSteps = (order: TrackedOrder, events: readonly OrderEvent[]): TimelineStep[] => {
   const passed = ORDER_PROGRESS.filter(
     (status) => status === 'PLACED' || lastEventInto(events, status) !== null,
   ).map<TimelineStep>((status) => ({
@@ -85,7 +88,7 @@ const stoppedSteps = (order: Order, events: readonly OrderEvent[]): TimelineStep
  * The order's journey as steps to draw. Event notes are shown only for a cancellation or refund:
  * those carry the reason the shopper needs, while other notes are written for staff.
  */
-export const buildTimeline = (order: Order): TimelineStep[] => {
+export const buildTimeline = (order: TrackedOrder): TimelineStep[] => {
   const events = order.events ?? [];
   return STOPPING.includes(order.status)
     ? stoppedSteps(order, events)

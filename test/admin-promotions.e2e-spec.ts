@@ -42,6 +42,9 @@ const PASSWORD = 'correct horse battery staple';
 const MISSING = '7f2c1f0e-3f6a-4b2e-9d5a-0c1f6d1a2b3c';
 const ROUTE = '/api/v1/admin/promotions';
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const LONG_AGO = '2026-01-01T00:00:00.000Z';
+
 const eid = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
   code: 'eid25',
   nameEn: 'Eid 25%',
@@ -155,6 +158,39 @@ describe('Admin promotion routes (end to end)', () => {
     expect((page.body as { items: { code: string }[] }).items.map((item) => item.code)).toEqual([
       'SECOND',
     ]);
+  });
+
+  it('shows visitors only the codes marked for everyone that they can use now', async () => {
+    const running = {
+      startsAt: new Date(Date.now() - DAY_MS).toISOString(),
+      endsAt: new Date(Date.now() + DAY_MS).toISOString(),
+      isPublic: true,
+    };
+    const added = await Promise.all([
+      create(eid({ ...running, code: 'SHOWN', minSubtotalPoysha: 50000, usageLimit: 10 })),
+      create(eid({ ...running, code: 'NOEND', endsAt: null })),
+      create(eid({ ...running, code: 'PRIVATE', isPublic: undefined })),
+      create(eid({ ...running, code: 'SWITCHEDOFF', isActive: false })),
+      create(eid({ ...running, code: 'LATER', startsAt: running.endsAt, endsAt: null })),
+      create(eid({ ...running, code: 'OVER', startsAt: LONG_AGO, endsAt: running.startsAt })),
+    ]);
+    expect(added.map((response) => response.status)).toEqual(Array(6).fill(201));
+
+    const list = await request(app.getHttpServer()).get('/api/v1/promotions');
+
+    expect(list.status).toBe(200);
+    expect((list.body as { code: string }[]).map((item) => item.code)).toEqual(['SHOWN', 'NOEND']);
+    expect((list.body as unknown[])[0]).toEqual({
+      code: 'SHOWN',
+      nameEn: 'Eid 25%',
+      nameBn: null,
+      type: 'PERCENTAGE',
+      value: 25,
+      minSubtotalPoysha: 50000,
+      maxDiscountPoysha: 20000,
+      endsAt: running.endsAt,
+      perCustomerLimit: null,
+    });
   });
 
   it('refuses a second code that differs only in case', async () => {

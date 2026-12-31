@@ -33,6 +33,8 @@ export class ProductVariantDto {
   @ApiPropertyOptional({ nullable: true }) weightGrams?: number | null;
   @ApiProperty({ example: '500g' }) unitLabel!: string;
   @ApiProperty() isDefault!: boolean;
+  @ApiProperty({ description: 'Whether any hub can still sell one. Checked again at the cart.' })
+  inStock!: boolean;
 }
 
 /** Perishability facts the storefront needs to explain delivery constraints. */
@@ -43,7 +45,6 @@ export class ProductHandlingDto {
   @ApiPropertyOptional({ nullable: true }) maxDeliveryDistanceKm?: number | null;
 }
 
-/** Compact shape for grid and search results. */
 /** A product's published rating. */
 export class ProductRatingDto {
   @ApiPropertyOptional({
@@ -56,6 +57,7 @@ export class ProductRatingDto {
   count!: number;
 }
 
+/** Compact shape for grid and search results. */
 export class ProductListItemDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty() slug!: string;
@@ -66,6 +68,19 @@ export class ProductListItemDto {
   @ApiProperty({ description: 'Cheapest active variant price, in poysha' })
   fromPricePoysha!: number;
   @ApiProperty() fromPriceFormatted!: string;
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'Usual price of the same variant, in poysha, while it sells for less',
+  })
+  fromCompareAtPricePoysha!: number | null;
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'Largest saving on any size, in whole percent, rounded down',
+  })
+  topSavingPercent!: number | null;
+  @ApiProperty({ description: 'How many sizes are on sale' }) sizeCount!: number;
+  @ApiProperty({ description: 'False once no size can be bought from any hub' })
+  inStock!: boolean;
   @ApiPropertyOptional({ nullable: true, type: ProductImageDto })
   primaryImage?: ProductImageDto | null;
   @ApiProperty({ type: ProductHandlingDto }) handling!: ProductHandlingDto;

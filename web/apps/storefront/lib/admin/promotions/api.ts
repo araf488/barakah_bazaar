@@ -22,6 +22,8 @@ export interface AdminPromotion {
   usageLimit: number | null;
   perCustomerLimit: number | null;
   isActive: boolean;
+  /** Whether visitors see the code on the shop. */
+  isPublic: boolean;
 }
 
 export interface PromotionPage {
@@ -45,6 +47,7 @@ export interface PromotionInput {
   usageLimit: number | null;
   perCustomerLimit: number | null;
   isActive: boolean;
+  isPublic: boolean;
 }
 
 const PROMOTIONS = '/admin/promotions';

@@ -16,6 +16,7 @@ export const promotion = (over: Partial<AdminPromotion> = {}): AdminPromotion =>
   usageLimit: null,
   perCustomerLimit: null,
   isActive: true,
+  isPublic: false,
   ...over,
 });
 

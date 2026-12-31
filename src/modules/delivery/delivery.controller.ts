@@ -12,6 +12,7 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { Public } from '../../common/decorators/public.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { unwrapOrThrow } from '../../common/types/service-response';
@@ -22,6 +23,7 @@ import { DeliveryService } from './delivery.service';
 import {
   CreateZoneDto,
   DeliveryQuoteDto,
+  DeliveryRateDto,
   DeliveryZoneDto,
   UpdateZoneDto,
 } from './dto/delivery.dto';
@@ -43,6 +45,19 @@ export class DeliveryController {
     private readonly delivery: DeliveryService,
     @InjectPinoLogger(DeliveryController.name) private readonly logger: PinoLogger,
   ) {}
+
+  @Public()
+  @Get('rates')
+  @ApiOperation({ summary: 'What delivery costs in each zone' })
+  @ApiResponse({ status: HttpStatus.OK, type: [DeliveryRateDto] })
+  async listRates(): Promise<DeliveryRateDto[]> {
+    try {
+      return unwrapOrThrow(await this.delivery.listRates());
+    } catch (error) {
+      this.logger.error({ err: error }, 'Exception occurred in DeliveryController.listRates');
+      throw error;
+    }
+  }
 
   @Post('quote')
   @ApiOperation({ summary: 'What delivery would cost to a destination, for a basket value' })

@@ -42,6 +42,20 @@ const line = (overrides = {}) => ({
 
 const cart = (items: unknown[] = [line()]) => ({ id: 'cart-1', items });
 
+const orderedLine = (overrides = {}) => ({
+  variantId: VARIANT,
+  quantity: 5,
+  productNameEn: 'Premium Almonds',
+  productNameBn: 'প্রিমিয়াম কাঠবাদাম',
+  variantNameEn: '500g',
+  variant: {
+    isActive: true,
+    pricePoysha: 130000n,
+    product: { isActive: true, publishedAt: new Date('2026-01-01') },
+  },
+  ...overrides,
+});
+
 const addDto = (overrides: Partial<AddCartItemDto> = {}): AddCartItemDto =>
   Object.assign(new AddCartItemDto(), { variantId: VARIANT, quantity: 1, ...overrides });
 
@@ -57,6 +71,8 @@ describe('CartService', () => {
       findOrCreate: jest.fn().mockResolvedValue(cart()),
       findCart: jest.fn().mockResolvedValue({ id: 'cart-1' }),
       addItem: jest.fn().mockResolvedValue({ id: 'line-1' }),
+      addItems: jest.fn().mockResolvedValue(true),
+      findOrderedLines: jest.fn().mockResolvedValue([orderedLine()]),
       updateItem: jest.fn().mockResolvedValue({ id: 'line-1' }),
       removeItem: jest.fn().mockResolvedValue({ id: 'line-1' }),
       clear: jest.fn().mockResolvedValue(true),
@@ -81,6 +97,72 @@ describe('CartService', () => {
       authService as unknown as AuthService,
       logger,
     );
+  });
+
+  describe('reorder', () => {
+    const unavailable = { ok: false, status: HttpStatus.SERVICE_UNAVAILABLE };
+
+    it('tops the basket up to what the caller’s order held, and returns the basket', async () => {
+      const result = await service.reorder(customer, 'order-1');
+
+      expect(repository.findOrderedLines).toHaveBeenCalledWith('user-1', 'order-1');
+      // Two of the five are in the basket already.
+      expect(repository.addItems).toHaveBeenCalledWith('cart-1', [
+        { variantId: VARIANT, quantity: 3, unitPricePoysha: 130000n },
+      ]);
+      expect(result).toMatchObject({ ok: true, data: { shortfalls: [] } });
+      expect(result.ok && result.data.cart.items).toHaveLength(1);
+    });
+
+    it('writes nothing when nothing can be added, and says what is missing', async () => {
+      repository.findOrCreate.mockResolvedValue(cart([]));
+      repository.availableByVariant.mockResolvedValue(new Map());
+
+      const result = await service.reorder(customer, 'order-1');
+
+      expect(repository.addItems).not.toHaveBeenCalled();
+      expect(result).toMatchObject({
+        ok: true,
+        data: {
+          shortfalls: [{ productNameEn: 'Premium Almonds', orderedQuantity: 5, basketQuantity: 0 }],
+        },
+      });
+    });
+
+    it('answers 404 for an order that is not the caller’s', async () => {
+      repository.findOrderedLines.mockResolvedValue(undefined);
+
+      await expect(service.reorder(customer, 'order-9')).resolves.toEqual({
+        ok: false,
+        status: HttpStatus.NOT_FOUND,
+        message: 'Order was not found.',
+      });
+    });
+
+    it.each([
+      ['the order cannot be read', 'findOrderedLines', null],
+      ['the basket cannot be read', 'findOrCreate', null],
+      ['stock cannot be read', 'availableByVariant', null],
+      ['the lines cannot be written', 'addItems', false],
+    ])('answers 503 when %s', async (_what, method, answer) => {
+      repository[method].mockResolvedValue(answer);
+      await expect(service.reorder(customer, 'order-1')).resolves.toMatchObject(unavailable);
+    });
+
+    it('refuses a caller with no active account, and logs what breaks', async () => {
+      authService.resolveActiveUserId.mockResolvedValueOnce({
+        ok: false,
+        status: 401,
+        message: 'x',
+      });
+      await expect(service.reorder(customer, 'order-1')).resolves.toMatchObject({ status: 401 });
+
+      repository.findOrderedLines.mockRejectedValue(new Error('boom'));
+      await expect(service.reorder(customer, 'order-1')).resolves.toMatchObject({
+        status: HttpStatus.INTERNAL_SERVER_ERROR,
+      });
+      expect(logger.error).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('getCart', () => {

@@ -139,4 +139,44 @@ describe('OrderMoves', () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
+
+  describe('a cash order placed without an account', () => {
+    const TICK = 'I called this number and the customer wants the order';
+
+    it('cannot be confirmed until staff say they called, and can always be cancelled', async () => {
+      renderWithIntl(<OrderMoves order={staffOrder({ isGuest: true })} />);
+
+      const confirm = screen.getByRole('button', { name: 'Confirm order' });
+      expect(confirm).toBeDisabled();
+      expect(confirm).toHaveAccessibleDescription(
+        'Tick the box after the call. Then the order can be confirmed.',
+      );
+      expect(screen.getByRole('button', { name: 'Cancel order' })).toBeEnabled();
+      expect(screen.getByRole('group', { name: 'Call before confirming' })).toHaveTextContent(
+        'Call +8801712345678 and make sure the customer wants it.',
+      );
+
+      fireEvent.click(screen.getByRole('checkbox', { name: TICK }));
+      expect(confirm).toBeEnabled();
+      fireEvent.click(confirm);
+
+      await waitFor(() => expect(transitionOrderAction).toHaveBeenCalled());
+      expect(sent()).toEqual({
+        orderId: 'order-1',
+        note: '',
+        calledCustomer: 'on',
+        status: 'CONFIRMED',
+      });
+    });
+
+    it.each([
+      ['once confirmed', { status: 'CONFIRMED' as const }],
+      ['once it was paid online after all', { paymentStatus: 'PAID' as const }],
+      ['for an online order', { paymentMethod: 'SSLCOMMERZ' as const }],
+      ['for a customer with an account', { isGuest: false }],
+    ])('asks for no call %s', (_case, change) => {
+      renderWithIntl(<OrderMoves order={staffOrder({ isGuest: true, ...change })} />);
+      expect(screen.queryByRole('checkbox', { name: TICK })).not.toBeInTheDocument();
+    });
+  });
 });

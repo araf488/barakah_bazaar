@@ -24,6 +24,8 @@ const customer: AuthenticatedUser = {
 
 const context = (overrides: Partial<OrderNotificationContext> = {}): OrderNotificationContext => ({
   userId: 'user-1',
+  guestEmail: null,
+  guestLanguage: null,
   phone: '+8801711111111',
   orderId: 'ord-1',
   orderNumber: 'BB-20260830-000042',
@@ -203,12 +205,28 @@ describe('NotificationService', () => {
     });
   });
 
+  describe('a guest', () => {
+    const guest = { userId: null, guestEmail: null };
+
+    it.each([
+      [Language.EN, Language.EN],
+      [null, Language.BN],
+    ])('is written to in the language they ordered in (%s)', async (guestLanguage, language) => {
+      await service.notifyOrderStatus(OrderStatus.PLACED, context({ ...guest, guestLanguage }));
+
+      expect(repository.findLanguage).not.toHaveBeenCalled();
+      expect(repository.record).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: null, language, recipient: '+8801711111111' }),
+      );
+    });
+  });
+
   describe('the email beside the SMS', () => {
     it('is asked for with the same status and order', async () => {
       await service.notifyOrderStatus(OrderStatus.CONFIRMED, context());
 
       expect(orderEmails.announce).toHaveBeenCalledTimes(1);
-      expect(orderEmails.announce).toHaveBeenCalledWith(OrderStatus.CONFIRMED, 'ord-1', 'user-1');
+      expect(orderEmails.announce).toHaveBeenCalledWith(OrderStatus.CONFIRMED, 'ord-1', context());
     });
 
     it('still goes out when there is no phone, and when the SMS part breaks', async () => {

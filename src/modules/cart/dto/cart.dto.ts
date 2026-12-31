@@ -47,6 +47,21 @@ export class CartDto {
   hasStockIssues!: boolean;
 }
 
+/** Something an order held that the basket could not be given as much of. */
+export class ReorderShortfallDto {
+  @ApiProperty() productNameEn!: string;
+  @ApiProperty() productNameBn!: string;
+  @ApiProperty() variantNameEn!: string;
+  @ApiProperty() orderedQuantity!: number;
+  @ApiProperty({ description: 'How many the basket holds now; 0 when it could not be added' })
+  basketQuantity!: number;
+}
+
+export class ReorderDto {
+  @ApiProperty({ type: CartDto }) cart!: CartDto;
+  @ApiProperty({ type: [ReorderShortfallDto] }) shortfalls!: ReorderShortfallDto[];
+}
+
 export class AddCartItemDto {
   @ApiProperty({ format: 'uuid' })
   @IsString()

@@ -99,6 +99,12 @@ export class OrderDto {
     description: 'True while the order waits for staff to approve its payment. It is not picked.',
   })
   paymentHeld!: boolean;
+  @ApiProperty({ description: 'True when it was placed without an account.' }) isGuest!: boolean;
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'Where a guest asked for news of the order.',
+  })
+  guestEmail!: string | null;
   @ApiProperty() recipientName!: string;
   @ApiProperty() phone!: string;
   @ApiProperty() division!: string;
@@ -171,6 +177,15 @@ export class TransitionOrderDto {
   @IsString()
   @MaxLength(OrderConstants.MaxStaffNoteLength)
   note?: string | null;
+
+  @ApiPropertyOptional({
+    description:
+      'Says that the customer was called and wants the order. Needed to confirm a cash order ' +
+      'placed without an account.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  calledCustomer?: boolean;
 }
 
 export class CancelOrderDto {

@@ -9,7 +9,6 @@ import { OrderListSkeleton } from '../../../../components/orders/OrderListSkelet
 import type { StorefrontLocale } from '../../../../i18n/messages';
 import { Link, redirect } from '../../../../i18n/navigation';
 import { getCurrentUser } from '../../../../lib/auth/session';
-import { homeFilterHref } from '../../../../lib/homeFilter';
 import type { OrderPage } from '../../../../lib/orders/api';
 import { getOrders } from '../../../../lib/orders/getOrders';
 import {
@@ -97,7 +96,7 @@ async function EmptyOrders({ list }: { list: OrderListParams }) {
             {t('showAll')}
           </Link>
         ) : (
-          <Link href={homeFilterHref({ kind: 'all' })} className={PRIMARY_BUTTON}>
+          <Link href={ROUTES.products} className={PRIMARY_BUTTON}>
             {t('startShopping')}
           </Link>
         )}
