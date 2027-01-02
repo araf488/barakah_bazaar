@@ -20,7 +20,7 @@ import { StockTabs } from './StockTabs';
 
 const LOCALE = 'en';
 const INPUT =
-  'min-h-11 w-full rounded-xl border border-border bg-white px-4 text-base text-ink focus:border-brand focus:outline-2 focus:outline-offset-0 focus:outline-brand/30';
+  'min-h-11 w-full rounded-xl border border-border bg-white text-base text-ink focus:border-brand focus:outline-2 focus:outline-offset-0 focus:outline-brand/30';
 
 /** Why fewer can be sold than are on the shelf, or null when they are the same. */
 const shelfDetail = (line: StockLine): string | null => {
@@ -111,7 +111,7 @@ function Filters({ query, hubs }: { query: StockListQuery; hubs: Hub[] }) {
           defaultValue={query.search ?? ''}
           maxLength={STOCK_SEARCH_MAX_LENGTH}
           aria-describedby="stock-search-hint"
-          className={INPUT}
+          className={`${INPUT} px-4`}
         />
       </div>
       <div>

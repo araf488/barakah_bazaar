@@ -1,11 +1,14 @@
 import { type ReactNode, useId } from 'react';
 
+import { FIELD, FIELD_LABEL } from '../fieldLayout';
+
 // Labelled form controls for the admin's larger forms. Uncontrolled: a form submitted through
 // `submitKeepingChoices` keeps what was typed, and a successful save redraws them from the
 // saved values.
 
+/** Without side padding: px-4 for what is typed in, px-3 for a select, which adds 4px of its own. */
 export const CONTROL =
-  'w-full rounded-xl border border-border bg-white px-4 text-base text-ink focus:border-brand focus:outline-2 focus:outline-offset-0 focus:outline-brand/30 aria-invalid:border-red-600';
+  'w-full rounded-xl border border-border bg-white text-base text-ink focus:border-brand focus:outline-2 focus:outline-offset-0 focus:outline-brand/30 aria-invalid:border-red-600';
 
 interface Common {
   label: string;
@@ -23,16 +26,18 @@ function Labelled({
   className,
 }: Common & { id: string; children: ReactNode }) {
   return (
-    <div className={className}>
-      <label htmlFor={id} className="mb-1.5 block text-sm font-semibold text-ink">
+    <div className={className ? `${FIELD} ${className}` : FIELD}>
+      <label htmlFor={id} className={FIELD_LABEL}>
         {label}
       </label>
-      {children}
-      {hint ? (
-        <p id={`${id}-hint`} className="mt-1 text-xs text-subtle">
-          {hint}
-        </p>
-      ) : null}
+      <div className="min-w-0">
+        {children}
+        {hint ? (
+          <p id={`${id}-hint`} className="mt-1 text-xs text-subtle">
+            {hint}
+          </p>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -75,7 +80,7 @@ export function AdminInput({
         autoComplete={autoComplete ?? 'off'}
         aria-describedby={common.hint ? `${id}-hint` : undefined}
         onChange={onChange ? (event) => onChange(event.target.value) : undefined}
-        className={`${CONTROL} min-h-11`}
+        className={`${CONTROL} min-h-11 px-4`}
       />
     </Labelled>
   );
@@ -101,7 +106,7 @@ export function AdminTextArea({
         maxLength={maxLength}
         rows={rows}
         aria-describedby={common.hint ? `${id}-hint` : undefined}
-        className={`${CONTROL} resize-y py-2.5`}
+        className={`${CONTROL} resize-y px-4 py-2.5`}
       />
     </Labelled>
   );

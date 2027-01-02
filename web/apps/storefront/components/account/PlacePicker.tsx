@@ -11,6 +11,7 @@ import {
   type GeoArea,
   type GeoPlace,
 } from '../../lib/geo';
+import { FIELD, FIELD_LABEL } from '../fieldLayout';
 import { type PlacesState, usePlaces } from './usePlaces';
 
 export interface PlaceValue {
@@ -63,43 +64,47 @@ export function PlaceSelect({
   const standIn = places.status !== 'ready' && value !== '';
 
   return (
-    <div>
-      <label htmlFor={id} className="mb-1.5 block text-sm font-semibold text-ink">
+    <div className={FIELD}>
+      <label htmlFor={id} className={FIELD_LABEL}>
         {label}
       </label>
-      {/* A disabled select is left out of the form. */}
-      {loading && standIn ? <input type="hidden" name={name} value={value} /> : null}
-      <select
-        id={id}
-        name={name}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        disabled={disabled || loading}
-        aria-invalid={invalid || undefined}
-        aria-describedby={invalid && errorId ? errorId : undefined}
-        aria-busy={loading || undefined}
-        className={SELECT}
-      >
-        <option value="">{loading ? t('places.loading') : (noChoice ?? t('fields.choose'))}</option>
-        {standIn ? <option value={value}>{value}</option> : null}
-        {places.items.map((place) => (
-          <option key={place.nameEn} value={place.nameEn}>
-            {locale === 'bn' && place.nameBn ? place.nameBn : place.nameEn}
+      <div className="min-w-0">
+        {/* A disabled select is left out of the form. */}
+        {loading && standIn ? <input type="hidden" name={name} value={value} /> : null}
+        <select
+          id={id}
+          name={name}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          disabled={disabled || loading}
+          aria-invalid={invalid || undefined}
+          aria-describedby={invalid && errorId ? errorId : undefined}
+          aria-busy={loading || undefined}
+          className={SELECT}
+        >
+          <option value="">
+            {loading ? t('places.loading') : (noChoice ?? t('fields.choose'))}
           </option>
-        ))}
-      </select>
-      {places.status === 'error' ? (
-        <p role="alert" className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-red-800">
-          {t('places.error')}
-          <button
-            type="button"
-            onClick={places.retry}
-            className="inline-flex min-h-11 items-center font-semibold text-brand underline"
-          >
-            {t('places.retry')}
-          </button>
-        </p>
-      ) : null}
+          {standIn ? <option value={value}>{value}</option> : null}
+          {places.items.map((place) => (
+            <option key={place.nameEn} value={place.nameEn}>
+              {locale === 'bn' && place.nameBn ? place.nameBn : place.nameEn}
+            </option>
+          ))}
+        </select>
+        {places.status === 'error' ? (
+          <p role="alert" className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-red-800">
+            {t('places.error')}
+            <button
+              type="button"
+              onClick={places.retry}
+              className="inline-flex min-h-11 items-center font-semibold text-brand underline"
+            >
+              {t('places.retry')}
+            </button>
+          </p>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -119,18 +124,20 @@ function FreeText({
 }) {
   const id = useId();
   return (
-    <div>
-      <label htmlFor={id} className="mb-1.5 block text-sm font-semibold text-ink">
+    <div className={FIELD}>
+      <label htmlFor={id} className={FIELD_LABEL}>
         {label}
       </label>
-      <input
-        id={id}
-        name={name}
-        value={value}
-        maxLength={maxLength}
-        onChange={(event) => onChange(event.target.value)}
-        className={SELECT}
-      />
+      <div className="min-w-0">
+        <input
+          id={id}
+          name={name}
+          value={value}
+          maxLength={maxLength}
+          onChange={(event) => onChange(event.target.value)}
+          className={SELECT}
+        />
+      </div>
     </div>
   );
 }

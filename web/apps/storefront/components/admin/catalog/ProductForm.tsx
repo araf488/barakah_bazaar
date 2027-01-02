@@ -20,6 +20,7 @@ import {
 } from '../../../lib/admin/catalog/rules';
 import { IDLE } from '../../../lib/admin/staffCall';
 import { submitKeepingChoices } from '../../checkout/submitKeepingChoices';
+import { FIELD, FIELD_LABEL } from '../../fieldLayout';
 import { AdminCheckbox, AdminInput, AdminSelect, AdminSubmit, AdminTextArea } from '../fields';
 import { StaffNotice } from '../StaffNotice';
 
@@ -36,25 +37,27 @@ const STORAGE_OPTIONS = STORAGE_TYPES.map((value) => ({
 function SlugField({ slug, onChange }: { slug: string; onChange: (value: string) => void }) {
   const id = useId();
   return (
-    <div className="sm:col-span-2">
-      <label htmlFor={id} className="mb-1.5 block text-sm font-semibold text-ink">
+    <div className={`${FIELD} sm:col-span-2`}>
+      <label htmlFor={id} className={FIELD_LABEL}>
         {PRODUCT_COPY.slug}
       </label>
-      <input
-        id={id}
-        name="slug"
-        value={slug}
-        onChange={(event) => onChange(event.target.value)}
-        maxLength={SLUG_MAX_LENGTH}
-        dir="ltr"
-        autoComplete="off"
-        spellCheck={false}
-        aria-describedby={`${id}-hint`}
-        className="min-h-11 w-full rounded-xl border border-border bg-white px-4 font-mono text-base text-ink focus:border-brand focus:outline-2 focus:outline-offset-0 focus:outline-brand/30"
-      />
-      <p id={`${id}-hint`} className="mt-1 text-xs text-subtle">
-        {PRODUCT_COPY.slugHint.replace('{slug}', slug || '…')}
-      </p>
+      <div className="min-w-0">
+        <input
+          id={id}
+          name="slug"
+          value={slug}
+          onChange={(event) => onChange(event.target.value)}
+          maxLength={SLUG_MAX_LENGTH}
+          dir="ltr"
+          autoComplete="off"
+          spellCheck={false}
+          aria-describedby={`${id}-hint`}
+          className="min-h-11 w-full rounded-xl border border-border bg-white px-4 font-mono text-base text-ink focus:border-brand focus:outline-2 focus:outline-offset-0 focus:outline-brand/30"
+        />
+        <p id={`${id}-hint`} className="mt-1 text-xs text-subtle">
+          {PRODUCT_COPY.slugHint.replace('{slug}', slug || '…')}
+        </p>
+      </div>
     </div>
   );
 }

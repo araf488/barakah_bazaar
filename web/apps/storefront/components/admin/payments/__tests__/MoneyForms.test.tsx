@@ -50,10 +50,19 @@ describe('CollectCashForm', () => {
 });
 
 describe('RefundForm', () => {
+  it('says under the amount what leaving it empty does', () => {
+    renderWithIntl(<RefundForm orderId="o1" />);
+
+    expect(screen.getByLabelText('Amount (taka)')).toHaveAccessibleDescription(
+      'Leave empty to refund everything received.',
+    );
+    expect(screen.getByLabelText('Reason (optional)')).not.toHaveAttribute('aria-describedby');
+  });
+
   it('asks first, naming the amount, and sends nothing until confirmed', async () => {
     vi.mocked(actions.refundOrderAction).mockResolvedValue({ status: 'done', at: 1 });
     renderWithIntl(<RefundForm orderId="o1" />);
-    fireEvent.change(screen.getByLabelText('Amount (taka, empty for everything received)'), {
+    fireEvent.change(screen.getByLabelText('Amount (taka)'), {
       target: { value: '200' },
     });
 
@@ -67,7 +76,7 @@ describe('RefundForm', () => {
     await waitFor(() => expect(actions.refundOrderAction).toHaveBeenCalled());
     expect(sent(actions.refundOrderAction)).toEqual({ orderId: 'o1', amount: '200', reason: '' });
     expect(await screen.findByRole('status')).toHaveTextContent('Refund recorded.');
-    expect(screen.getByLabelText('Amount (taka, empty for everything received)')).toHaveValue('');
+    expect(screen.getByLabelText('Amount (taka)')).toHaveValue('');
   });
 
   it('says a refund the provider only accepted is on its way, not recorded', async () => {
@@ -102,7 +111,7 @@ describe('RefundForm', () => {
       at: 2,
     });
     renderWithIntl(<RefundForm orderId="o1" />);
-    fireEvent.change(screen.getByLabelText('Amount (taka, empty for everything received)'), {
+    fireEvent.change(screen.getByLabelText('Amount (taka)'), {
       target: { value: '9999' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Refund' }));
@@ -111,8 +120,6 @@ describe('RefundForm', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'A refund cannot exceed the amount captured.',
     );
-    expect(screen.getByLabelText('Amount (taka, empty for everything received)')).toHaveValue(
-      '9999',
-    );
+    expect(screen.getByLabelText('Amount (taka)')).toHaveValue('9999');
   });
 });

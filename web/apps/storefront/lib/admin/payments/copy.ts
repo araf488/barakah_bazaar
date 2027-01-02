@@ -61,7 +61,8 @@ export const ORDER_PAYMENT_COPY = {
   refundTitle: 'Refund money',
   refundHint:
     'Sends money back to the customer. An online refund goes through the payment provider and can take several days. A cash refund is only recorded here.',
-  refundAmount: 'Amount (taka, empty for everything received)',
+  refundAmount: 'Amount (taka)',
+  refundAmountHint: 'Leave empty to refund everything received.',
   refundReason: 'Reason (optional)',
   refundSubmit: 'Refund',
   refundConfirm: 'Refund {amount} to the customer?',

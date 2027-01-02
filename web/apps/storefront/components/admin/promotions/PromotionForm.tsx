@@ -26,7 +26,7 @@ const TYPE_OPTIONS = PROMOTION_TYPES.map((type) => ({
   label: PROMOTION_TYPE_LABELS[type],
 }));
 
-const FIELDSET = 'grid gap-4 rounded-xl border border-border p-4 sm:grid-cols-2';
+const FIELDSET = 'grid gap-4 rounded-xl border border-border bg-white p-4 sm:grid-cols-2';
 const LEGEND = 'px-1 text-sm font-semibold text-ink';
 
 const taka = (poysha: number | null | undefined): string =>

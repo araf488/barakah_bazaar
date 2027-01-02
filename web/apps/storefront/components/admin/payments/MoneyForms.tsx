@@ -9,6 +9,7 @@ import { ORDER_PAYMENT_COPY } from '../../../lib/admin/payments/copy';
 import { PAYMENT_NOTE_MAX_LENGTH } from '../../../lib/admin/payments/rules';
 import { IDLE } from '../../../lib/admin/staffCall';
 import { submitKeepingChoices } from '../../checkout/submitKeepingChoices';
+import { FIELD, FIELD_LABEL } from '../../fieldLayout';
 import { StaffNotice } from '../StaffNotice';
 
 const LOCALE = 'en';
@@ -28,6 +29,7 @@ function Field({
   onChange,
   inputMode,
   maxLength,
+  hint,
 }: {
   label: string;
   name: string;
@@ -35,23 +37,32 @@ function Field({
   onChange: (value: string) => void;
   inputMode?: 'decimal';
   maxLength?: number;
+  hint?: string;
 }) {
   const id = useId();
   return (
-    <div>
-      <label htmlFor={id} className="mb-1.5 block text-sm font-semibold text-ink">
+    <div className={FIELD}>
+      <label htmlFor={id} className={FIELD_LABEL}>
         {label}
       </label>
-      <input
-        id={id}
-        name={name}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        inputMode={inputMode}
-        maxLength={maxLength}
-        autoComplete="off"
-        className={INPUT}
-      />
+      <div className="min-w-0">
+        <input
+          id={id}
+          name={name}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          inputMode={inputMode}
+          maxLength={maxLength}
+          autoComplete="off"
+          aria-describedby={hint ? `${id}-hint` : undefined}
+          className={INPUT}
+        />
+        {hint ? (
+          <p id={`${id}-hint`} className="mt-1 text-xs text-subtle">
+            {hint}
+          </p>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -156,6 +167,7 @@ export function RefundForm({ orderId }: { orderId: string }) {
           value={amount}
           onChange={setAmount}
           inputMode="decimal"
+          hint={ORDER_PAYMENT_COPY.refundAmountHint}
         />
         <Field
           label={ORDER_PAYMENT_COPY.refundReason}

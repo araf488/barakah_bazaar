@@ -19,7 +19,7 @@ import { ListingStatusPill } from './ListingStatusPill';
 
 const LOCALE = 'en';
 const INPUT =
-  'min-h-11 w-full rounded-xl border border-border bg-white px-4 text-base text-ink focus:border-brand focus:outline-2 focus:outline-offset-0 focus:outline-brand/30';
+  'min-h-11 w-full rounded-xl border border-border bg-white text-base text-ink focus:border-brand focus:outline-2 focus:outline-offset-0 focus:outline-brand/30';
 
 const fill = (template: string, values: Record<string, string | number>): string =>
   Object.entries(values).reduce(
@@ -95,7 +95,7 @@ function Filters({ query, categories }: { query: ProductListQuery; categories: A
           defaultValue={query.search ?? ''}
           maxLength={CATALOG_SEARCH_MAX_LENGTH}
           aria-describedby="product-search-hint"
-          className={INPUT}
+          className={`${INPUT} px-4`}
         />
       </div>
       <div>
